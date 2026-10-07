@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.token'      => \App\Http\Middleware\ValidateApiToken::class,
             'module.access'  => \App\Http\Middleware\EnsureModuleAccess::class,
             'license.active' => \App\Http\Middleware\EnsureLicenseActive::class,
+            'kpi.restrict'   => \App\Http\Middleware\RestrictKpiRole::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

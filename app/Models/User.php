@@ -6,6 +6,7 @@ use App\Notifications\ResetPasswordNotification;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
 use App\Models\Group;
 
 class User extends Authenticatable
@@ -109,6 +110,73 @@ class User extends Authenticatable
     public function isAuditor(): bool
     {
         return $this->role?->slug === 'auditor';
+    }
+
+    public function isKpi(): bool
+    {
+        return $this->role?->slug === 'kpi';
+    }
+
+    /**
+     * Acceso al módulo "Cascadeo de objetivos": superadmin siempre; admin y rol kpi solo si
+     * pueden ver alguna de las empresas habilitadas en config/cascadeo.php.
+     */
+    public function canAccessCascadeo(): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if (! $this->isAdmin() && ! $this->isKpi()) {
+            return false;
+        }
+
+        $companyIds = config('cascadeo.company_ids', []);
+
+        if (empty($companyIds)) {
+            return false;
+        }
+
+        return Company::whereIn('id', $companyIds)
+            ->get()
+            ->contains(fn (Company $company) => $this->canAccessCompany($company));
+    }
+
+    public function orgNodes()
+    {
+        return $this->belongsToMany(OrgNode::class, 'user_org_assignments');
+    }
+
+    /**
+     * Nodos desde los que el usuario ve el Cascadeo: los que tiene asignados (rol kpi) o, para
+     * admin y superadmin, las raíces de las empresas habilitadas a las que tienen acceso.
+     */
+    public function cascadeoRootNodes(): Collection
+    {
+        if (! $this->canAccessCascadeo()) {
+            return collect();
+        }
+
+        if ($this->isKpi()) {
+            return $this->orgNodes()->where('is_active', true)->get();
+        }
+
+        return OrgNode::whereNull('parent_id')
+            ->where('is_active', true)
+            ->whereIn('company_id', config('cascadeo.company_ids', []))
+            ->with('company')
+            ->get()
+            ->filter(fn (OrgNode $node) => $this->isSuperAdmin() || $this->canAccessCompany($node->company))
+            ->values();
+    }
+
+    /** Ids de todos los nodos que el usuario puede ver: sus nodos raíz y todo lo que cuelga de ellos. */
+    public function visibleOrgNodeIds(): Collection
+    {
+        return $this->cascadeoRootNodes()
+            ->flatMap(fn (OrgNode $node) => $node->subtreeIds())
+            ->unique()
+            ->values();
     }
 
     public function isInvited(): bool

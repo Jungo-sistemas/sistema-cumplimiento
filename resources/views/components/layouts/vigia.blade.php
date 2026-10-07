@@ -23,6 +23,8 @@
     if (!isset($modules[$currentModule])) {
         $currentModule = array_key_first($modules) ?? 'cumplimiento';
     }
+    $canCascadeo = $user?->canAccessCascadeo() ?? false;
+    $isKpiUser   = $user?->isKpi() ?? false;
     $pendingApprovalsCount = $user && !$user->isSuperAdmin()
         ? \App\Models\RegulationApproval::where('user_id', $user->id)->where('status', 'pending')->count()
         : 0;
@@ -191,6 +193,8 @@
                                class="block rounded-md px-3 py-2 {{ request()->routeIs('superadmin.companies') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Empresas</a>
                             <a href="{{ route('superadmin.users') }}" @click="mobileMenuOpen = false"
                                class="block rounded-md px-3 py-2 {{ request()->routeIs('superadmin.users') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Usuarios</a>
+                            <a href="{{ route('cascadeo.index') }}" @click="mobileMenuOpen = false"
+                               class="block rounded-md px-3 py-2 {{ request()->routeIs('cascadeo.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
                         @elseif($currentModule === 'procesos')
                             {{-- ── MÓDULO: PROCESOS ── --}}
                             <a href="{{ route('processes.dashboard') }}" @click="mobileMenuOpen = false"
@@ -210,8 +214,10 @@
                             @endif
                         @else
                             {{-- ── MÓDULO: CUMPLIMIENTO ── --}}
-                            <a href="{{ route('dashboard') }}" @click="mobileMenuOpen = false"
-                               class="block rounded-md px-3 py-2 {{ request()->routeIs('dashboard') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Tablero</a>
+                            @unless($isKpiUser)
+                                <a href="{{ route('dashboard') }}" @click="mobileMenuOpen = false"
+                                   class="block rounded-md px-3 py-2 {{ request()->routeIs('dashboard') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Tablero</a>
+                            @endunless
 
                             @if($user?->isAdmin() || $user?->isOperative() || $user?->isReadOnly())
                                 <a href="{{ route('documents.index') }}" @click="mobileMenuOpen = false"
@@ -222,10 +228,13 @@
                                    class="block rounded-md px-3 py-2 {{ request()->routeIs('processes.index', 'processes.show', 'processes.create') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Procesos</a>
                             @endif
 
-                            @php $inCumplimiento = request()->routeIs('assets.*') || !empty($navContext['asset']); @endphp
-                            <div x-data="{ open: {{ $inCumplimiento ? 'true' : 'false' }} }">
+                            @php
+                                $inCumplimiento = request()->routeIs('assets.*') || !empty($navContext['asset']);
+                                $inCascadeo     = request()->routeIs('cascadeo.*');
+                            @endphp
+                            <div x-data="{ open: {{ ($inCumplimiento || $inCascadeo || $isKpiUser) ? 'true' : 'false' }} }">
                                 <button type="button" @click="open = !open"
-                                    class="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm {{ $inCumplimiento ? 'font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">
+                                    class="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm {{ ($inCumplimiento || $inCascadeo) ? 'font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">
                                     <span>Cumplimiento</span>
                                     <svg :class="{ 'rotate-180': open }" class="h-4 w-4 transition-transform duration-200"
                                          xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -233,8 +242,14 @@
                                     </svg>
                                 </button>
                                 <div x-show="open" class="mt-1 space-y-1 pl-2">
-                                    <a href="{{ route('assets.index') }}" @click="mobileMenuOpen = false"
-                                       class="block rounded-md px-3 py-2 {{ $inCumplimiento ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Energético</a>
+                                    @unless($isKpiUser)
+                                        <a href="{{ route('assets.index') }}" @click="mobileMenuOpen = false"
+                                           class="block rounded-md px-3 py-2 {{ $inCumplimiento ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Energético</a>
+                                    @endunless
+                                    @if($canCascadeo)
+                                        <a href="{{ route('cascadeo.index') }}" @click="mobileMenuOpen = false"
+                                           class="block rounded-md px-3 py-2 {{ $inCascadeo ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                                    @endif
 
                                     @if(!empty($navContext['asset']))
                                         <a href="{{ route('assets.show', $navContext['asset']) }}" @click="mobileMenuOpen = false"
@@ -310,6 +325,8 @@
                                class="block rounded-md px-3 py-2 {{ request()->routeIs('superadmin.companies') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Empresas</a>
                             <a href="{{ route('superadmin.users') }}"
                                class="block rounded-md px-3 py-2 {{ request()->routeIs('superadmin.users') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Usuarios</a>
+                            <a href="{{ route('cascadeo.index') }}"
+                               class="block rounded-md px-3 py-2 {{ request()->routeIs('cascadeo.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
                         @elseif($currentModule === 'procesos')
                             {{-- ── MÓDULO: PROCESOS ── --}}
                             <a href="{{ route('processes.dashboard') }}"
@@ -329,8 +346,10 @@
                             @endif
                         @else
                             {{-- ── MÓDULO: CUMPLIMIENTO ── --}}
-                            <a href="{{ route('dashboard') }}"
-                               class="block rounded-md px-3 py-2 {{ request()->routeIs('dashboard') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Tablero</a>
+                            @unless($isKpiUser)
+                                <a href="{{ route('dashboard') }}"
+                                   class="block rounded-md px-3 py-2 {{ request()->routeIs('dashboard') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Tablero</a>
+                            @endunless
 
                             @if($user?->isAdmin() || $user?->isOperative() || $user?->isReadOnly())
                                 <a href="{{ route('documents.index') }}"
@@ -339,10 +358,13 @@
                                    class="block rounded-md px-3 py-2 {{ request()->routeIs('investment-requests.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Solicitud de Inversiones</a>
                             @endif
 
-                            @php $inCumplimiento = request()->routeIs('assets.*') || !empty($navContext['asset']); @endphp
-                            <div x-data="{ open: {{ $inCumplimiento ? 'true' : 'false' }} }">
+                            @php
+                                $inCumplimiento = request()->routeIs('assets.*') || !empty($navContext['asset']);
+                                $inCascadeo     = request()->routeIs('cascadeo.*');
+                            @endphp
+                            <div x-data="{ open: {{ ($inCumplimiento || $inCascadeo || $isKpiUser) ? 'true' : 'false' }} }">
                                 <button type="button" @click="open = !open"
-                                    class="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm {{ $inCumplimiento ? 'font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">
+                                    class="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm {{ ($inCumplimiento || $inCascadeo) ? 'font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">
                                     <span>Cumplimiento</span>
                                     <svg :class="{ 'rotate-180': open }" class="h-4 w-4 transition-transform duration-200"
                                          xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -350,8 +372,14 @@
                                     </svg>
                                 </button>
                                 <div x-show="open" class="mt-1 space-y-1 pl-2">
-                                    <a href="{{ route('assets.index') }}"
-                                       class="block rounded-md px-3 py-2 {{ $inCumplimiento ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Energético</a>
+                                    @unless($isKpiUser)
+                                        <a href="{{ route('assets.index') }}"
+                                           class="block rounded-md px-3 py-2 {{ $inCumplimiento ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Energético</a>
+                                    @endunless
+                                    @if($canCascadeo)
+                                        <a href="{{ route('cascadeo.index') }}"
+                                           class="block rounded-md px-3 py-2 {{ $inCascadeo ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                                    @endif
 
                                     @if(!empty($navContext['asset']))
                                         <a href="{{ route('assets.show', $navContext['asset']) }}"

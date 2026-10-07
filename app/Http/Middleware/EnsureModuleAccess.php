@@ -27,6 +27,7 @@ class EnsureModuleAccess
             'documents.*',
             'investment-requests.*',
             'dashboard',
+            'cascadeo.*',
         ],
     ];
 

@@ -15,6 +15,7 @@ class JobPositionController extends Controller
 
         $positions = JobPosition::where('group_id', $user->group_id)
             ->where('is_active', true)
+            ->approval()
             ->orderBy('sort_order')
             ->with('users')
             ->get();

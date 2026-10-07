@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetRequirementController;
+use App\Http\Controllers\CascadeoController;
 use App\Http\Controllers\RequirementTaskController;
 use App\Http\Controllers\TaskDocumentController;
 use App\Http\Controllers\ComplianceDashboardController;
@@ -46,10 +47,18 @@ Route::get('/', function () {
 });
 
 Route::get('/dashboard', [ComplianceDashboardController::class, 'index'])
-    ->middleware(['auth', 'verified', 'license.active'])
+    ->middleware(['auth', 'verified', 'license.active', 'kpi.restrict'])
     ->name('dashboard');
 
-Route::middleware(['auth', 'license.active', 'module.access'])->group(function () {
+Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->group(function () {
+
+    /*
+    |--------------------------------------------------------------------------
+    | Cascadeo de objetivos (piloto MDI)
+    |--------------------------------------------------------------------------
+    */
+    Route::get('/cascadeo', [CascadeoController::class, 'index'])
+        ->name('cascadeo.index');
 
     /*
     |--------------------------------------------------------------------------
