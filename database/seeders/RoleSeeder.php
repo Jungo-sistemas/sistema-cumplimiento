@@ -34,12 +34,5 @@ class RoleSeeder extends Seeder
             ['slug' => 'auditor'],
             ['name' => 'Auditor']
         );
-
-        // Usuarios que solo consultan el módulo "Cascadeo de objetivos" (dirección,
-        // gerentes y supervisores de MDI). No ven Energético, Documentos ni Procesos.
-        Role::updateOrCreate(
-            ['slug' => 'kpi'],
-            ['name' => 'Cascadeo de objetivos']
-        );
     }
 }

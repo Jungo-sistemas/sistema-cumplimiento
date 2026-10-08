@@ -23,7 +23,8 @@
     if (!isset($modules[$currentModule])) {
         $currentModule = array_key_first($modules) ?? 'cumplimiento';
     }
-    $canCascadeo = $user?->canAccessCascadeo() ?? false;
+    $canCascadeo       = $user?->canAccessCascadeo() ?? false;
+    $canManageCascadeo = $user?->canManageCascadeo() ?? false;
     $isKpiUser   = $user?->isKpi() ?? false;
     $pendingApprovalsCount = $user && !$user->isSuperAdmin()
         ? \App\Models\RegulationApproval::where('user_id', $user->id)->where('status', 'pending')->count()
@@ -248,7 +249,11 @@
                                     @endunless
                                     @if($canCascadeo)
                                         <a href="{{ route('cascadeo.index') }}" @click="mobileMenuOpen = false"
-                                           class="block rounded-md px-3 py-2 {{ $inCascadeo ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                                           class="block rounded-md px-3 py-2 {{ $inCascadeo && ! request()->routeIs('cascadeo.capture.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                                    @endif
+                                    @if($canManageCascadeo)
+                                        <a href="{{ route('cascadeo.capture.index') }}" @click="mobileMenuOpen = false"
+                                           class="block rounded-md px-3 py-2 {{ request()->routeIs('cascadeo.capture.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Captura de objetivos</a>
                                     @endif
 
                                     @if(!empty($navContext['asset']))
@@ -378,7 +383,11 @@
                                     @endunless
                                     @if($canCascadeo)
                                         <a href="{{ route('cascadeo.index') }}"
-                                           class="block rounded-md px-3 py-2 {{ $inCascadeo ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                                           class="block rounded-md px-3 py-2 {{ $inCascadeo && ! request()->routeIs('cascadeo.capture.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                                    @endif
+                                    @if($canManageCascadeo)
+                                        <a href="{{ route('cascadeo.capture.index') }}"
+                                           class="block rounded-md px-3 py-2 {{ request()->routeIs('cascadeo.capture.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Captura de objetivos</a>
                                     @endif
 
                                     @if(!empty($navContext['asset']))

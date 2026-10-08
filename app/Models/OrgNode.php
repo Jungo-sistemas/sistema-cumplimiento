@@ -23,6 +23,12 @@ class OrgNode extends Model
         self::KIND_SUPERVISOR => 'kpi_supervisor',
     ];
 
+    public const PROFILE_DIRECCION      = 'direccion';
+    public const PROFILE_REGION         = 'region';
+    public const PROFILE_ZONA           = 'zona';
+    public const PROFILE_SUPERVISOR_ATQ = 'supervisor_atq';
+    public const PROFILE_SUPERVISOR_EC  = 'supervisor_ec';
+
     protected $fillable = [
         'company_id', 'parent_id', 'kind', 'name', 'code', 'segment', 'external_key', 'is_active',
     ];
@@ -49,6 +55,48 @@ class OrgNode extends Model
     public function users()
     {
         return $this->belongsToMany(User::class, 'user_org_assignments');
+    }
+
+    public function targets()
+    {
+        return $this->hasMany(KpiTarget::class);
+    }
+
+    public function results()
+    {
+        return $this->hasMany(KpiResult::class);
+    }
+
+    /**
+     * Perfil del catálogo de KPIs (kpi_profile_kpis.profile) que aplica a este nodo. Los
+     * supervisores se separan por segmento porque el PDF les asigna KPIs distintos; un
+     * supervisor sin segmento no tiene catálogo (null).
+     */
+    public function cascadeoProfile(): ?string
+    {
+        return match ($this->kind) {
+            self::KIND_DIRECCION  => self::PROFILE_DIRECCION,
+            self::KIND_REGION     => self::PROFILE_REGION,
+            self::KIND_ZONA       => self::PROFILE_ZONA,
+            self::KIND_SUPERVISOR => match ($this->segment) {
+                'atq'   => self::PROFILE_SUPERVISOR_ATQ,
+                'ec'    => self::PROFILE_SUPERVISOR_EC,
+                default => null,
+            },
+            default => null,
+        };
+    }
+
+    /** KPIs del catálogo que le tocan a este nodo, en orden, con su definición. */
+    public function kpiCatalog(): Collection
+    {
+        $profile = $this->cascadeoProfile();
+
+        if (! $profile) {
+            return collect();
+        }
+
+        return KpiProfileKpi::forProfile($profile)->with('definition')->get();
     }
 
     /**

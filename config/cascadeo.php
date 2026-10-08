@@ -19,4 +19,19 @@ return [
         explode(',', (string) env('CASCADEO_COMPANY_IDS', ''))
     ))),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Semáforo (% de cumplimiento)
+    |--------------------------------------------------------------------------
+    |
+    | Igual que el prototipo: >= verde → en meta · >= naranja → requiere
+    | atención · por debajo → fuera de meta.
+    |
+    */
+
+    'semaforo' => [
+        'verde'   => 100,
+        'naranja' => 80,
+    ],
+
 ];
