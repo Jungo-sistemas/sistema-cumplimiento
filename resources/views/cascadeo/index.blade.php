@@ -1,4 +1,4 @@
-@use('App\Application\Cascadeo\Scorecard')
+@use('App\Cascadeo\Services\Scorecard')
 
 @php
     $node    = $card['node'];
@@ -8,19 +8,24 @@
     $objCount = $items->pluck('objective')->filter()->unique()->count();
     $attention = $items->whereIn('status.color', ['gold', 'red'])->count();
     $statusIcon = ['green' => 'check', 'gold' => 'warning', 'red' => 'x', 'none' => 'dash'];
+    // Parámetros que se conservan al navegar (periodo y vista mensual / anual)
+    $q = array_filter(['periodo' => $period, 'vista' => $vista]);
+    $mes = fn (int $m) => ucfirst(rtrim(\Carbon\Carbon::create(2000, $m, 1)->locale('es')->translatedFormat('M'), '.'));
+    $selectedMonth = (int) substr($period, 5, 2);
+    $span = $selectedMonth > 1 ? "{$mes(1)}–{$mes($selectedMonth)}" : $mes(1);
 @endphp
 
 <x-layouts.vigia title="Cascadeo de objetivos">
     <x-slot name="breadcrumb">
         <span class="text-gray-600">Cumplimiento</span>
         <span class="text-gray-400">›</span>
-        <a href="{{ route('cascadeo.index', ['periodo' => $period]) }}" class="text-gray-600 hover:underline">Cascadeo de objetivos</a>
+        <a href="{{ route('cascadeo.index', $q) }}" class="text-gray-600 hover:underline">Cascadeo de objetivos</a>
         @foreach($trail as $crumb)
             <span class="text-gray-400">›</span>
             @if($loop->last)
                 <span class="text-gray-700 font-medium">{{ $crumb->name }}</span>
             @else
-                <a href="{{ route('cascadeo.show', [$crumb, 'periodo' => $period]) }}" class="text-gray-600 hover:underline">{{ $crumb->name }}</a>
+                <a href="{{ route('cascadeo.show', [$crumb] + $q) }}" class="text-gray-600 hover:underline">{{ $crumb->name }}</a>
             @endif
         @endforeach
     </x-slot>
@@ -83,6 +88,14 @@
         .cs .cs-initial{border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;width:30px;height:30px;font-size:12px;background:var(--cs-purple-3);color:var(--cs-purple-2);}
         .cs .cs-btn-detail{display:inline-flex;padding:7px 16px;border-radius:100px;background:var(--cs-purple-3);color:var(--cs-purple-2);font-weight:700;font-size:12.5px;white-space:nowrap;}
         .cs .cs-btn-detail:hover{background:var(--cs-purple-2);color:#fff;}
+        .cs .cs-switch{display:inline-flex;padding:3px;border-radius:100px;background:var(--cs-purple-3);border:1.5px solid var(--cs-line);}
+        .cs .cs-switch a{padding:5px 16px;border-radius:100px;font-size:12.5px;font-weight:800;color:var(--cs-purple-2);}
+        .cs .cs-switch a.on{background:var(--cs-purple-2);color:#fff;}
+        .cs .cs-agg-note{font-size:11px;font-weight:600;color:var(--cs-muted);margin-top:2px;}
+        .cs .cs-lever{background:#fff;border:1px solid var(--cs-line);border-radius:12px;padding:12px 14px;}
+        .cs .cs-lever-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+        .cs .cs-lever-sum{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--cs-muted);margin-top:2px;}
+        .cs .cs-lever-sum strong{color:var(--cs-purple-2);}
     </style>
 
     <div class="cs mx-auto max-w-[1200px] py-6">
@@ -92,23 +105,38 @@
             <div class="min-w-[220px] flex-1">
                 <h1 class="cs-title">{{ $title }}</h1>
                 <p class="cs-subtitle">
-                    {{ $level }}@if($node->name !== $title) · {{ $node->name }}@endif · Periodo evaluado: {{ $periodLabel }}
+                    {{ $level }}@if($node->name !== $title) · {{ $node->name }}@endif ·
+                    @if($annual)
+                        <strong>Vista anual</strong>: acumulado {{ $span }} {{ substr($period, 0, 4) }}
+                    @else
+                        Periodo evaluado: {{ $periodLabel }}
+                    @endif
                 </p>
             </div>
             <div class="cs-head-actions">
                 @unless($isRoot)
-                    <a href="{{ route('cascadeo.index', ['periodo' => $period]) }}" class="cs-btn">
+                    <a href="{{ route('cascadeo.index', $q) }}" class="cs-btn">
                         <x-cascadeo.icon name="arrow-left" />Volver a mi panel
                     </a>
                 @endunless
-                <form method="GET">
-                    <label for="periodo" class="sr-only">Periodo</label>
-                    <select id="periodo" name="periodo" class="cs-select" onchange="this.form.submit()">
-                        @foreach($periods as $value => $label)
-                            <option value="{{ $value }}" @selected($value === $period)>Periodo: {{ $label }}</option>
-                        @endforeach
-                    </select>
-                </form>
+                <div class="flex flex-col items-end gap-2">
+                    <form method="GET">
+                        @if($vista)
+                            <input type="hidden" name="vista" value="{{ $vista }}">
+                        @endif
+                        <label for="periodo" class="sr-only">Periodo</label>
+                        <select id="periodo" name="periodo" class="cs-select" onchange="this.form.submit()">
+                            @foreach($periods as $value => $label)
+                                <option value="{{ $value }}" @selected($value === $period)>Periodo: {{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </form>
+                    {{-- Switch Mensual / Anual: anual = acumulado de enero al mes elegido --}}
+                    <div class="cs-switch" role="group" aria-label="Vista mensual o anual">
+                        <a href="{{ request()->fullUrlWithQuery(['vista' => null]) }}" @class(['on' => ! $annual]) @if(! $annual) aria-current="true" @endif>Mensual</a>
+                        <a href="{{ request()->fullUrlWithQuery(['vista' => 'anual']) }}" @class(['on' => $annual]) @if($annual) aria-current="true" @endif>Anual</a>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -159,7 +187,9 @@
                     <div class="cs-metric-icon"><x-cascadeo.icon name="calendar" class="h-5 w-5" /></div>
                 </div>
                 <div class="text-base font-extrabold" style="color:var(--cs-ink)">
-                    @if($card['last_week'] === null)
+                    @if($annual)
+                        {{ $card['last_month'] ? 'Acumulado ' . ($card['last_month'] > 1 ? $mes(1) . '–' : '') . $mes($card['last_month']) : 'Sin datos cargados' }}
+                    @elseif($card['last_week'] === null)
                         Sin datos cargados
                     @elseif($card['last_week'] === 0)
                         Cierre mensual
@@ -202,8 +232,8 @@
                             <tr>
                                 <th class="cs-expand"></th>
                                 <th>KPI</th>
-                                <th class="num">Meta ({{ $monthLabel }})</th>
-                                <th class="num">Resultado real ({{ $monthLabel }})</th>
+                                <th class="num">{{ $annual ? "Meta acumulada ({$span})" : "Meta ({$monthLabel})" }}</th>
+                                <th class="num">{{ $annual ? "Resultado acumulado ({$span})" : "Resultado real ({$monthLabel})" }}</th>
                                 <th class="num">Ponderación</th>
                                 <th class="num">Cumplimiento</th>
                             </tr>
@@ -227,6 +257,9 @@
                                             @if($item['source'] === 'manual')
                                                 <span class="cs-src-tag">Captura manual</span>
                                             @endif
+                                            @if($item['tag'])
+                                                <span class="cs-src-tag" title="{{ $item['tag_help'] }}">{{ $item['tag'] }}</span>
+                                            @endif
                                         </div>
                                     </td>
                                     <td class="num">
@@ -234,9 +267,30 @@
                                             <span class="cs-tbd">Por definir</span>
                                         @else
                                             {{ Scorecard::format($item['target'], $item['unit']) }}
+                                            @if($item['prorated'])
+                                                <div class="text-[11px]" style="color:var(--cs-muted)" title="Meta prorrateada por días hábiles (lunes a sábado) al último corte cargado">
+                                                    al corte: {{ Scorecard::format($item['target_cut'], $item['unit']) }}
+                                                </div>
+                                            @endif
                                         @endif
                                     </td>
-                                    <td class="num">{{ Scorecard::format($item['result'], $item['unit']) }}</td>
+                                    <td class="num">
+                                        {{ Scorecard::format($item['result'], $item['unit']) }}
+                                        @if($annual && $item['result'] !== null)
+                                            <div class="cs-agg-note">
+                                                @if($item['aggregation'] === 'promedio')
+                                                    Promedio de {{ count($item['months']) }} {{ count($item['months']) === 1 ? 'mes' : 'meses' }}
+                                                @elseif($item['aggregation'] === 'ultimo')
+                                                    Saldo a {{ $mes(end($item['months'])) }}
+                                                @else
+                                                    Suma de {{ count($item['months']) }} {{ count($item['months']) === 1 ? 'mes' : 'meses' }}
+                                                @endif
+                                                @if($item['months_out'])
+                                                    <span title="Esos meses no tienen meta o resultado: no entran al acumulado">· sin {{ collect($item['months_out'])->map($mes)->join(', ') }}</span>
+                                                @endif
+                                            </div>
+                                        @endif
+                                    </td>
                                     <td class="num">{{ rtrim(rtrim(number_format($item['weight'], 2), '0'), '.') }}%</td>
                                     <td class="num cs-cumpl cs-{{ $item['status']['color'] }}">
                                         <div class="cs-cumpl-inner">
@@ -275,6 +329,72 @@
                                             </ul>
                                         @endif
 
+                                        @if($levers->has($item['key']))
+                                            <span class="cs-label-upper">Palancas medidas</span>
+                                            <p class="mb-3 text-sm" style="color:var(--cs-muted)">Indicadores de apoyo: no califican, ayudan a explicar el resultado.</p>
+                                            <div class="mb-4 flex flex-col gap-2.5">
+                                                @foreach($levers[$item['key']] as $lever)
+                                                    @php
+                                                        $def      = $lever['def'];
+                                                        $value    = $lever['value'];
+                                                        $rows     = $value->detail ?? [];
+                                                        $inactive = $value->summary['sin_actividad'] ?? [];
+                                                    @endphp
+                                                    <div class="cs-lever" x-data="{ list: false }">
+                                                        <div class="cs-lever-head">
+                                                            <div>
+                                                                <div class="font-bold" style="color:var(--cs-ink)">{{ $def['label'] }}</div>
+                                                                <div class="cs-lever-sum">
+                                                                    @foreach($def['summary'] as [$field, $label, $unit])
+                                                                        <span><strong>{{ \App\Cascadeo\Services\Levers::format($value->summary[$field] ?? 0, $unit) }}</strong> {{ $label }}</span>
+                                                                    @endforeach
+                                                                    @if($value->as_of_day)
+                                                                        <span>· al día {{ $value->as_of_day }}</span>
+                                                                    @elseif(! empty($value->summary['meses']))
+                                                                        <span>· acumulado {{ collect($value->summary['meses'])->map($mes)->join(', ') }}</span>
+                                                                    @endif
+                                                                </div>
+                                                            </div>
+                                                            @if($rows || $inactive)
+                                                                <button type="button" class="cs-btn-detail" @click.stop="list = !list" x-text="list ? 'Ocultar listado' : 'Ver listado'">Ver listado</button>
+                                                            @endif
+                                                        </div>
+                                                        <div x-show="list" style="display:none" class="mt-3">
+                                                            <p class="mb-2 text-xs" style="color:var(--cs-muted)">{{ $def['note'] }}</p>
+                                                            @if($rows)
+                                                                <div class="cs-table-wrap"><div class="cs-table-scroll">
+                                                                    <table class="cs-table cs-sub-table">
+                                                                        <thead>
+                                                                            <tr>
+                                                                                @foreach($def['columns'] as [$field, $label, $unit])
+                                                                                    <th @class(['num' => $unit !== 'texto'])>{{ $label }}</th>
+                                                                                @endforeach
+                                                                            </tr>
+                                                                        </thead>
+                                                                        <tbody>
+                                                                            @foreach($rows as $row)
+                                                                                <tr>
+                                                                                    @foreach($def['columns'] as [$field, $label, $unit])
+                                                                                        <td @class(['text-sm', 'num' => $unit !== 'texto'])>{{ \App\Cascadeo\Services\Levers::format($row[$field] ?? null, $unit) }}</td>
+                                                                                    @endforeach
+                                                                                </tr>
+                                                                            @endforeach
+                                                                        </tbody>
+                                                                    </table>
+                                                                </div></div>
+                                                            @endif
+                                                            @if($inactive)
+                                                                <p class="mt-2 text-xs" style="color:var(--cs-muted)">
+                                                                    Sin actividad en el mes (no cuentan, revisar baja, vacaciones o cambio de zona):
+                                                                    {{ collect($inactive)->pluck('nombre')->join(', ') }}
+                                                                </p>
+                                                            @endif
+                                                        </div>
+                                                    </div>
+                                                @endforeach
+                                            </div>
+                                        @endif
+
                                         <span class="cs-label-upper">Desglose del resultado</span>
                                         @if($children->isEmpty())
                                             <p class="text-sm" style="color:var(--cs-muted)">Este nivel no tiene personas a cargo en el Cascadeo.</p>
@@ -287,7 +407,7 @@
                                                             <th>Nombre</th>
                                                             <th>Puesto</th>
                                                             <th>KPI relacionado</th>
-                                                            <th class="num">Resultado real del mes</th>
+                                                            <th class="num">{{ $annual ? 'Resultado acumulado' : 'Resultado real del mes' }}</th>
                                                             <th class="num">Cumplimiento</th>
                                                             <th></th>
                                                         </tr>
@@ -319,10 +439,25 @@
                                                                     <div class="cs-cumpl-label">{{ $info['status']['label'] }}</div>
                                                                 </td>
                                                                 <td class="num">
-                                                                    <a href="{{ route('cascadeo.show', [$child['node'], 'periodo' => $period]) }}" class="cs-btn-detail">Ver detalle</a>
+                                                                    <a href="{{ route('cascadeo.show', [$child['node']] + $q) }}" class="cs-btn-detail">Ver detalle</a>
                                                                 </td>
                                                             </tr>
                                                         @endforeach
+                                                        @if($rest = Scorecard::remainder($item, $children))
+                                                            <tr class="cs-rest-row">
+                                                                <td>
+                                                                    <div class="flex items-center gap-2.5">
+                                                                        <div class="cs-initial">—</div>
+                                                                        <span class="font-bold" style="color:var(--cs-muted)">{{ $rest['label'] }}</span>
+                                                                    </div>
+                                                                </td>
+                                                                <td></td>
+                                                                <td class="text-sm" style="color:var(--cs-muted)">{{ number_format($rest['share'], 1) }}% del total de este nivel</td>
+                                                                <td class="num text-sm">{{ Scorecard::format($rest['value'], $item['unit']) }}</td>
+                                                                <td class="num" style="color:var(--cs-muted)">—</td>
+                                                                <td></td>
+                                                            </tr>
+                                                        @endif
                                                     </tbody>
                                                 </table>
                                             </div></div>

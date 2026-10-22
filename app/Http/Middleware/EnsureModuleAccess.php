@@ -11,9 +11,10 @@ class EnsureModuleAccess
 {
     /**
      * Route name patterns that belong to each module.
-     * Extend this map when new modules are added.
+     * Extend this map when new modules are added; self-contained modules (e.g. App\Cascadeo)
+     * add their own patterns with registerRoutes() from their service provider.
      */
-    private const MODULE_ROUTES = [
+    private static array $moduleRoutes = [
         'procesos' => [
             'processes.*',
             'procesos.*',
@@ -27,9 +28,14 @@ class EnsureModuleAccess
             'documents.*',
             'investment-requests.*',
             'dashboard',
-            'cascadeo.*',
         ],
     ];
+
+    /** @param array<int, string> $patterns route name patterns that count as part of $module */
+    public static function registerRoutes(string $module, array $patterns): void
+    {
+        self::$moduleRoutes[$module] = array_values(array_unique(array_merge(self::$moduleRoutes[$module] ?? [], $patterns)));
+    }
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -64,7 +70,7 @@ class EnsureModuleAccess
 
     private function detectModule(Request $request): ?string
     {
-        foreach (self::MODULE_ROUTES as $module => $patterns) {
+        foreach (self::$moduleRoutes as $module => $patterns) {
             if ($request->routeIs(...$patterns)) {
                 return $module;
             }

@@ -80,10 +80,6 @@ class TwoFactorController extends Controller
             return redirect()->route('superadmin.dashboard');
         }
 
-        if ($user->isKpi()) {
-            return redirect()->route('cascadeo.index');
-        }
-
         $defaultRoute = ($user->module_access === 'procesos')
             ? route('processes.dashboard')
             : route('dashboard');

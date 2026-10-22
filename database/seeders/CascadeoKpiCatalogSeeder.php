@@ -2,9 +2,9 @@
 
 namespace Database\Seeders;
 
-use App\Models\KpiDefinition as D;
-use App\Models\KpiProfileKpi as P;
-use App\Models\OrgNode;
+use App\Cascadeo\Models\KpiDefinition as D;
+use App\Cascadeo\Models\KpiProfileKpi as P;
+use App\Cascadeo\Models\OrgNode;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
@@ -32,9 +32,9 @@ class CascadeoKpiCatalogSeeder extends Seeder
         'margen_contribucion'       => ['Margen de contribución', D::UNIT_MONEDA, D::DIRECTION_HIGHER],
         'eficiencia_plan'           => ['Eficiencia dentro del plan', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
         'cartera_vencida_60'        => ['Cartera vencida mayor a 60 días', D::UNIT_MONEDA, D::DIRECTION_LOWER],
-        'tir'                       => ['TIR anual', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
+        'tir'                       => ['TIR', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
         'litros_vendidos'           => ['Litros vendidos', D::UNIT_LITROS, D::DIRECTION_HIGHER],
-        'litros_nuevos_clientes'    => ['Litros de nuevos clientes', D::UNIT_LITROS, D::DIRECTION_HIGHER],
+        'litros_nuevos_clientes'    => ['Litros de crédito de nuevos clientes', D::UNIT_LITROS, D::DIRECTION_HIGHER],
         'atq_nuevos'                => ['ATQs nuevos operando', D::UNIT_UNIDADES, D::DIRECTION_HIGHER],
         'ec_nuevas'                 => ['EC nuevas operando', D::UNIT_UNIDADES, D::DIRECTION_HIGHER],
         'gasto_operativo'           => ['Gasto operativo', D::UNIT_MONEDA, D::DIRECTION_LOWER],
@@ -76,8 +76,8 @@ class CascadeoKpiCatalogSeeder extends Seeder
         return [
             OrgNode::PROFILE_DIRECCION => [
                 'Garantizar el cumplimiento del resultado financiero comprometido' => [
-                    ['utilidad_neta', 'Utilidad neta anual', 10, self::AUTO, '$194 M', ['Revisar costo financiero']],
-                    ['margen_contribucion', 'Margen de contribución anual', 5, self::AUTO, '≥ meta', ['Revisar descuentos autorizados', 'Revisar notas de crédito']],
+                    ['utilidad_neta', 'Utilidad neta', 10, self::AUTO, '$194 M', ['Revisar costo financiero']],
+                    ['margen_contribucion', 'Margen de contribución', 5, self::AUTO, '≥ meta', ['Revisar descuentos autorizados', 'Revisar notas de crédito']],
                     ['eficiencia_plan', 'Eficiencia dentro del plan', 5, self::AUTO, '16.12%', [
                         'Revisar y ajustar la mezcla de la R en conjunto con gerente de inventarios y gerentes regionales',
                         'Revisar eficiencia en plantas arriba de la teórica',
@@ -85,14 +85,14 @@ class CascadeoKpiCatalogSeeder extends Seeder
                     ['cartera_vencida_60', 'Cartera vencida > 60 días', 5, self::AUTO, '< $23.2 M', [
                         'Revisar antigüedad 30-60 días', 'Revisar clientes en gestión de cobranza', 'Revisar % de crédito nuevo con buró',
                     ]],
-                    ['tir', 'TIR anual', 5, self::MANUAL, '≥ 22%', []],
+                    ['tir', 'TIR', 5, self::MANUAL, '≥ 22%', []],
                 ],
                 'Crecimiento mediante mayor venta en puntos actuales y expansión de red' => [
                     ['litros_vendidos', 'Litros vendidos', 10, self::AUTO, '249 M litros', [
                         'Revisar venta cero', 'Revisar visitas a clientes top', 'Revisar visitas a clientes con mayor variación de consumo',
                         'Revisar cumplimiento de disciplina operativa comercial ATQs',
                     ]],
-                    ['litros_nuevos_clientes', 'Litros de nuevos clientes', 5, self::AUTO, 'Por definir', ['Revisar cumplimiento de metas de venta de ejecutivos']],
+                    ['litros_nuevos_clientes', 'Litros de crédito de nuevos clientes', 5, self::AUTO, 'Por definir', ['Revisar cumplimiento de metas de venta de ejecutivos']],
                     ['atq_nuevos', 'ATQs nuevos operando', 5, self::MANUAL, '+60 ATQ', ['Revisar entrega de chasis', 'Revisar capacidad de armado', 'Revisar choferes habilitados']],
                     ['ec_nuevas', 'EC nuevas operando', 5, self::MANUAL, '+10 EC', ['Revisar terrenos viables', 'Revisar avance de permisos', 'Revisar avance de construcción']],
                 ],
@@ -131,7 +131,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
                     ['litros_vendidos', 'Litros vendidos de la región', 15, self::AUTO, '117.7 M litros (Región Centro)', [
                         'Venta cero de la región', 'Visitas a clientes top', 'Visitas a clientes con mayor variación de consumo',
                     ]],
-                    ['litros_nuevos_clientes', 'Litros de nuevos clientes de la región', 5, self::AUTO, 'Por definir', self::NUEVOS_GERENTE],
+                    ['litros_nuevos_clientes', 'Litros de crédito de nuevos clientes de la región', 5, self::AUTO, 'Por definir', self::NUEVOS_GERENTE],
                     ['proyecto_mdi_470', 'Calificación del proyecto MDI-470 (Venta Cero)', 8, self::MANUAL, '100', self::PROYECTO],
                     ['proyecto_mdi_472', 'Calificación del proyecto MDI-472 (Crédito)', 10, self::MANUAL, '100', self::PROYECTO],
                 ],
@@ -160,7 +160,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
                     ['litros_vendidos', 'Litros vendidos de la zona', 20, self::AUTO, 'Meta de zona', [
                         'Venta cero de la región', 'Visitas a clientes top', 'Visitas a clientes con mayor variación de consumo',
                     ]],
-                    ['litros_nuevos_clientes', 'Litros de nuevos clientes de la zona', 10, self::AUTO, 'Por definir', self::NUEVOS_GERENTE],
+                    ['litros_nuevos_clientes', 'Litros de crédito de nuevos clientes de la zona', 10, self::AUTO, 'Por definir', self::NUEVOS_GERENTE],
                 ],
                 'Operar la zona con eficiencia y buen servicio' => [
                     ['gasto_operativo', 'Gasto operativo de la zona', 10, self::AUTO, '≤ ppto', [
@@ -185,7 +185,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
                     ['litros_vendidos', 'Venta de su ratio (litros) vs meta', 20, self::AUTO, 'Por definir', [
                         'Venta diaria ATQ', 'Venta cero de la región', 'Visitas a clientes top', 'Visitas a clientes con mayor variación de consumo',
                     ]],
-                    ['litros_nuevos_clientes', 'Litros de nuevos clientes', 10, self::AUTO, 'Por definir', ['Número de prospectos']],
+                    ['litros_nuevos_clientes', 'Litros de crédito de nuevos clientes', 10, self::AUTO, 'Por definir', ['Número de prospectos']],
                 ],
                 'Operar con eficiencia y buen servicio' => [
                     ['gasto_operativo', 'Gasto operativo de su ratio vs ppto', 10, self::AUTO, '≤ ppto', [
@@ -209,10 +209,11 @@ class CascadeoKpiCatalogSeeder extends Seeder
                     ['litros_vendidos', 'Venta de su ratio (litros) vs meta', 20, self::AUTO, 'Por definir', [
                         'Venta diaria EC', 'Apego a apertura y cierre de EC (disponibilidad de la EC)',
                     ]],
-                    ['litros_nuevos_clientes', 'Litros de nuevos clientes', 10, self::AUTO, 'Por definir', ['Número de prospectos']],
+                    ['litros_nuevos_clientes', 'Litros de crédito de nuevos clientes', 10, self::AUTO, 'Por definir', ['Número de prospectos']],
                 ],
                 'Operar con eficiencia y buen servicio' => [
-                    ['gasto_operativo', 'Gasto operativo de su ratio vs ppto', 10, self::MANUAL, '≤ ppto', [
+                    // Era captura manual (beige); sale del reporte MARGEN CON GASTOS por estación (oct 2026).
+                    ['gasto_operativo', 'Gasto operativo de su ratio vs ppto', 10, self::AUTO, '≤ ppto', [
                         'Mantenimiento de instalaciones de EC', 'Horas extra en EC',
                     ]],
                     ['nps', 'NPS de su ratio', 10, self::MANUAL, '≥ meta', self::NPS_PALANCAS],

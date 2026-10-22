@@ -1,4 +1,4 @@
-@use('App\Application\Cascadeo\Scorecard')
+@use('App\Cascadeo\Services\Scorecard')
 
 @php
     // Valor guardado → texto del input, sin ceros de más ("1250000.5", no "1250000.5000").
@@ -23,10 +23,12 @@
             <div>
                 <h1 class="text-2xl font-bold text-[#1A428A]">Captura de objetivos</h1>
                 <p class="mt-1 text-sm text-gray-500">
-                    {{ $company->name }} · {{ $periodLabel }} · Metas y resultados de los KPIs de captura manual
+                    {{ $company->name }} · {{ $periodLabel }} ·
+                    {{ $view === 'metas' ? 'Metas del mes de todos los KPIs' : 'Resultados del mes de los KPIs de captura manual' }}
                 </p>
             </div>
             <form method="GET" class="flex flex-wrap items-center gap-2">
+                <input type="hidden" name="vista" value="{{ $view }}">
                 @if($companies->count() > 1)
                     <select name="empresa" onchange="this.form.submit()" class="rounded-md border-gray-300 text-sm">
                         @foreach($companies as $c)
@@ -43,6 +45,26 @@
                 </select>
             </form>
         </div>
+
+        {{-- Pestañas --}}
+        <div class="flex gap-1 border-b border-gray-200">
+            @foreach(['resultados' => 'Resultados', 'metas' => 'Metas'] as $tab => $tabLabel)
+                <a href="{{ route('cascadeo.capture.index', array_filter(['periodo' => $period, 'empresa' => $company->id, 'vista' => $tab === 'metas' ? 'metas' : null])) }}"
+                   @class([
+                       '-mb-px border-b-2 px-4 py-2 text-sm font-semibold',
+                       'border-[#1A428A] text-[#1A428A]' => $view === $tab,
+                       'border-transparent text-gray-500 hover:text-gray-700' => $view !== $tab,
+                   ])>{{ $tabLabel }}</a>
+            @endforeach
+        </div>
+
+        @if($view === 'metas')
+            <div class="rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+                Aquí se define la meta del mes de cada KPI, también la de los automáticos. <strong>La meta capturada aquí manda</strong>:
+                las cargas automáticas (plan del cubo, base de metas) no la cambian. Si borras una meta, la próxima carga automática pone la suya.
+                Los KPIs de flujo (litros, utilidad, gasto…) se comparan contra la meta prorrateada al corte.
+            </div>
+        @endif
 
         {{-- Mensajes --}}
         @if(session('error'))
@@ -125,35 +147,39 @@
         {{-- Captura en pantalla --}}
         @if($sections->isEmpty())
             <div class="rounded-xl border border-dashed border-gray-300 bg-white px-6 py-10 text-center text-sm text-gray-500">
-                No hay KPIs de captura manual para los niveles de {{ $company->name }}.
+                No hay KPIs {{ $view === 'metas' ? '' : 'de captura manual ' }}para los niveles de {{ $company->name }}.
             </div>
         @else
+            @php
+                $type = $view === 'metas' ? 'meta' : 'resultado';
+            @endphp
             <form method="POST" action="{{ route('cascadeo.capture.save') }}" x-ref="form"
                   @input="dirty = true" @submit="submitting = true" class="space-y-5">
                 @csrf
                 <input type="hidden" name="periodo" value="{{ $period }}">
                 <input type="hidden" name="empresa" value="{{ $company->id }}">
+                <input type="hidden" name="vista" value="{{ $view }}">
                 <input type="hidden" name="redirect_to" x-ref="redirect" value="">
 
                 @foreach($sections as $section)
                     <div class="rounded-xl bg-white shadow">
                         <div class="border-b px-5 py-3">
                             <h2 class="font-semibold text-gray-800">{{ $section['label'] }}</h2>
-                            <p class="text-xs text-gray-500">{{ $section['kpis']->count() }} KPIs manuales · {{ $section['nodes']->count() }} {{ $section['nodes']->count() === 1 ? 'persona' : 'personas' }}</p>
+                            <p class="text-xs text-gray-500">
+                                {{ $section['kpis']->count() }} KPIs{{ $view === 'metas' ? '' : ' manuales' }} ·
+                                {{ $section['nodes']->count() }} {{ $section['nodes']->count() === 1 ? 'persona' : 'personas' }}
+                            </p>
                         </div>
                         <div class="overflow-x-auto">
                             <table class="w-full text-sm">
                                 <thead class="bg-gray-50 text-xs text-gray-600">
                                     <tr>
-                                        <th rowspan="2" class="min-w-[260px] px-4 py-2 text-left font-semibold">KPI</th>
+                                        <th class="min-w-[260px] px-4 py-2 text-left font-semibold">KPI</th>
                                         @foreach($section['nodes'] as $node)
-                                            <th colspan="2" class="border-l px-3 py-2 text-center font-semibold">{{ Scorecard::responsibleName($node) }}</th>
-                                        @endforeach
-                                    </tr>
-                                    <tr>
-                                        @foreach($section['nodes'] as $node)
-                                            <th class="border-l px-3 py-1 text-center font-medium">Meta</th>
-                                            <th class="px-3 py-1 text-center font-medium">Real</th>
+                                            <th class="border-l px-3 py-2 text-center font-semibold">
+                                                {{ Scorecard::responsibleName($node) }}
+                                                <div class="font-medium text-gray-400">{{ $view === 'metas' ? 'Meta' : 'Real' }}</div>
+                                            </th>
                                         @endforeach
                                     </tr>
                                 </thead>
@@ -161,27 +187,40 @@
                                     @foreach($section['kpis'] as $kpi)
                                         <tr>
                                             <td class="px-4 py-2">
-                                                <div class="font-medium text-gray-800">{{ $kpi->display_name }}</div>
+                                                <div class="font-medium text-gray-800">
+                                                    {{ $kpi->display_name }}
+                                                    @if($view === 'metas' && $kpi->source === 'auto')
+                                                        <span class="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-500">resultado automático</span>
+                                                    @endif
+                                                </div>
                                                 <div class="text-xs text-gray-500">
                                                     {{ ucfirst($kpi->definition->unit) }}
                                                     @if($kpi->target_note) · Meta de ficha: {{ $kpi->target_note }} @endif
                                                     @if($kpi->definition->isLowerBetter()) · menos es mejor @endif
+                                                    @if(in_array($kpi->definition->key, config('cascadeo.kpis_acumulado_del_anio', []), true))
+                                                        · <strong>captura el total que va del año</strong>
+                                                    @endif
                                                 </div>
                                             </td>
                                             @foreach($section['nodes'] as $node)
-                                                @foreach(['meta' => $targets, 'resultado' => $results] as $type => $saved)
-                                                    @php
-                                                        $name  = "values[{$node->id}][{$kpi->kpi_definition_id}][{$type}]";
-                                                        $dot   = "values.{$node->id}.{$kpi->kpi_definition_id}.{$type}";
-                                                        $value = old($dot, $fmt($saved->get("{$node->id}-{$kpi->kpi_definition_id}")));
-                                                    @endphp
-                                                    <td class="{{ $type === 'meta' ? 'border-l' : '' }} px-2 py-1.5">
-                                                        <input type="text" inputmode="decimal" name="{{ $name }}" value="{{ $value }}"
-                                                               aria-label="{{ Scorecard::responsibleName($node) }} · {{ $kpi->display_name }} · {{ $type }}"
-                                                               @disabled($isClosed)
-                                                               class="w-28 rounded-md border-gray-300 px-2 py-1 text-right text-sm disabled:bg-gray-100 disabled:text-gray-500">
-                                                    </td>
-                                                @endforeach
+                                                @php
+                                                    $cell   = "{$node->id}-{$kpi->kpi_definition_id}";
+                                                    $target = $targets->get($cell);
+                                                    $saved  = $view === 'metas' ? ($target ? (float) $target->target : null) : $results->get($cell);
+                                                    $name   = "values[{$node->id}][{$kpi->kpi_definition_id}][{$type}]";
+                                                    $value  = old("values.{$node->id}.{$kpi->kpi_definition_id}.{$type}", $fmt($saved));
+                                                @endphp
+                                                <td class="border-l px-2 py-1.5 align-top">
+                                                    <input type="text" inputmode="decimal" name="{{ $name }}" value="{{ $value }}"
+                                                           aria-label="{{ Scorecard::responsibleName($node) }} · {{ $kpi->display_name }} · {{ $type }}"
+                                                           @disabled($isClosed)
+                                                           class="w-32 rounded-md border-gray-300 px-2 py-1 text-right text-sm disabled:bg-gray-100 disabled:text-gray-500">
+                                                    @if($view === 'metas' && $target)
+                                                        <div class="mt-0.5 text-right text-[10px] {{ $target->origin === 'manual' ? 'text-[#1A428A]' : 'text-gray-400' }}">
+                                                            {{ $target->originLabel() }}
+                                                        </div>
+                                                    @endif
+                                                </td>
                                             @endforeach
                                         </tr>
                                     @endforeach

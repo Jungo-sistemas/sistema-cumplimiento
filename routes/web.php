@@ -5,8 +5,6 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\AssetRequirementController;
-use App\Http\Controllers\CascadeoCaptureController;
-use App\Http\Controllers\CascadeoController;
 use App\Http\Controllers\RequirementTaskController;
 use App\Http\Controllers\TaskDocumentController;
 use App\Http\Controllers\ComplianceDashboardController;
@@ -53,27 +51,7 @@ Route::get('/dashboard', [ComplianceDashboardController::class, 'index'])
 
 Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->group(function () {
 
-    /*
-    |--------------------------------------------------------------------------
-    | Cascadeo de objetivos (piloto MDI)
-    |--------------------------------------------------------------------------
-    */
-    Route::get('/cascadeo', [CascadeoController::class, 'index'])
-        ->name('cascadeo.index');
-
-    // Captura y cierre de mes (solo admin de la empresa) — antes de {orgNode}
-    Route::prefix('cascadeo/captura')->name('cascadeo.capture.')->group(function () {
-        Route::get('/', [CascadeoCaptureController::class, 'index'])->name('index');
-        Route::post('/', [CascadeoCaptureController::class, 'save'])->name('save');
-        Route::get('/plantilla', [CascadeoCaptureController::class, 'template'])->name('template');
-        Route::post('/importar', [CascadeoCaptureController::class, 'import'])->name('import');
-        Route::post('/cerrar', [CascadeoCaptureController::class, 'close'])->name('close');
-        Route::post('/reabrir', [CascadeoCaptureController::class, 'reopen'])->name('reopen');
-    });
-
-    Route::get('/cascadeo/{orgNode}', [CascadeoController::class, 'show'])
-        ->whereNumber('orgNode')
-        ->name('cascadeo.show');
+    // Cascadeo de objetivos: sus rutas las registra App\Cascadeo\CascadeoServiceProvider
 
     /*
     |--------------------------------------------------------------------------

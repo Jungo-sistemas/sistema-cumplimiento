@@ -194,8 +194,10 @@
                                class="block rounded-md px-3 py-2 {{ request()->routeIs('superadmin.companies') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Empresas</a>
                             <a href="{{ route('superadmin.users') }}" @click="mobileMenuOpen = false"
                                class="block rounded-md px-3 py-2 {{ request()->routeIs('superadmin.users') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Usuarios</a>
-                            <a href="{{ route('cascadeo.index') }}" @click="mobileMenuOpen = false"
-                               class="block rounded-md px-3 py-2 {{ request()->routeIs('cascadeo.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                            @if($canCascadeo)
+                                <a href="{{ route('cascadeo.index') }}" @click="mobileMenuOpen = false"
+                                   class="block rounded-md px-3 py-2 {{ request()->routeIs('cascadeo.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                            @endif
                         @elseif($currentModule === 'procesos')
                             {{-- ── MÓDULO: PROCESOS ── --}}
                             <a href="{{ route('processes.dashboard') }}" @click="mobileMenuOpen = false"
@@ -330,8 +332,10 @@
                                class="block rounded-md px-3 py-2 {{ request()->routeIs('superadmin.companies') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Empresas</a>
                             <a href="{{ route('superadmin.users') }}"
                                class="block rounded-md px-3 py-2 {{ request()->routeIs('superadmin.users') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Usuarios</a>
-                            <a href="{{ route('cascadeo.index') }}"
-                               class="block rounded-md px-3 py-2 {{ request()->routeIs('cascadeo.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                            @if($canCascadeo)
+                                <a href="{{ route('cascadeo.index') }}"
+                                   class="block rounded-md px-3 py-2 {{ request()->routeIs('cascadeo.*') ? 'bg-gray-100 font-semibold text-[#1A428A]' : 'text-gray-700 hover:bg-gray-50' }}">Cascadeo de objetivos</a>
+                            @endif
                         @elseif($currentModule === 'procesos')
                             {{-- ── MÓDULO: PROCESOS ── --}}
                             <a href="{{ route('processes.dashboard') }}"
