@@ -2,6 +2,7 @@
 
 use App\Cascadeo\Http\Controllers\CascadeoCaptureController;
 use App\Cascadeo\Http\Controllers\CascadeoController;
+use App\Cascadeo\Http\Controllers\CascadeoSummaryController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -17,6 +18,10 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['web', 'auth', 'license.active', 'kpi.restrict', 'module.access'])->group(function () {
     Route::get('/cascadeo', [CascadeoController::class, 'index'])
         ->name('cascadeo.index');
+
+    // Resumen: árbol de cumplimiento y mapa de calor de la rama del usuario
+    Route::get('/cascadeo/resumen', [CascadeoSummaryController::class, 'index'])
+        ->name('cascadeo.summary');
 
     // Captura y cierre de mes (solo admin de la empresa) — antes de {orgNode}
     Route::prefix('cascadeo/captura')->name('cascadeo.capture.')->group(function () {

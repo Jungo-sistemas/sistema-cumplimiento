@@ -37,5 +37,8 @@
         @case('arrow-left')
             <path d="M19 12H5M11 6l-6 6 6 6"/>
             @break
+        @case('tree')
+            <rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>
+            @break
     @endswitch
 </svg>
