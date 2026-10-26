@@ -4,7 +4,6 @@ namespace App\Cascadeo\Services;
 
 use App\Cascadeo\Models\KpiDriverTarget;
 use App\Cascadeo\Models\KpiImportRun;
-use App\Cascadeo\Models\KpiResult;
 use App\Cascadeo\Models\KpiTarget;
 use App\Cascadeo\Models\OrgNode;
 use App\Models\User;
@@ -20,9 +19,9 @@ use RuntimeException;
  *   choferes      tipo, supervisor_correo, supervisor, chofer, chofer_nombre, meta_chofer, porcentaje
  *
  * Con columna "mes" un archivo trae varios meses del año; sin ella, es del mes que se indica.
- * La de supervisor es la meta de su KPI de litros (que mientras no haya meta de crédito se mide
- * solo en contado, cascadeo.litros_supervisor_contado); la de chofer alimenta la palanca de
- * cumplimiento por chofer.
+ * La de supervisor es el componente de contado de la meta de su KPI de litros
+ * (SupervisorLitrosTargets: contado + crédito); la de chofer alimenta la palanca de cumplimiento
+ * por chofer.
  *
  * El supervisor se cruza con su nodo por el correo de la persona asignada: igual, o con el mismo
  * usuario antes de la @ (las cuentas del piloto son @example.com); si no, por nombre.
@@ -38,10 +37,7 @@ class ContadoTargetImporter
     private const REQUIRED         = ['correo', 'supervisor', 'meta_supervisor'];
     private const REQUIRED_DRIVERS = ['supervisor_correo', 'supervisor', 'chofer', 'chofer_nombre', 'meta_chofer'];
 
-    /** @var array<string, bool|null> "nodo-año-mes" => ¿era el supervisor? (null = cubo no cargado) */
-    private array $holders = [];
-
-    public function __construct(private KpiValueWriter $writer) {}
+    public function __construct(private SupervisorLitrosTargets $targets) {}
 
     /**
      * @param int|null $month null = todos los meses del archivo (columna "mes")
@@ -49,12 +45,11 @@ class ContadoTargetImporter
      */
     public function import(string $path, int $year, ?int $month, ?User $user = null, bool $dryRun = false): array
     {
-        $definitionId = $this->litrosId();
-        $supervisors  = $this->supervisors();
+        $supervisors = $this->supervisors();
 
-        $rows    = [];
-        $entries = [];
-        $errors  = [];
+        $rows   = [];
+        $values = [];
+        $errors = [];
 
         foreach ($this->readCsv($path, self::REQUIRED, $month) as $line => $row) {
             $m    = $row['_month'];
@@ -62,11 +57,9 @@ class ContadoTargetImporter
             $node = $this->match($supervisors, trim($row['correo']), trim($row['supervisor']));
 
             $status = match (true) {
-                $meta === null                             => 'error',
-                ! $node                                    => 'sin_cruce',
-                $this->isManual($node, $definitionId, $year, $m) => 'manual',
-                $this->heldBy($node, $year, $m) === false  => 'no_era_supervisor',
-                default                                    => 'ok',
+                $meta === null => 'error',
+                ! $node        => 'sin_cruce',
+                default        => $this->targets->status($node, $year, $m),
             };
 
             if ($status === 'error') {
@@ -74,10 +67,7 @@ class ContadoTargetImporter
             } elseif ($status === 'sin_cruce') {
                 $errors[] = "Fila {$line}: {$row['supervisor']} ({$row['correo']}) no corresponde a ningún supervisor del Cascadeo";
             } elseif ($status === 'ok') {
-                $entries[] = [
-                    'type' => 'meta', 'year' => $year, 'month' => $m, 'week' => 0,
-                    'node_id' => $node->id, 'definition_id' => $definitionId, 'value' => $meta,
-                ];
+                $values[] = ['node' => $node, 'month' => $m, 'value' => $meta];
             }
 
             $rows[] = ['month' => $m, 'supervisor' => $row['supervisor'], 'meta' => $meta, 'node' => $node, 'status' => $status];
@@ -94,8 +84,8 @@ class ContadoTargetImporter
         ]);
 
         // Los supervisores que no se encuentran se reportan pero no frenan a los demás.
-        if (! $dryRun && $entries) {
-            $this->writer->save($entries, KpiTarget::ORIGIN_CUBO, $user, $run);
+        if (! $dryRun && $values) {
+            $this->targets->save(SupervisorLitrosTargets::CONTADO, $year, $values, $user, $run);
         }
 
         return ['run' => $run->refresh(), 'rows' => $rows];
@@ -126,7 +116,7 @@ class ContadoTargetImporter
 
             if ($meta === null || $driver === '') {
                 $errors[] = "Fila {$line}: chofer o meta inválidos";
-            } elseif ($node && $this->heldBy($node, $year, $m) === false) {
+            } elseif ($node && $this->targets->heldBy($node, $year, $m) === false) {
                 $sup['skipped_months'][$m] = $m;
             } elseif ($node) {
                 $records[$m][$driver] = ['org_node_id' => $node->id, 'driver_name' => trim($row['chofer_nombre']) ?: null, 'target' => $meta];
@@ -164,38 +154,6 @@ class ContadoTargetImporter
         }
 
         return ['run' => $run, 'saved' => $dryRun ? 0 : array_sum(array_map('count', $records)), 'by_supervisor' => $bySup];
-    }
-
-    private function litrosId(): int
-    {
-        return $this->writer->definitionId(SalesCubeLoader::KPI_LITROS)
-            ?? throw new RuntimeException('Falta el KPI "' . SalesCubeLoader::KPI_LITROS . '" en el catálogo: corre CascadeoSeeder.');
-    }
-
-    private function isManual(OrgNode $node, int $definitionId, int $year, int $month): bool
-    {
-        return KpiTarget::where(['org_node_id' => $node->id, 'kpi_definition_id' => $definitionId, 'year' => $year, 'month' => $month])
-            ->where('origin', KpiTarget::ORIGIN_MANUAL)
-            ->exists();
-    }
-
-    /**
-     * ¿La persona era la supervisora en ese mes? Sí, si tiene venta del cubo ese mes; no, si el
-     * cubo del mes ya está cargado (su zona tiene litros) y ella no tiene venta; null si el cubo
-     * del mes todavía no se carga (no se puede saber: la meta se carga).
-     */
-    private function heldBy(OrgNode $node, int $year, int $month): ?bool
-    {
-        return $this->holders["{$node->id}-{$year}-{$month}"] ??= (function () use ($node, $year, $month) {
-            $litros = $this->litrosId();
-            $has    = fn (int $nodeId) => KpiResult::where(['org_node_id' => $nodeId, 'kpi_definition_id' => $litros, 'year' => $year, 'month' => $month])->exists();
-
-            if ($has($node->id)) {
-                return true;
-            }
-
-            return $node->parent_id && $has($node->parent_id) ? false : null;
-        })();
     }
 
     private function supervisors(): Collection

@@ -18,7 +18,7 @@ use RuntimeException;
  * un renglón por ticket, con el supervisor ya resuelto por el catálogo FTP):
  *
  *   - litros vendidos y litros de nuevos clientes, acumulados por corte (CutCalendar). Para los
- *     supervisores, litros vendidos es solo contado (cascadeo.litros_supervisor_contado);
+ *     supervisores, litros totales (o solo contado con cascadeo.litros_supervisor_contado);
  *   - la meta de litros de zona, región y dirección: el plan mensual del cubo (Monto_Plan);
  *   - palancas: venta cero por chofer (supervisores ATQ) y clientes nuevos del mes.
  *
@@ -325,7 +325,8 @@ class SalesCubeLoader
 
             $row = ['node' => $node];
 
-            // Supervisor: litros de contado, porque su meta es solo de contado (config).
+            // Supervisor: litros totales, contra meta de contado + crédito; solo contado si así está
+            // configurado (cascadeo.litros_supervisor_contado).
             $litrosByDay = $node->kind === OrgNode::KIND_SUPERVISOR && config('cascadeo.litros_supervisor_contado')
                 ? ($data['contado'][$node->external_key] ?? [])
                 : $days;
@@ -795,7 +796,7 @@ class SalesCubeLoader
     }
 
     /** "100123", "100123.0" y " 100123 " son la misma clave. */
-    private static function normalizeKey(string $raw): string
+    public static function normalizeKey(string $raw): string
     {
         $raw = trim($raw);
 

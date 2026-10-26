@@ -168,7 +168,7 @@ class CascadeoScorecardTest extends TestCase
         $this->assertEquals(11000, $items['litros_vendidos']['target_cut']);
         $this->assertSame(100.0, $items['litros_vendidos']['pct']);
         $this->assertTrue($items['litros_vendidos']['prorated']);
-        $this->assertSame('Solo contado', $items['litros_vendidos']['tag']);
+        $this->assertNull($items['litros_vendidos']['tag']); // litros totales (contado + crédito): sin etiqueta
 
         $this->assertFalse($items['nps']['prorated']);
         $this->assertSame(90.0, $items['nps']['pct']);

@@ -129,16 +129,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Litros del supervisor: solo contado (provisional)
+    | Litros del supervisor: contado + crédito
     |--------------------------------------------------------------------------
     |
-    | Las metas de los supervisores que hay son solo de contado (no hay meta de
-    | crédito), así que su KPI de litros compara contado contra meta de
-    | contado. Zona, región y dirección siguen con litros totales.
+    | false: el KPI de litros del supervisor compara su venta total contra
+    | meta de contado (base de metas) + meta de crédito (modelo de metas de
+    | crédito); un mes sin alguno de los dos componentes queda sin meta.
+    | true: solo contado contra meta de contado (lo que se usó mientras no
+    | había meta de crédito). Al cambiarlo hay que recargar los cubos
+    | (cascadeo:cubo) y las metas. Zona, región y dirección: litros totales.
     |
     */
 
-    'litros_supervisor_contado' => true,
+    'litros_supervisor_contado' => false,
 
     /*
     |--------------------------------------------------------------------------

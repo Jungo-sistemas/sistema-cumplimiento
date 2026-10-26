@@ -31,7 +31,8 @@ class CascadeoContadoTargetsTest extends TestCase
 
         $group   = Group::create(['name' => 'Test', 'slug' => 'test', 'is_active' => true]);
         $company = Company::create(['name' => 'Empresa Piloto', 'group_id' => $group->id]);
-        config(['cascadeo.company_ids' => [$company->id]]);
+        // Los tests del importador de contado usan el modo "solo contado"; contado + crédito se prueba aparte
+        config(['cascadeo.company_ids' => [$company->id], 'cascadeo.litros_supervisor_contado' => true]);
         Role::firstOrCreate(['slug' => 'kpi'], ['name' => 'kpi']);
 
         $this->seed(CascadeoKpiCatalogSeeder::class);
@@ -183,5 +184,71 @@ class CascadeoContadoTargetsTest extends TestCase
             ->assertSuccessful();
 
         $this->assertSame(0, KpiTarget::count());
+    }
+
+    /** JSON del modelo de metas de crédito: A con meta en agosto, B sin equipo (null), otro supervisor fuera del árbol. */
+    private function creditFile(array $metasA = ['2026-07' => 90000, '2026-08' => 100000]): string
+    {
+        $file = tempnam(sys_get_temp_dir(), 'credito') . '.json';
+        file_put_contents($file, json_encode([
+            'unidad'   => 'litros de credito',
+            'regiones' => [[
+                'region' => 'Centro',
+                'zonas'  => [[
+                    'zona'         => 'ZONA 01',
+                    'supervisores' => [
+                        ['num_sup' => 1001, 'supervisor' => 'PERSONA A', 'metas' => $metasA],
+                        ['num_sup' => 1002, 'supervisor' => 'PERSONA B', 'metas' => ['2026-08' => null]],
+                        ['num_sup' => 9999, 'supervisor' => 'OTRA ZONA', 'metas' => ['2026-08' => 5000]],
+                    ],
+                ]],
+            ]],
+        ]));
+
+        return $file;
+    }
+
+    public function test_supervisor_liters_target_is_cash_plus_credit(): void
+    {
+        config(['cascadeo.litros_supervisor_contado' => false]);
+        $credit = $this->creditFile();
+
+        // Crédito primero: sin contado todavía, A no tiene meta de litros (no se compara contra una meta parcial)
+        $this->artisan('cascadeo:metas-credito', ['archivo' => $credit, 'anio' => '2026'])
+            ->expectsOutputToContain('1 supervisores del archivo no están en el árbol')
+            ->assertSuccessful();
+        $this->assertNull($this->target($this->supA));
+
+        // Con contado: A = 265,000 + 100,000; B no tiene crédito en agosto → sin meta
+        $this->artisan('cascadeo:metas-contado', ['archivo' => $this->file, 'periodo' => '2026-08'])->assertSuccessful();
+        $this->assertSame(365000.0, $this->target($this->supA));
+        $this->assertNull($this->target($this->supB));
+
+        // Recargar uno de los dos no pierde el otro
+        $this->artisan('cascadeo:metas-credito', ['archivo' => $this->creditFile(['2026-08' => 120000]), 'anio' => '2026'])->assertSuccessful();
+        $this->assertSame(385000.0, $this->target($this->supA));
+        $this->artisan('cascadeo:metas-contado', ['archivo' => $this->file, 'periodo' => '2026-08'])->assertSuccessful();
+        $this->assertSame(385000.0, $this->target($this->supA));
+
+        $this->assertDatabaseHas('cascadeo_supervisor_targets', ['org_node_id' => $this->supA->id, 'year' => 2026, 'month' => 8, 'contado' => 265000, 'credito' => 120000]);
+        @unlink($credit);
+    }
+
+    public function test_credit_targets_skip_months_when_not_the_supervisor_and_keep_captured_ones(): void
+    {
+        config(['cascadeo.litros_supervisor_contado' => false]);
+        $litros = KpiDefinition::where('key', 'litros_vendidos')->value('id');
+
+        // Julio: el cubo está cargado (la zona tiene litros) y A no tiene venta → no era el supervisor
+        KpiResult::create(['org_node_id' => $this->supA->parent_id, 'kpi_definition_id' => $litros, 'year' => 2026, 'month' => 7, 'week' => 0, 'value' => 500]);
+        // Agosto: meta capturada en pantalla → se conserva
+        KpiTarget::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $litros, 'year' => 2026, 'month' => 8, 'target' => 1234, 'origin' => KpiTarget::ORIGIN_MANUAL]);
+
+        $this->artisan('cascadeo:metas-credito', ['archivo' => $credit = $this->creditFile(), 'anio' => '2026'])->assertSuccessful();
+
+        $this->assertSame(1234.0, $this->target($this->supA));
+        $this->assertDatabaseMissing('cascadeo_supervisor_targets', ['org_node_id' => $this->supA->id, 'month' => 7]);
+        $this->assertDatabaseMissing('cascadeo_supervisor_targets', ['org_node_id' => $this->supA->id, 'month' => 8]);
+        @unlink($credit);
     }
 }

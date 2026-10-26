@@ -34,6 +34,7 @@ class CascadeoServiceProvider extends ServiceProvider
                 Console\Commands\CascadeoImport::class,
                 Console\Commands\CascadeoKpiDetalle::class,
                 Console\Commands\CascadeoMetasContado::class,
+                Console\Commands\CascadeoMetasCredito::class,
                 Console\Commands\CascadeoTemplate::class,
             ]);
         }
