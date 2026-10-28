@@ -37,6 +37,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Zonas medidas (piloto)
+    |--------------------------------------------------------------------------
+    |
+    | El árbol tiene el organigrama completo (cascadeo:organigrama), pero solo
+    | estas zonas reciben datos: sus supervisores también, y su región y la
+    | dirección se marcan medidas. Las demás aparecen en el resumen como
+    | "Fuera del piloto". Claves de zona del cubo, separadas por comas: "06-01".
+    | Al cambiarla hay que volver a correr cascadeo:organigrama.
+    |
+    */
+
+    'zonas_medidas' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('CASCADEO_ZONAS_MEDIDAS', ''))
+    ))),
+
+    /*
+    |--------------------------------------------------------------------------
     | Semáforo (% de cumplimiento)
     |--------------------------------------------------------------------------
     |

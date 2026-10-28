@@ -37,7 +37,7 @@ class CreditTargetImporter
             throw new RuntimeException("No es un archivo de metas de crédito (falta \"regiones\"): {$path}");
         }
 
-        $nodes = OrgNode::where('is_active', true)
+        $nodes = OrgNode::measured()
             ->whereIn('company_id', config('cascadeo.company_ids', []))
             ->where('kind', OrgNode::KIND_SUPERVISOR)
             ->whereNotNull('external_key')

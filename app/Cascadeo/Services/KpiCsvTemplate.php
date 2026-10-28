@@ -20,7 +20,7 @@ class KpiCsvTemplate
      */
     public function rows(array $companyIds, int $year, int $month, bool $includeAuto = false): array
     {
-        $nodes = OrgNode::where('is_active', true)
+        $nodes = OrgNode::measured()
             ->whereIn('company_id', $companyIds)
             ->with('users:id,name')
             ->orderBy('id')

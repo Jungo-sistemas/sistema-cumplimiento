@@ -254,7 +254,7 @@ class CascadeoCaptureController extends Controller
     private function sections(Company $company, string $view): Collection
     {
         $nodes = OrgNode::where('company_id', $company->id)
-            ->where('is_active', true)
+            ->measured()
             ->with('users:id,name')
             ->orderBy('id')
             ->get()

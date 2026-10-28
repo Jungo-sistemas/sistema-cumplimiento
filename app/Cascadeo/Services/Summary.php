@@ -37,32 +37,56 @@ class Summary
         return ['tree' => $tree, 'rows' => $rows, 'columns' => $columns, 'hidden_columns' => $hidden];
     }
 
-    /** Nodo con su boleta, tendencia y puntos medidos; sus hijos activos debajo (recursivo). */
+    /**
+     * Nodo con su boleta, tendencia y puntos medidos; sus hijos activos debajo (recursivo). Los
+     * nodos fuera del piloto (is_measured = false) van sin boleta y no entran al mapa de calor.
+     */
     private function branch(OrgNode $node, int $year, int $month, bool $annual, int $depth, Collection $rows): array
     {
-        $node->loadMissing('users:id,name');
+        $node->loadMissing('users:id,name', 'parent');
 
-        $card     = $this->scorecard->build($node, $year, $month, $annual);
-        $previous = $month > 1 ? $this->scorecard->build($node, $year, $month - 1, $annual)['total'] : null;
-        $weight   = $card['items']->sum('weight');
+        if (! $node->is_measured) {
+            $entry = [
+                'node' => $node, 'in_pilot' => false, 'depth' => $depth, 'measured' => 0, 'trend' => null, 'series' => [],
+                'card' => ['node' => $node, 'items' => collect(), 'total' => null],
+            ];
+        } else {
+            $card   = $this->scorecard->build($node, $year, $month, $annual);
+            $weight = $card['items']->sum('weight');
 
-        $entry = [
-            'node'     => $node,
-            'card'     => $card,
-            'depth'    => $depth,
-            // Puntos de la ficha (normalizada a 100) que hoy tienen meta y resultado
-            'measured' => $weight > 0 ? round($card['items']->whereNotNull('pct')->sum('weight') / $weight * 100) : 0,
-            // Diferencia en puntos de % contra el mes anterior (en anual: contra el acumulado al mes anterior)
-            'trend'    => $card['total'] !== null && $previous !== null ? round($card['total'] - $previous, 1) : null,
-        ];
-        $rows->push($entry);
+            // Cumplimiento general de cada mes del año hasta el elegido (en anual: acumulado a cada mes)
+            $series = [];
+            foreach (range(1, $month) as $m) {
+                $series[$m] = $m === $month ? $card['total'] : $this->scorecard->build($node, $year, $m, $annual)['total'];
+            }
+            $previous = $series[$month - 1] ?? null;
 
+            $entry = [
+                'node'     => $node,
+                'in_pilot' => true,
+                'card'     => $card,
+                'depth'    => $depth,
+                // Puntos de la ficha (normalizada a 100) que hoy tienen meta y resultado
+                'measured' => $weight > 0 ? round($card['items']->whereNotNull('pct')->sum('weight') / $weight * 100) : 0,
+                // Diferencia en puntos de % contra el mes anterior (en anual: contra el acumulado al mes anterior)
+                'trend'    => $card['total'] !== null && $previous !== null ? round($card['total'] - $previous, 1) : null,
+                'series'   => $series,
+            ];
+            $rows->push($entry);
+        }
+        $card = $entry['card'];
+
+        // Primero lo medido (el piloto) y luego el resto del organigrama
         $entry['children'] = $node->children()
             ->where('is_active', true)
+            ->orderByDesc('is_measured')
             ->orderBy('id')
             ->get()
             ->map(fn (OrgNode $child) => $this->branch($child, $year, $month, $annual, $depth + 1, $rows))
             ->all();
+
+        // En el árbol se abren por omisión las ramas con datos (con el organigrama completo, la del piloto)
+        $entry['has_data'] = $card['total'] !== null || collect($entry['children'])->contains('has_data', true);
 
         return $entry;
     }
@@ -84,6 +108,29 @@ class Summary
             ->all();
 
         return [$columns, $keys->count() - count($columns)];
+    }
+
+    /**
+     * De dónde salen los puntos de un nodo. El general es el promedio de los KPIs medidos ponderado
+     * por su peso, así que cada KPI aporta peso × cumplimiento ÷ peso medido; la suma de los
+     * aportes es el general.
+     *
+     * @return array{measured: Collection<int, array>, unmeasured: Collection<int, array>, weight_measured: float, weight_total: float}
+     */
+    public static function contributions(array $card): array
+    {
+        $measured = $card['items']->whereNotNull('pct');
+        $weight   = (float) $measured->sum('weight');
+
+        return [
+            'measured' => $measured
+                ->map(fn ($item) => $item + ['points' => $weight > 0 ? round($item['weight'] * $item['pct'] / $weight, 1) : 0.0])
+                ->sortByDesc('points')
+                ->values(),
+            'unmeasured'      => $card['items']->whereNull('pct')->values(),
+            'weight_measured' => $weight,
+            'weight_total'    => (float) $card['items']->sum('weight'),
+        ];
     }
 
     /**

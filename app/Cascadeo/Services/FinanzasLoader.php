@@ -96,7 +96,7 @@ class FinanzasLoader
 
         $zones = DB::table('cascadeo_zones')->get()->keyBy('zone_key');
         $nodes = OrgNode::with('parent')
-            ->where('is_active', true)
+            ->measured()
             ->whereIn('company_id', config('cascadeo.company_ids', []))
             ->whereNotNull('external_key')
             ->get();

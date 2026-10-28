@@ -69,6 +69,15 @@
         .cs .cs-node-green .cs-node-pct{color:var(--cs-success);}
         .cs .cs-node-green-2 .cs-node-pct,.cs .cs-node-green-3 .cs-node-pct{color:var(--cs-heat-green-3);}
         .cs .cs-node-none .cs-node-pct{color:var(--cs-muted-2);font-size:18px;}
+        .cs .cs-node-out{width:150px;gap:4px;padding:9px 11px;background:var(--cs-bg);border-top-color:var(--cs-line);cursor:default;}
+        .cs .cs-node-out:hover{box-shadow:none;transform:none;}
+        .cs .cs-node-out .cs-node-level{font-size:9.5px;}
+        .cs .cs-node-out .cs-node-name{color:var(--cs-muted);font-size:11.5px;min-height:0;}
+
+        /* Árbol en pantalla completa */
+        .cs .cs-tree-full{position:fixed;inset:0;z-index:50;border-radius:0;overflow:auto;display:flex;flex-direction:column;}
+        .cs .cs-tree-full .cs-tree{flex:1;}
+        .cs .cs-node-out-tag{align-self:flex-start;font-size:10.5px;font-weight:800;color:var(--cs-muted);background:var(--cs-line);padding:2px 8px;border-radius:100px;}
 
         /* Mapa de calor */
         .cs .cs-heatmap{min-width:0;}
@@ -82,9 +91,39 @@
         .cs .cs-heatmap .cs-hm-none{font-size:11px;font-weight:700;}
         .cs .cs-heatmap .cs-hm-total{border-right:2px solid var(--cs-line);}
         .cs .cs-foot-note{font-size:12px;color:var(--cs-muted);margin-top:12px;}
+
+        /* Árbol colapsable y nodo seleccionado */
+        .cs .cs-node.is-selected{box-shadow:0 0 0 3px var(--cs-purple-4);}
+        .cs .cs-node-toggle{margin-top:6px;font-size:11px;font-weight:800;color:var(--cs-purple-2);background:var(--cs-purple-3);border:1.5px solid var(--cs-line);border-radius:100px;padding:1px 10px;position:relative;z-index:1;}
+        .cs .cs-node-toggle:hover{border-color:var(--cs-purple-4);}
+        .cs .cs-tree-actions{display:flex;gap:8px;align-items:center;}
+        .cs .cs-link-btn{font-size:12px;font-weight:700;color:var(--cs-purple-2);}
+        .cs .cs-link-btn:hover{text-decoration:underline;}
+
+        /* Panel de detalle */
+        .cs .cs-panel-backdrop{position:fixed;inset:0;background:rgba(17,17,26,.28);z-index:55;}
+        .cs .cs-panel{position:fixed;top:0;right:0;height:100vh;width:min(440px,100vw);background:#fff;box-shadow:-12px 0 32px rgba(39,0,82,.18);z-index:60;overflow-y:auto;padding:22px;}
+        .cs .cs-panel-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px;}
+        .cs .cs-panel-title{font-size:18px;font-weight:800;color:var(--cs-purple);line-height:1.2;margin-top:2px;}
+        .cs .cs-panel-close{font-size:26px;line-height:1;color:var(--cs-muted);padding:0 4px;}
+        .cs .cs-panel-close:hover{color:var(--cs-ink);}
+        .cs .cs-panel-total{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border:0;margin-bottom:18px;}
+        .cs .cs-panel-total .cs-node-pct{font-size:34px;}
+        .cs .cs-stack{display:flex;height:16px;border-radius:6px;overflow:hidden;gap:2px;background:#fff;}
+        .cs .cs-stack-seg{display:block;height:100%;background:var(--cs-heat-none);}
+        @foreach(['red', 'gold', 'green', 'green-2', 'green-3'] as $tone)
+            .cs .cs-seg-{{ $tone }}{background:var(--cs-heat-{{ $tone }});}
+        @endforeach
+        .cs .cs-contrib{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;}
+        .cs .cs-contrib-top{display:flex;justify-content:space-between;gap:10px;font-size:13px;font-weight:800;color:var(--cs-ink);}
+        .cs .cs-contrib-pts{font-variant-numeric:tabular-nums;color:var(--cs-purple-2);white-space:nowrap;}
+        .cs .cs-contrib-meta{display:flex;gap:8px;align-items:center;font-size:11.5px;color:var(--cs-muted);margin:3px 0 5px;min-width:0;}
+        .cs .cs-chip{font-size:11px;font-weight:800;padding:1px 7px;border-radius:100px;white-space:nowrap;}
+        .cs .cs-contrib .cs-bar{border:0;}
+        .cs .cs-trend-chart{position:relative;height:190px;}
     </style>
 
-    <div class="cs mx-auto max-w-[1200px] py-6">
+    <div class="cs mx-auto max-w-[1200px] py-6" x-data="csSummary" @cs-select.window="select($event.detail)" @keydown.escape.window="selected !== null ? selected = null : (full && toggleFull())">
 
         {{-- Encabezado --}}
         <div class="cs-head">
@@ -114,12 +153,17 @@
         </div>
 
         {{-- Árbol de cumplimiento --}}
-        <div class="cs-card mb-6">
+        <div class="cs-card mb-6" :class="{ 'cs-tree-full': full }">
             <div class="cs-section">
                 <span class="cs-section-title">Árbol de cumplimiento</span>
-                <span class="text-xs text-gray-500">Clic en una tarjeta para ver su boleta</span>
+                <div class="cs-tree-actions">
+                    <span class="text-xs text-gray-500">Clic en una tarjeta para ver de dónde salen sus puntos ·</span>
+                    <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: true }); recenter()">Abrir todo</button>
+                    <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: false }); recenter()">Cerrar todo</button>
+                    <button type="button" class="cs-btn" @click="toggleFull()" x-text="full ? 'Salir de pantalla completa' : 'Pantalla completa'">Pantalla completa</button>
+                </div>
             </div>
-            <div class="cs-tree">
+            <div class="cs-tree" x-ref="tree">
                 <ul>
                     @foreach($summary['tree'] as $entry)
                         @include('cascadeo.partials.summary-node', ['entry' => $entry])
@@ -162,7 +206,7 @@
                                         <a href="{{ route('cascadeo.show', [$row['node']] + $q) }}" class="hover:underline">
                                             <span class="cs-hm-name">{{ Scorecard::responsibleName($row['node']) }}</span>
                                         </a>
-                                        <span class="cs-hm-level">{{ Scorecard::levelLabel($row['node']) }}</span>
+                                        <span class="cs-hm-level">{{ Scorecard::levelWithPlace($row['node']) }}</span>
                                     </td>
                                     <td class="cs-hm-total cs-{{ Summary::heat($card['total']) }}">
                                         {{ $card['total'] !== null ? number_format($card['total'], 0) . '%' : 'Sin medir' }}
@@ -193,5 +237,82 @@
                 @endif
             </p>
         </div>
+
+        {{-- Panel de detalle del nodo elegido en el árbol --}}
+        <div x-show="selected !== null" style="display:none" class="cs-panel-backdrop" @click="selected = null"></div>
+        <aside x-show="selected !== null" style="display:none" class="cs-panel" aria-label="Detalle del nodo">
+            @foreach($summary['rows'] as $row)
+                @include('cascadeo.partials.summary-panel', ['row' => $row, 'mes' => $mes])
+            @endforeach
+        </aside>
     </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script>
+        // Resumen del Cascadeo: nodo seleccionado en el árbol y gráfica de tendencia de su panel
+        document.addEventListener('alpine:init', () => {
+            window.Alpine.data('csSummary', () => ({
+                selected: null,
+                charts: {},
+                full: false,
+
+                init() {
+                    this.recenter();
+                },
+
+                // El árbol suele ser más ancho que la pantalla: se centra en la rama del piloto
+                // (la primera zona medida) o, si no hay, en la raíz.
+                recenter() {
+                    this.$nextTick(() => {
+                        const tree  = this.$refs.tree;
+                        const focus = tree?.querySelector('[data-cs-focus]') ?? tree?.querySelector('.cs-node');
+                        if (! tree || ! focus) {
+                            return;
+                        }
+                        const left = focus.getBoundingClientRect().left - tree.getBoundingClientRect().left + tree.scrollLeft;
+                        tree.scrollLeft = Math.max(0, left - (tree.clientWidth - focus.offsetWidth) / 2);
+                    });
+                },
+
+                toggleFull() {
+                    this.full = ! this.full;
+                    document.body.style.overflow = this.full ? 'hidden' : '';
+                    this.recenter();
+                },
+
+                select(id) {
+                    this.selected = id;
+                    this.$nextTick(() => this.drawTrend(id));
+                },
+
+                drawTrend(id) {
+                    const canvas = document.getElementById('cs-trend-' + id);
+                    if (! canvas || this.charts[id] || ! window.Chart) {
+                        return;
+                    }
+                    const data = JSON.parse(canvas.dataset.series);
+                    this.charts[id] = new window.Chart(canvas, {
+                        type: 'line',
+                        data: {
+                            labels: data.labels,
+                            datasets: [
+                                { label: 'Cumplimiento general', data: data.values, borderColor: '#5A008A', backgroundColor: 'rgba(90,0,138,.08)', fill: true, tension: .3, spanGaps: true, pointRadius: 3 },
+                                { label: 'Meta', data: data.labels.map(() => 100), borderColor: '#22c55e', borderDash: [6, 4], pointRadius: 0, fill: false },
+                            ],
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            animation: false,
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: { callbacks: { label: (ctx) => ctx.parsed.y === null ? 'Sin datos' : ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(1) + ' %' } },
+                            },
+                            scales: { y: { ticks: { callback: (v) => v + ' %' } } },
+                        },
+                    });
+                },
+            }));
+        });
+    </script>
 </x-layouts.vigia>

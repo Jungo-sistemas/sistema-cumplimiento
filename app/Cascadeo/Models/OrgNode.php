@@ -35,11 +35,22 @@ class OrgNode extends Model
 
     protected $fillable = [
         'company_id', 'parent_id', 'kind', 'name', 'code', 'segment', 'external_key', 'is_active',
+        'is_measured', 'responsible', 'responsible_key',
     ];
 
     protected $casts = [
-        'is_active' => 'boolean',
+        'is_active'   => 'boolean',
+        'is_measured' => 'boolean',
     ];
+
+    /**
+     * Nodos que reciben datos: activos y medidos. Los del organigrama fuera del piloto
+     * (is_measured = false) solo aparecen en el árbol del resumen.
+     */
+    public function scopeMeasured($query)
+    {
+        return $query->where('is_active', true)->where('is_measured', true);
+    }
 
     public function company()
     {

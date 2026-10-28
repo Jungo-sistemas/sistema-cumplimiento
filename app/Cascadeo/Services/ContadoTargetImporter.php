@@ -159,7 +159,7 @@ class ContadoTargetImporter
     private function supervisors(): Collection
     {
         return OrgNode::with('users:id,name,email')
-            ->where('is_active', true)
+            ->measured()
             ->whereIn('company_id', config('cascadeo.company_ids', []))
             ->where('kind', OrgNode::KIND_SUPERVISOR)
             ->get();

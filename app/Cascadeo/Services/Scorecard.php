@@ -243,7 +243,7 @@ class Scorecard
     public function children(OrgNode $node, int $year, int $month, bool $annual = false): Collection
     {
         return $node->children()
-            ->where('is_active', true)
+            ->measured()
             ->with('users:id,name')
             ->orderBy('id')
             ->get()
@@ -361,12 +361,36 @@ class Scorecard
         };
     }
 
-    /** Nombre a mostrar del nodo: su responsable (o responsables) o, si no tiene, el nombre del nodo. */
+    /**
+     * Nombre a mostrar del nodo: sus usuarios asignados; si no tiene, el responsable del
+     * organigrama (cascadeo:organigrama); si tampoco, el nombre del nodo.
+     */
     public static function responsibleName(OrgNode $node): string
     {
         $names = $node->relationLoaded('users') ? $node->users->pluck('name') : $node->users()->pluck('name');
 
-        return $names->isNotEmpty() ? $names->join(', ') : $node->name;
+        return $names->isNotEmpty() ? $names->join(', ') : ($node->responsible ?: $node->name);
+    }
+
+    /** Nivel con su lugar: "Gerente de zona · San Nicolás", "Supervisor ATQ · Reynosa", "Dirección". */
+    public static function levelWithPlace(OrgNode $node): string
+    {
+        $place = self::placeLabel($node);
+
+        return self::levelLabel($node) . ($place ? " · {$place}" : '');
+    }
+
+    /** Lugar del nodo para acompañar su nivel: la zona (de la zona y sus supervisores) o la región. */
+    public static function placeLabel(OrgNode $node): ?string
+    {
+        $short = fn (OrgNode $n) => trim(str_contains($n->name, '·') ? \Illuminate\Support\Str::after($n->name, '·') : preg_replace('/^Regi[oó]n\s+/iu', '', $n->name));
+        $title = fn (string $s) => mb_convert_case(mb_strtolower($s), MB_CASE_TITLE, 'UTF-8');
+
+        return match ($node->kind) {
+            OrgNode::KIND_ZONA, OrgNode::KIND_REGION => $title($short($node)),
+            OrgNode::KIND_SUPERVISOR                 => $node->parent ? $title($short($node->parent)) : null,
+            default                                  => null,
+        };
     }
 
     public static function levelLabel(OrgNode $node): string

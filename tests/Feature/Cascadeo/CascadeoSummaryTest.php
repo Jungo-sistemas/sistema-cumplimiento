@@ -109,7 +109,10 @@ class CascadeoSummaryTest extends TestCase
             ->assertSee('130.0%')
             ->assertSee('cs-node-green-2', false)  // arriba de 120 %: verde más intenso
             ->assertSee('width: 100%', false)      // la barra no pasa de 100 %
-            ->assertSee('width: 0%', false);       // negativo: barra vacía, número real
+            ->assertSee('width: 0%', false)        // negativo: barra vacía, número real
+            ->assertSee('De dónde salen sus puntos')
+            ->assertSee('cs-trend-' . $this->zona->id, false)
+            ->assertSee('Abrir todo');
 
         // Un supervisor solo ve su tarjeta
         $this->actingAs($this->supAUser)
@@ -118,6 +121,27 @@ class CascadeoSummaryTest extends TestCase
             ->assertSee('Supervisor Uno')
             ->assertDontSee('Supervisor Dos')
             ->assertDontSee('Gerente Zona 99');
+    }
+
+    public function test_points_breakdown_adds_up_to_the_general_compliance_and_series_feed_the_trend(): void
+    {
+        // Zona: utilidad 120 % (peso 30) y litros 90 % (peso 20) → general (30×120 + 20×90) ÷ 50 = 108 %
+        $this->load($this->zona, 'utilidad_neta', 10, 100, 120);
+        $summary = app(Summary::class)->build($this->zonaUser, 2026, 10);
+        $zona    = $summary['rows'][0];
+
+        $contrib = Summary::contributions($zona['card']);
+        $this->assertSame(108.0, $zona['card']['total']);
+        $this->assertSame(['utilidad_neta' => 72.0, 'litros_vendidos' => 36.0], $contrib['measured']->pluck('points', 'key')->all());
+        $this->assertSame(108.0, $contrib['measured']->sum('points'));
+        $this->assertEquals(50, $contrib['weight_measured']);
+        $this->assertTrue($contrib['unmeasured']->isNotEmpty()); // margen, gasto, manuales…
+
+        // Serie enero–octubre para la gráfica: solo septiembre y octubre tienen dato
+        $this->assertSame(range(1, 10), array_keys($zona['series']));
+        $this->assertSame([9 => 80.0, 10 => 108.0], array_filter($zona['series'], fn ($v) => $v !== null));
+        $this->assertSame(28.0, $zona['trend']);
+        $this->assertTrue($summary['tree'][0]['has_data']); // rama con datos: abierta por omisión
     }
 
     public function test_heat_tones_and_bar_width(): void

@@ -292,7 +292,7 @@ class SalesCubeLoader
     public function load(string $path, int $year, int $month, ?User $user = null, bool $dryRun = false, ?callable $fileFor = null): array
     {
         $candidates = OrgNode::with('parent')
-            ->where('is_active', true)
+            ->measured()
             ->whereIn('company_id', config('cascadeo.company_ids', []))
             ->whereNotNull('external_key')
             ->orderBy('id')

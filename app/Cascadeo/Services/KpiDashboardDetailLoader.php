@@ -58,7 +58,7 @@ class KpiDashboardDetailLoader
         $kpi     = $this->connection();
         $empresa = config('cascadeo.kpi_empresa');
 
-        $zones = OrgNode::where('is_active', true)
+        $zones = OrgNode::measured()
             ->whereIn('company_id', config('cascadeo.company_ids', []))
             ->where('kind', OrgNode::KIND_ZONA)
             ->where('external_key', 'like', "{$empresa}-%")
@@ -178,7 +178,7 @@ class KpiDashboardDetailLoader
                 ->whereIn('zone_id', $byZone->keys())
                 ->sum('plan_mensual')
             : 0.0;
-        $node  = OrgNode::where('is_active', true)
+        $node  = OrgNode::measured()
             ->whereIn('company_id', config('cascadeo.company_ids', []))
             ->where('kind', OrgNode::KIND_DIRECCION)
             ->where('external_key', config('cascadeo.kpi_empresa'))
