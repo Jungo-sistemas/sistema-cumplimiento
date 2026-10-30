@@ -37,12 +37,13 @@
         <div class="cs-node cs-node-out" title="Fuera del piloto: este nivel aún no se mide">
             <span class="cs-node-level">{{ $level }}</span>
             <span class="cs-node-name">{{ Scorecard::responsibleName($node) }}</span>
-            <span class="cs-node-out-tag">Fuera del piloto</span>
+            <span class="cs-src-tag">Fuera del piloto</span>
         </div>
     @endif
 
     @if($children)
-        <button type="button" class="cs-node-toggle" @click="open = ! open" :aria-expanded="open"
+        {{-- Abrir un nodo muestra solo el nivel inmediato: sus descendientes quedan cerrados --}}
+        <button type="button" class="cs-node-toggle" @click="open = ! open; open && collapseBelow($el.parentElement)" :aria-expanded="open"
                 :title="open ? 'Ocultar su equipo' : 'Ver su equipo'">
             <span x-text="open ? '−' : '+'">{{ $entry['has_data'] ? '−' : '+' }}</span> {{ count($children) }}
         </button>

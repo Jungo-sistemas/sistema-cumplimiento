@@ -20,7 +20,7 @@
 
     <div class="cs-panel-total cs-node-{{ Summary::heat($card['total']) }}">
         <span class="cs-node-pct">{{ $card['total'] !== null ? number_format($card['total'], 1) . '%' : 'Sin datos' }}</span>
-        <span class="text-xs text-gray-500">cumplimiento general · {{ $row['measured'] }}/100 pts medidos</span>
+        <span class="cs-metric-foot">cumplimiento general · {{ $row['measured'] }}/100 pts medidos</span>
     </div>
 
     {{-- Composición de la ficha: cada KPI ocupa su peso; el color es su cumplimiento --}}
@@ -35,7 +35,7 @@
 
     <span class="cs-label-upper mt-4">De dónde salen sus puntos</span>
     @if($contrib['measured']->isEmpty())
-        <p class="text-sm text-gray-500">Aún no tiene indicadores con meta y resultado en el periodo.</p>
+        <p class="text-sm" style="color:var(--cs-muted)">Aún no tiene indicadores con meta y resultado en el periodo.</p>
     @else
         <ul class="cs-contrib">
             @foreach($contrib['measured'] as $item)
@@ -63,7 +63,7 @@
 
     @if($contrib['unmeasured']->isNotEmpty())
         <span class="cs-label-upper mt-4">Sin medir ({{ number_format($contrib['unmeasured']->sum('weight'), 0) }} pts)</span>
-        <p class="text-sm text-gray-500">
+        <p class="text-sm" style="color:var(--cs-muted)">
             {{ $contrib['unmeasured']->map(fn ($i) => $i['name'] . ' (' . number_format($i['weight'], 0) . ')')->join(' · ') }}
         </p>
     @endif

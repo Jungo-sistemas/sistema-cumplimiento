@@ -52,12 +52,15 @@
 
         .cs .cs-node{display:flex;flex-direction:column;gap:6px;width:182px;background:#fff;border:1px solid var(--cs-line);border-top:4px solid var(--cs-heat-none);border-radius:14px;padding:12px 14px;text-align:left;transition:box-shadow .15s,transform .15s;}
         .cs .cs-node:hover{box-shadow:0 6px 18px rgba(39,0,82,.12);transform:translateY(-1px);}
-        .cs .cs-node-level{font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--cs-muted-2);}
-        .cs .cs-node-name{font-size:12.5px;font-weight:800;color:var(--cs-ink);line-height:1.25;min-height:31px;}
-        .cs .cs-node-pct{font-size:24px;font-weight:800;letter-spacing:-.02em;line-height:1;}
+        /* Misma escala que la boleta: etiqueta como .cs-metric-label, nombre como en sus tablas,
+           % como .cs-metric-num y pie como .cs-metric-foot */
+        .cs .cs-node-level{font-size:12px;font-weight:700;color:var(--cs-muted);line-height:1.3;}
+        .cs .cs-node-name{font-size:13.5px;font-weight:700;color:var(--cs-ink);line-height:1.3;min-height:35px;}
+        .cs .cs-node-pct{font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1;}
         .cs .cs-bar{display:block;height:7px;border-radius:100px;background:var(--cs-bg);overflow:hidden;}
         .cs .cs-bar > span{display:block;height:100%;border-radius:100px;background:var(--cs-heat-none);}
-        .cs .cs-node-foot{display:flex;justify-content:space-between;gap:6px;font-size:10.5px;font-weight:700;color:var(--cs-muted);white-space:nowrap;}
+        .cs .cs-node-foot{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:var(--cs-muted);white-space:nowrap;}
+        .cs .cs-trend{font-weight:700;}
         .cs .cs-trend.up{color:var(--cs-success);}
         .cs .cs-trend.down{color:var(--cs-danger);}
         @foreach(['red', 'gold', 'green', 'green-2', 'green-3'] as $tone)
@@ -71,54 +74,54 @@
         .cs .cs-node-none .cs-node-pct{color:var(--cs-muted-2);font-size:18px;}
         .cs .cs-node-out{width:150px;gap:4px;padding:9px 11px;background:var(--cs-bg);border-top-color:var(--cs-line);cursor:default;}
         .cs .cs-node-out:hover{box-shadow:none;transform:none;}
-        .cs .cs-node-out .cs-node-level{font-size:9.5px;}
-        .cs .cs-node-out .cs-node-name{color:var(--cs-muted);font-size:11.5px;min-height:0;}
+        .cs .cs-node-out .cs-node-level{font-size:11.5px;}
+        .cs .cs-node-out .cs-node-name{color:var(--cs-muted);font-size:12.5px;min-height:0;}
+        .cs .cs-node-out .cs-src-tag{align-self:flex-start;}
 
         /* Árbol en pantalla completa */
         .cs .cs-tree-full{position:fixed;inset:0;z-index:50;border-radius:0;overflow:auto;display:flex;flex-direction:column;}
         .cs .cs-tree-full .cs-tree{flex:1;}
-        .cs .cs-node-out-tag{align-self:flex-start;font-size:10.5px;font-weight:800;color:var(--cs-muted);background:var(--cs-line);padding:2px 8px;border-radius:100px;}
 
-        /* Mapa de calor */
+        /* Mapa de calor: encabezado y celdas como la tabla de KPI de la boleta */
         .cs .cs-heatmap{min-width:0;}
-        .cs .cs-heatmap thead th{background:var(--cs-purple);color:#fff;white-space:normal;vertical-align:bottom;min-width:84px;font-size:10.5px;}
-        .cs .cs-heatmap thead th:first-child{min-width:190px;}
-        .cs .cs-heatmap td{padding:8px 10px;text-align:center;font-weight:800;font-size:13px;font-variant-numeric:tabular-nums;}
-        .cs .cs-heatmap td:first-child{text-align:left;font-weight:700;position:sticky;left:0;background:#fff;}
-        .cs .cs-heatmap .cs-hm-name{display:block;font-size:12.5px;color:var(--cs-ink);}
-        .cs .cs-heatmap .cs-hm-level{display:block;font-size:10.5px;font-weight:700;color:var(--cs-muted-2);}
-        .cs .cs-heatmap .cs-hm-na{background:#fff;color:var(--cs-line);}
-        .cs .cs-heatmap .cs-hm-none{font-size:11px;font-weight:700;}
+        .cs .cs-heatmap thead th{white-space:normal;vertical-align:bottom;min-width:96px;padding:12px 10px;text-align:center;}
+        .cs .cs-heatmap thead th:first-child{min-width:250px;text-align:left;padding-left:16px;}
+        .cs .cs-heatmap tbody td{padding:10px;text-align:center;font-weight:800;font-variant-numeric:tabular-nums;}
+        .cs .cs-heatmap tbody td:first-child{text-align:left;font-weight:400;position:sticky;left:0;background:#fff;}
+        .cs .cs-heatmap .cs-hm-name{display:block;font-weight:700;color:var(--cs-ink);}
+        .cs .cs-heatmap .cs-hm-level{display:block;font-size:12px;color:var(--cs-muted);}
+        .cs .cs-heatmap .cs-hm-na{background:#fff;color:var(--cs-muted-2);}
+        .cs .cs-heatmap .cs-hm-none{font-size:12px;font-weight:700;}
         .cs .cs-heatmap .cs-hm-total{border-right:2px solid var(--cs-line);}
-        .cs .cs-foot-note{font-size:12px;color:var(--cs-muted);margin-top:12px;}
+        .cs .cs-foot-note{font-size:13px;color:var(--cs-muted);margin-top:12px;}
 
         /* Árbol colapsable y nodo seleccionado */
         .cs .cs-node.is-selected{box-shadow:0 0 0 3px var(--cs-purple-4);}
-        .cs .cs-node-toggle{margin-top:6px;font-size:11px;font-weight:800;color:var(--cs-purple-2);background:var(--cs-purple-3);border:1.5px solid var(--cs-line);border-radius:100px;padding:1px 10px;position:relative;z-index:1;}
+        .cs .cs-node-toggle{margin-top:6px;font-size:11.5px;font-weight:800;color:var(--cs-purple-2);background:var(--cs-purple-3);border:1.5px solid var(--cs-line);border-radius:100px;padding:1px 10px;position:relative;z-index:1;}
         .cs .cs-node-toggle:hover{border-color:var(--cs-purple-4);}
-        .cs .cs-tree-actions{display:flex;gap:8px;align-items:center;}
-        .cs .cs-link-btn{font-size:12px;font-weight:700;color:var(--cs-purple-2);}
+        .cs .cs-tree-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+        .cs .cs-link-btn{font-size:13px;font-weight:700;color:var(--cs-purple-2);}
         .cs .cs-link-btn:hover{text-decoration:underline;}
 
-        /* Panel de detalle */
+        /* Panel de detalle: título y % con la escala del encabezado y las métricas de la boleta */
         .cs .cs-panel-backdrop{position:fixed;inset:0;background:rgba(17,17,26,.28);z-index:55;}
         .cs .cs-panel{position:fixed;top:0;right:0;height:100vh;width:min(440px,100vw);background:#fff;box-shadow:-12px 0 32px rgba(39,0,82,.18);z-index:60;overflow-y:auto;padding:22px;}
         .cs .cs-panel-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px;}
-        .cs .cs-panel-title{font-size:18px;font-weight:800;color:var(--cs-purple);line-height:1.2;margin-top:2px;}
+        .cs .cs-panel-title{font-size:20px;font-weight:800;letter-spacing:-.02em;color:var(--cs-purple);line-height:1.2;margin-top:2px;}
         .cs .cs-panel-close{font-size:26px;line-height:1;color:var(--cs-muted);padding:0 4px;}
         .cs .cs-panel-close:hover{color:var(--cs-ink);}
         .cs .cs-panel-total{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border:0;margin-bottom:18px;}
-        .cs .cs-panel-total .cs-node-pct{font-size:34px;}
+        .cs .cs-panel-total .cs-node-pct{font-size:28px;}
         .cs .cs-stack{display:flex;height:16px;border-radius:6px;overflow:hidden;gap:2px;background:#fff;}
         .cs .cs-stack-seg{display:block;height:100%;background:var(--cs-heat-none);}
         @foreach(['red', 'gold', 'green', 'green-2', 'green-3'] as $tone)
             .cs .cs-seg-{{ $tone }}{background:var(--cs-heat-{{ $tone }});}
         @endforeach
         .cs .cs-contrib{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;}
-        .cs .cs-contrib-top{display:flex;justify-content:space-between;gap:10px;font-size:13px;font-weight:800;color:var(--cs-ink);}
-        .cs .cs-contrib-pts{font-variant-numeric:tabular-nums;color:var(--cs-purple-2);white-space:nowrap;}
-        .cs .cs-contrib-meta{display:flex;gap:8px;align-items:center;font-size:11.5px;color:var(--cs-muted);margin:3px 0 5px;min-width:0;}
-        .cs .cs-chip{font-size:11px;font-weight:800;padding:1px 7px;border-radius:100px;white-space:nowrap;}
+        .cs .cs-contrib-top{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;font-weight:700;color:var(--cs-ink);}
+        .cs .cs-contrib-pts{font-weight:800;font-variant-numeric:tabular-nums;color:var(--cs-purple-2);white-space:nowrap;}
+        .cs .cs-contrib-meta{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--cs-muted);margin:3px 0 5px;min-width:0;}
+        .cs .cs-chip{font-size:11.5px;font-weight:800;padding:1px 8px;border-radius:100px;white-space:nowrap;}
         .cs .cs-contrib .cs-bar{border:0;}
         .cs .cs-trend-chart{position:relative;height:190px;}
     </style>
@@ -157,7 +160,7 @@
             <div class="cs-section">
                 <span class="cs-section-title">Árbol de cumplimiento</span>
                 <div class="cs-tree-actions">
-                    <span class="text-xs text-gray-500">Clic en una tarjeta para ver de dónde salen sus puntos ·</span>
+                    <span class="text-sm" style="color:var(--cs-muted)">Clic en una tarjeta para ver de dónde salen sus puntos ·</span>
                     <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: true }); recenter()">Abrir todo</button>
                     <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: false }); recenter()">Cerrar todo</button>
                     <button type="button" class="cs-btn" @click="toggleFull()" x-text="full ? 'Salir de pantalla completa' : 'Pantalla completa'">Pantalla completa</button>
@@ -188,7 +191,7 @@
                 </div>
             @else
                 <div class="cs-table-wrap"><div class="cs-table-scroll">
-                    <table class="cs-table cs-heatmap">
+                    <table class="cs-table cs-kpi-table cs-heatmap">
                         <thead>
                             <tr>
                                 <th>Persona / nivel</th>
@@ -271,6 +274,13 @@
                         }
                         const left = focus.getBoundingClientRect().left - tree.getBoundingClientRect().left + tree.scrollLeft;
                         tree.scrollLeft = Math.max(0, left - (tree.clientWidth - focus.offsetWidth) / 2);
+                    });
+                },
+
+                // Cierra todas las ramas debajo de un nodo del árbol (su <li>)
+                collapseBelow(li) {
+                    li.querySelectorAll(':scope > ul li').forEach((child) => {
+                        window.Alpine.$data(child).open = false;
                     });
                 },
 
