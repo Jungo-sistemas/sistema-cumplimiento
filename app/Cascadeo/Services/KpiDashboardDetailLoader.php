@@ -134,7 +134,7 @@ class KpiDashboardDetailLoader
     /**
      * Cartera vencida > 60 días de la dirección, como el dashboard KPI: INCREMENTO del saldo vencido
      * contra el cierre del mes anterior (saldo del último corte − "resultado_mes_anterior"), sumando
-     * las zonas (el dashboard es de MDI). Meta: el plan del dashboard, que es el aumento máximo
+     * las zonas medidas (en el piloto, San Nicolás). Meta: el plan del dashboard, que es el aumento máximo
      * permitido del mes (cascadeo.kpis_techo); sin plan, la de cascadeo.metas_fijas. Una meta
      * capturada a mano manda.
      *
@@ -146,9 +146,16 @@ class KpiDashboardDetailLoader
             return ['value' => null, 'entries' => []];
         }
 
+        // Zonas medidas ("06-01") → zona_id del dashboard (1)
+        $empresa = config('cascadeo.kpi_empresa');
+        $zonaIds = array_map(fn ($key) => (int) substr($key, strlen($empresa) + 1),
+            array_filter(OrgNode::measuredZoneKeys(), fn ($key) => str_starts_with($key, "{$empresa}-")));
+
         // [zona][semana][slug] del último corte con saldo
         $byZone = $kpi->table('kpi_weekly_values as v')
             ->join('kpi_row_types as rt', 'rt.id', '=', 'v.kpi_row_type_id')
+            ->join('zones as z', 'z.id', '=', 'v.zone_id')
+            ->whereIn('z.zona_id', $zonaIds)
             ->where('rt.indicador_id', self::CARTERA_INDICATOR)
             ->whereIn('rt.slug', ['valor_indicador', 'resultado_mes_anterior'])
             ->where('v.year', $year)

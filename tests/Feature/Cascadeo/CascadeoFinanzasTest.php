@@ -94,11 +94,6 @@ class CascadeoFinanzasTest extends TestCase
             [null, 198, 500, 100, 50],
             [null, '-', 0, 200, 0],
         ]);
-        $this->xlsx('FINANZAS.xlsx', [
-            ['Conceptos', "MENSUAL\nActual", '% V.N.', "MENSUAL\nPpto."],
-            ['MARGEN CONTRIBUCION', 5000, 46, 6000],
-            ['UTILIDAD NETA', 900, 5, 1000],
-        ]);
     }
 
     protected function tearDown(): void
@@ -154,7 +149,7 @@ class CascadeoFinanzasTest extends TestCase
 
     public function test_loads_financial_kpis_for_every_level(): void
     {
-        $this->artisan('cascadeo:finanzas', ['periodo' => '2026-09', '--finanzas' => "{$this->dir}/FINANZAS.xlsx"])->assertSuccessful();
+        $this->artisan('cascadeo:finanzas', ['periodo' => '2026-09'])->assertSuccessful();
 
         // Zona: utilidad de operación del ER contra el plan; gasto contra plan; margen = suma de medidores
         $this->assertSame(1000.0, $this->value($this->zona, 'utilidad_neta'));
@@ -164,18 +159,19 @@ class CascadeoFinanzasTest extends TestCase
         $this->assertSame(1800.0, $this->value($this->zona, 'margen_contribucion'));
         $this->assertNull($this->value($this->zona, 'margen_contribucion', 'target')); // margen: meta a mano
 
-        // Región: suma de sus zonas; gasto por litro = gasto ÷ litros
-        $this->assertSame(1400.0, $this->value($this->region, 'utilidad_neta'));
-        $this->assertSame(1300.0, $this->value($this->region, 'utilidad_neta', 'target'));
-        $this->assertSame(0.3, $this->value($this->region, 'gasto_operativo_por_litro'));
-        $this->assertSame(0.303, $this->value($this->region, 'gasto_operativo_por_litro', 'target'));
+        // Región: solo sus zonas medidas (Reynosa está en el ER pero no en el piloto); gasto por litro = gasto ÷ litros
+        $this->assertSame(1000.0, $this->value($this->region, 'utilidad_neta'));
+        $this->assertSame(800.0, $this->value($this->region, 'utilidad_neta', 'target'));
+        $this->assertSame(0.3, $this->value($this->region, 'gasto_operativo_por_litro'));        // 600 / 2000
+        $this->assertSame(0.2955, $this->value($this->region, 'gasto_operativo_por_litro', 'target')); // 650 / 2200
 
-        // Dirección: FINANZAS y eficiencia del total del ER (inventario ÷ (venta − inventario))
-        $this->assertSame(900.0, $this->value($this->direccion, 'utilidad_neta'));
-        $this->assertSame(1000.0, $this->value($this->direccion, 'utilidad_neta', 'target'));
-        $this->assertSame(5000.0, $this->value($this->direccion, 'margen_contribucion'));
+        // Dirección: también solo zonas medidas; eficiencia = inventario ÷ (venta − inventario) de esas zonas
+        $this->assertSame(1000.0, $this->value($this->direccion, 'utilidad_neta'));
+        $this->assertSame(800.0, $this->value($this->direccion, 'utilidad_neta', 'target'));
+        $this->assertSame(1800.0, $this->value($this->direccion, 'margen_contribucion'));
+        $this->assertNull($this->value($this->direccion, 'margen_contribucion', 'target'));
         $this->assertSame(17.65, $this->value($this->direccion, 'eficiencia_plan'));
-        $this->assertSame(15.33, $this->value($this->direccion, 'eficiencia_plan', 'target')); // plan ponderado por litros del plan
+        $this->assertSame(15.0, $this->value($this->direccion, 'eficiencia_plan', 'target'));
 
         // Supervisores: utilidad con el gasto fijo ajustado al ER (× 0.8); meta = plan de la zona × su % de litros
         $this->assertSame(420.0, $this->value($this->supA, 'utilidad_neta'));        // 500 − 100 × 0.8
@@ -203,37 +199,38 @@ class CascadeoFinanzasTest extends TestCase
         ], 'UTILIDAD NETA POR ZONA');
         config(['cascadeo.plan_anual' => "{$this->dir}/PLAN {anio} MDI GAS.xlsx"]);
 
-        $this->artisan('cascadeo:finanzas', ['periodo' => '2026-09', '--finanzas' => "{$this->dir}/FINANZAS.xlsx"])->assertSuccessful();
+        $this->artisan('cascadeo:finanzas', ['periodo' => '2026-09'])->assertSuccessful();
 
-        // Zona y región: utilidad neta del ER contra el plan neto
+        // Zona, región y dirección: utilidad neta del ER contra el plan neto, solo de la zona medida
         $this->assertSame(800.0, $this->value($this->zona, 'utilidad_neta'));
         $this->assertSame(700.0, $this->value($this->zona, 'utilidad_neta', 'target'));
-        $this->assertSame(1100.0, $this->value($this->region, 'utilidad_neta'));
-        $this->assertSame(900.0, $this->value($this->region, 'utilidad_neta', 'target'));
-
-        // Dirección: suma de las zonas sin corporativo (SA DE CV) contra el total del plan; margen sigue de FINANZAS
-        $this->assertSame(1100.0, $this->value($this->direccion, 'utilidad_neta'));
-        $this->assertSame(900.0, $this->value($this->direccion, 'utilidad_neta', 'target'));
-        $this->assertSame(5000.0, $this->value($this->direccion, 'margen_contribucion'));
+        $this->assertSame(800.0, $this->value($this->region, 'utilidad_neta'));
+        $this->assertSame(700.0, $this->value($this->region, 'utilidad_neta', 'target'));
+        $this->assertSame(800.0, $this->value($this->direccion, 'utilidad_neta'));
+        $this->assertSame(700.0, $this->value($this->direccion, 'utilidad_neta', 'target'));
 
         // Supervisores: siguen con utilidad de operación (no hay neta por medidor)
         $this->assertSame(420.0, $this->value($this->supA, 'utilidad_neta'));
         $this->assertSame(320.0, $this->value($this->supA, 'utilidad_neta', 'target'));
     }
 
-    public function test_targets_captured_on_screen_are_kept_and_finanzas_is_optional(): void
+    public function test_targets_captured_on_screen_are_kept(): void
     {
         KpiTarget::create([
             'org_node_id' => $this->zona->id, 'kpi_definition_id' => KpiDefinition::where('key', 'utilidad_neta')->value('id'),
             'year' => 2026, 'month' => 9, 'target' => 1234, 'origin' => KpiTarget::ORIGIN_MANUAL,
         ]);
 
-        $this->artisan('cascadeo:finanzas', ['periodo' => '2026-09'])
-            ->expectsOutputToContain('sin archivo FINANZAS')
-            ->assertSuccessful();
+        // Meta del margen de dirección que dejó una carga anterior (del FINANZAS de toda MDI): se borra
+        KpiTarget::create([
+            'org_node_id' => $this->direccion->id, 'kpi_definition_id' => KpiDefinition::where('key', 'margen_contribucion')->value('id'),
+            'year' => 2026, 'month' => 9, 'target' => 6000, 'origin' => KpiTarget::ORIGIN_CUBO,
+        ]);
+
+        $this->artisan('cascadeo:finanzas', ['periodo' => '2026-09'])->assertSuccessful();
 
         $this->assertSame(1234.0, $this->value($this->zona, 'utilidad_neta', 'target'));
-        $this->assertNull($this->value($this->direccion, 'utilidad_neta'));
+        $this->assertNull($this->value($this->direccion, 'margen_contribucion', 'target'));
     }
 
     public function test_supervisor_without_meters_that_month_gets_no_financial_data(): void

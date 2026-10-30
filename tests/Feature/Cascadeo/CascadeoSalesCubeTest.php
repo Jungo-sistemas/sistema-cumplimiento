@@ -122,8 +122,9 @@ class CascadeoSalesCubeTest extends TestCase
         $this->assertSame(380.5, $this->value($this->zona, 6));
         $this->assertSame(350.5, $this->value($this->zona, 5));
 
-        // Dirección: toda la empresa 06 (las dos zonas), nada de la B1
-        $this->assertSame(1380.5, $this->value($this->direccion, 6));
+        // Región y dirección: solo sus zonas medidas (la 01; Reynosa no está en el piloto), nada de la B1
+        $this->assertSame(380.5, $this->value($this->direccion, 6));
+        $this->assertSame(380.5, $this->value($this->zona->parent, 6));
 
         $run = KpiImportRun::latest('id')->first();
         $this->assertSame('cubo', $run->origin);

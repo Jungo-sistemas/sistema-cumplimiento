@@ -23,19 +23,21 @@ use RuntimeException;
  *                                 gasto operativo, descuentos y % de eficiencia
  *   MARGEN CON GASTOS XLS <MES>   por medidor: margen de contribución y gasto directo
  *   GASTOS <MES>                  por medidor: utilidad de operación (para repartir a supervisores)
- *   FINANZAS (opcional)           estado de resultados de MDI: utilidad neta y margen con presupuesto
  *
  * Reglas (provisionales del piloto, ver KPIs/PROVISIONALES.md):
+ *   - Región y dirección suman solo sus zonas medidas (OrgNode::measuredZoneKeys); en el piloto,
+ *     San Nicolás. La eficiencia y el gasto por litro se recalculan con lo de esas zonas.
  *   - Utilidad de zona, región y dirección = utilidad NETA del ER contra el plan neto del plan anual
- *     ("PLAN <año> MDI GAS", hoja "UTILIDAD NETA POR ZONA"); dirección = suma de las zonas (sin
- *     corporativo), como el plan. Sin plan anual: utilidad de operación contra PPTOS.
+ *     ("PLAN <año> MDI GAS", hoja "UTILIDAD NETA POR ZONA"), sin corporativo. Sin plan anual:
+ *     utilidad de operación contra PPTOS.
  *   - Supervisor: utilidad de OPERACIÓN (no hay neta por medidor).
  *   - Supervisor: suma de sus ATQs y estaciones (supervisor principal del mes, cascadeo_meter_months).
  *     Su utilidad usa el gasto fijo común del ER: el de GASTOS se ajusta en proporción para que
  *     la suma de la zona sea la del ER. Su meta de utilidad = plan de la zona × su % de litros.
  *   - Gasto del supervisor = gasto directo de sus medidores; meta = plan de gasto de la zona × (gasto
  *     directo de la zona ÷ gasto real de la zona) × su % de litros.
- *   - Margen de contribución: sin presupuesto en zona, región y supervisor (meta a mano).
+ *   - Margen de contribución: suma de los medidores; sin presupuesto por zona (meta a mano). El
+ *     presupuesto del archivo FINANZAS es de toda MDI, así que ya no se usa para la dirección.
  *   - Las metas capturadas en pantalla nunca se sobrescriben.
  */
 class FinanzasLoader
@@ -48,11 +50,11 @@ class FinanzasLoader
     private const K_GASTO_L  = 'gasto_operativo_por_litro';
     private const K_EFIC     = 'eficiencia_plan';
 
-    /** Columnas del ER que no son zonas (corporativo): no entran a la utilidad de la dirección. */
-    private const CORPORATIVO = ['TOTALES', 'SA DE CV', 'COMERCIAL'];
-
     /** @var array{zones: array<string, float>, total: ?float}|null plan neto del mes */
     private ?array $planNeta = null;
+
+    /** @var array<int, string> zonas medidas ("06-01"): las únicas que suman a región y dirección */
+    private array $pilotZones = [];
 
     private array $entries = [];
     private array $levers  = [];
@@ -62,7 +64,7 @@ class FinanzasLoader
     public function __construct(private KpiValueWriter $writer) {}
 
     /** @return array{run: KpiImportRun, files: array<string, ?string>, values: array<int, array>, notes: array<int, string>} */
-    public function load(int $year, int $month, ?string $finanzasFile = null, ?User $user = null, bool $dryRun = false): array
+    public function load(int $year, int $month, ?User $user = null, bool $dryRun = false): array
     {
         $this->entries = $this->levers = $this->notes = [];
         $dir   = rtrim(config('cascadeo.finanzas_path'), '/\\');
@@ -72,7 +74,6 @@ class FinanzasLoader
             'pptos'   => "{$dir}/PPTOS INDICADORES HOJA {$mes}.xlsx",
             'margen'  => "{$dir}/MARGEN CON GASTOS XLS {$mes}.xlsx",
             'gastos'  => "{$dir}/GASTOS {$mes}.xlsx",
-            'finanzas'=> $finanzasFile,
         ];
         $files = array_map(fn ($f) => $f && is_readable($f) ? $f : null, $files);
 
@@ -84,7 +85,6 @@ class FinanzasLoader
         $pptos  = $this->readPptos($files['pptos']);
         $margen = $files['margen'] ? $this->readMeters($files['margen'], 'margen') : [];
         $gastos = $files['gastos'] ? $this->readMeters($files['gastos'], 'gastos') : [];
-        $fin    = $files['finanzas'] ? $this->readFinanzas($files['finanzas']) : null;
 
         $planFile = config('cascadeo.plan_anual');
         $planFile = $planFile ? str_replace('{anio}', (string) $year, $planFile) : null;
@@ -95,6 +95,7 @@ class FinanzasLoader
         }
 
         $zones = DB::table('cascadeo_zones')->get()->keyBy('zone_key');
+        $this->pilotZones = OrgNode::measuredZoneKeys();
         $nodes = OrgNode::with('parent')
             ->measured()
             ->whereIn('company_id', config('cascadeo.company_ids', []))
@@ -105,14 +106,14 @@ class FinanzasLoader
             match ($node->kind) {
                 OrgNode::KIND_ZONA       => $this->zone($node, $zones, $er, $pptos, $margen),
                 OrgNode::KIND_REGION     => $this->region($node, $zones, $er, $pptos, $margen),
-                OrgNode::KIND_DIRECCION  => $this->direction($node, $er, $pptos, $fin),
+                OrgNode::KIND_DIRECCION  => $this->direction($node, $zones, $er, $pptos, $margen),
                 OrgNode::KIND_SUPERVISOR => $this->supervisor($node, $zones, $er, $pptos, $margen, $gastos, $year, $month),
                 default                  => null,
             };
         }
 
         $run = KpiImportRun::create([
-            'file_name' => "Finanzas {$mes}" . ($files['finanzas'] ? ' + ' . basename($files['finanzas']) : ''),
+            'file_name' => "Finanzas {$mes}",
             'origin'    => KpiTarget::ORIGIN_CUBO,
             'user_id'   => $user?->id,
             'dry_run'   => $dryRun,
@@ -169,11 +170,10 @@ class FinanzasLoader
     private function region(OrgNode $node, Collection $zones, array $er, array $pptos, array $margen): void
     {
         [$empresa, $region] = array_pad(explode('-', $node->external_key, 2), 2, '');
-        $names = $zones->filter(fn ($z) => $z->empresa === $empresa && $z->region === $region)->pluck('name')
-            ->filter(fn ($n) => isset($er['zones'][$n]))->values();
+        $names = $this->pilotNames($zones->filter(fn ($z) => $z->empresa === $empresa && $z->region === $region), $er);
 
         if ($names->isEmpty()) {
-            $this->notes[] = "Región {$node->name}: sin zonas en el catálogo";
+            $this->notes[] = "Región {$node->name}: sin zonas medidas en el ER";
             return;
         }
 
@@ -207,31 +207,48 @@ class FinanzasLoader
         ]);
     }
 
-    private function direction(OrgNode $node, array $er, array $pptos, ?array $fin): void
+    private function direction(OrgNode $node, Collection $zones, array $er, array $pptos, array $margen): void
     {
-        // Eficiencia de MDI: inventario ÷ (venta − inventario) del total del ER (misma fórmula que el dashboard KPI)
-        $t = $er['total'];
-        $ltsPlan = array_sum(array_map(fn ($p) => $p['lts'][2], $pptos));
+        $names = $this->pilotNames($zones->filter(fn ($z) => $z->empresa === $node->external_key), $er);
+        if ($names->isEmpty()) {
+            $this->notes[] = 'Dirección: sin zonas medidas en el ER';
+            return;
+        }
+        $sum = fn (callable $f) => $names->sum(fn ($n) => $f($er['zones'][$n], $pptos[$n] ?? null, $n));
+
+        // Eficiencia: inventario ÷ (venta − inventario) de sus zonas (misma fórmula que el dashboard KPI)
+        $lts     = $sum(fn ($z) => $z['lts']);
+        $inv     = $sum(fn ($z) => $z['inv']);
+        $ltsPlan = $sum(fn ($z, $p) => $p['lts'][2] ?? 0);
         $this->put(
             $node,
             self::K_EFIC,
-            $t['lts'] - $t['inv'] > 0 ? round($t['inv'] / ($t['lts'] - $t['inv']) * 100, 2) : null,
-            $ltsPlan > 0 ? round(array_sum(array_map(fn ($p) => $p['efic'][2] * $p['lts'][2], $pptos)) / $ltsPlan * 100, 2) : null
+            $lts - $inv > 0 ? round($inv / ($lts - $inv) * 100, 2) : null,
+            $ltsPlan > 0 ? round($sum(fn ($z, $p) => ($p['efic'][2] ?? 0) * ($p['lts'][2] ?? 0)) / $ltsPlan * 100, 2) : null
         );
 
-        // Utilidad neta: suma de las zonas (sin corporativo) contra el plan anual, que también es por zonas.
-        if ($this->planNeta) {
-            $zonas = array_diff_key($er['zones'], array_flip(self::CORPORATIVO));
-            $this->put($node, self::K_UTILIDAD, array_sum(array_column($zonas, 'neta')), $this->planNeta['total']);
-        } elseif ($fin) {
-            $this->put($node, self::K_UTILIDAD, $fin['UTILIDAD NETA'][0] ?? null, $fin['UTILIDAD NETA'][1] ?? null);
-        }
+        $this->planNeta
+            ? $this->put($node, self::K_UTILIDAD, $sum(fn ($z) => $z['neta']), $sum(fn ($z, $p, $n) => $this->planNeta['zones'][$n] ?? 0))
+            : $this->put($node, self::K_UTILIDAD, $sum(fn ($z) => $z['uo']), $sum(fn ($z, $p) => $p['uo'][2] ?? 0));
 
-        if ($fin) {
-            $this->put($node, self::K_MARGEN, $fin['MARGEN CONTRIBUCION'][0] ?? null, $fin['MARGEN CONTRIBUCION'][1] ?? null);
-        } else {
-            $this->notes[] = 'Dirección: sin archivo FINANZAS para el mes (el margen no se carga)';
+        // Margen: el de sus zonas, sin presupuesto (el de FINANZAS es de toda MDI); se borra el que haya quedado
+        if ($margen) {
+            $this->put($node, self::K_MARGEN, $sum(fn ($z, $p, $n) => array_sum(array_column($margen[$n] ?? [], 'mc'))), null);
+            $this->clearTarget($node, self::K_MARGEN);
         }
+    }
+
+    /**
+     * Nombres de filial (como vienen en el ER) de las zonas medidas de ese grupo del catálogo.
+     *
+     * @return Collection<int, string>
+     */
+    private function pilotNames(Collection $zones, array $er): Collection
+    {
+        return $zones->filter(fn ($z, $key) => in_array($key, $this->pilotZones, true))
+            ->pluck('name')
+            ->filter(fn ($n) => isset($er['zones'][$n]))
+            ->values();
     }
 
     private function supervisor(OrgNode $node, Collection $zones, array $er, array $pptos, array $margen, array $gastos, int $year, int $month): void
@@ -446,22 +463,6 @@ class FinanzasLoader
         return ['zones' => $zones, 'total' => $total ?? array_sum($zones)];
     }
 
-    /** @return array<string, array{0: ?float, 1: ?float}> concepto => [real del mes, presupuesto del mes] */
-    private function readFinanzas(string $path): array
-    {
-        $out = [];
-        foreach (array_slice(XlsxReader::rows($path), 1) as $r) {
-            if (isset($r[0])) {
-                $out[XlsxReader::key($r[0])] = [is_numeric($r[1] ?? null) ? (float) $r[1] : null, is_numeric($r[3] ?? null) ? (float) $r[3] : null];
-            }
-        }
-        if (! isset($out['UTILIDAD NETA'], $out['MARGEN CONTRIBUCION'])) {
-            throw new RuntimeException('FINANZAS no trae "UTILIDAD NETA" o "MARGEN CONTRIBUCION": ¿cambió el formato?');
-        }
-
-        return $out;
-    }
-
     /** ATQ: número económico sin ceros ("076" → "76"); estación: nombre normalizado. Igual que el catálogo del cubo. */
     public static function meterKey(mixed $v): string
     {
@@ -500,6 +501,13 @@ class FinanzasLoader
         foreach (['resultado', 'meta'] as $type) {
             $this->entries[] = ['type' => $type, 'year' => null, 'month' => null, 'week' => 0, 'node_id' => $node->id, 'definition_id' => $defId, 'value' => null, '_node' => $node, '_kpi' => $kpi];
         }
+    }
+
+    /** Borra la meta automática del mes (la que haya dejado una carga anterior). */
+    private function clearTarget(OrgNode $node, string $kpi): void
+    {
+        $defId = $this->definitionIds[$kpi] ??= $this->writer->definitionId($kpi);
+        $this->entries[] = ['type' => 'meta', 'year' => null, 'month' => null, 'week' => 0, 'node_id' => $node->id, 'definition_id' => $defId, 'value' => null, '_node' => $node, '_kpi' => $kpi];
     }
 
     private function lever(OrgNode $node, string $key, array $summary): void

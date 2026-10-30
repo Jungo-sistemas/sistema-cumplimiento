@@ -18,7 +18,6 @@ class CascadeoFinanzas extends Command
 {
     protected $signature = 'cascadeo:finanzas
                             {periodo : Mes a cargar, AAAA-MM}
-                            {--finanzas= : Excel FINANZAS (estado de resultados de MDI) de ese mes}
                             {--usuario= : Correo de quien corre la carga (queda en la bitácora)}
                             {--dry-run : Muestra lo que cargaría sin guardar nada}';
 
@@ -41,7 +40,7 @@ class CascadeoFinanzas extends Command
         }
 
         try {
-            $result = $loader->load((int) $m[1], (int) $m[2], $this->option('finanzas'), $user, (bool) $this->option('dry-run'));
+            $result = $loader->load((int) $m[1], (int) $m[2], $user, (bool) $this->option('dry-run'));
         } catch (RuntimeException $e) {
             $this->error($e->getMessage());
             return self::FAILURE;

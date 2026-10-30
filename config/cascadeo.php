@@ -42,9 +42,10 @@ return [
     |
     | El árbol tiene el organigrama completo (cascadeo:organigrama), pero solo
     | estas zonas reciben datos: sus supervisores también, y su región y la
-    | dirección se marcan medidas. Las demás aparecen en el resumen como
+    | dirección se marcan medidas y suman solo estas zonas (litros, utilidad,
+    | margen, eficiencia, cartera). Las demás aparecen en el resumen como
     | "Fuera del piloto". Claves de zona del cubo, separadas por comas: "06-01".
-    | Al cambiarla hay que volver a correr cascadeo:organigrama.
+    | Al cambiarla hay que volver a correr cascadeo:organigrama y las cargas.
     |
     */
 
@@ -120,7 +121,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | Carpeta con los Excel del mes: "ER POR ZONA <MES>", "PPTOS INDICADORES
-    | HOJA <MES>", "MARGEN CON GASTOS XLS <MES>", "GASTOS <MES>" y FINANZAS.
+    | HOJA <MES>", "MARGEN CON GASTOS XLS <MES>" y "GASTOS <MES>".
     |
     */
 

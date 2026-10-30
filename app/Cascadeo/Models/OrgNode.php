@@ -52,6 +52,22 @@ class OrgNode extends Model
         return $query->where('is_active', true)->where('is_measured', true);
     }
 
+    /**
+     * Claves externas ("06-01") de las zonas medidas. Región y dirección suman solo estas zonas:
+     * en el piloto, sus números son los de San Nicolás y no los de todo su territorio.
+     *
+     * @return array<int, string>
+     */
+    public static function measuredZoneKeys(): array
+    {
+        return self::measured()
+            ->whereIn('company_id', config('cascadeo.company_ids', []))
+            ->where('kind', self::KIND_ZONA)
+            ->whereNotNull('external_key')
+            ->pluck('external_key')
+            ->all();
+    }
+
     public function company()
     {
         return $this->belongsTo(Company::class);

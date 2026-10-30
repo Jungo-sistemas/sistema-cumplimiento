@@ -30,9 +30,10 @@ use RuntimeException;
  *   supervisor  "100123"      Num_Sup_FTP: supervisor del chofer o, si el chofer no está en
  *                             FTP, el del medidor. Es número de empleado (único en el grupo).
  *
- * La zona, la región y la dirección suman todo lo de su territorio, también lo que no tiene
- * supervisor (p. ej. ventas con "VENDEDOR ESTANDAR"), así que la suma de los supervisores
- * puede ser menor que la zona.
+ * La zona suma todo lo de su territorio, también lo que no tiene supervisor (p. ej. ventas con
+ * "VENDEDOR ESTANDAR"), así que la suma de los supervisores puede ser menor que la zona. La
+ * región y la dirección suman solo sus zonas medidas (OrgNode::measuredZoneKeys): en el piloto,
+ * San Nicolás.
  *
  * Datos de meses anteriores que se necesitan (choferes del mes anterior, clientes de los últimos
  * 6 meses) se leen de sus cubos solo la primera vez y quedan guardados.
@@ -86,10 +87,11 @@ class SalesCubeLoader
      *
      * @param array<string, array<string, true>|null>|null $known clientes con compra en los meses
      *        anteriores, por empresa; null (o null en una empresa) = no se calculan nuevos clientes
+     * @param array<int, string>|null $pilotZones zonas que suman a región y dirección; null = todas
      * @return array{daily: array, daily_new: array, new_customers: array, customers: array, drivers: array, last_day: int, rows_read: int, rows_in_month: int}
      *         daily[kind][external_key][día] = litros
      */
-    public function aggregate(string $path, int $year, int $month, ?array $known = null, ?array $empresas = null, array $acquired = []): array
+    public function aggregate(string $path, int $year, int $month, ?array $known = null, ?array $empresas = null, array $acquired = [], ?array $pilotZones = null): array
     {
         if (! is_readable($path)) {
             throw new RuntimeException("No se puede leer el archivo: {$path}");
@@ -151,12 +153,13 @@ class SalesCubeLoader
                 $planEmpresa = trim($row[$cEmpresa] ?? '');
                 $planFilial  = trim($row[$cFilial] ?? '');
                 $planRegion  = mb_strtoupper(trim($row[$cRegion] ?? ''));
-                $planKeys    = [[OrgNode::KIND_DIRECCION, $planEmpresa]];
-                if ($planFilial !== '') {
-                    $planKeys[] = [OrgNode::KIND_ZONA, $planEmpresa . '-' . str_pad(ltrim($planFilial, '0') ?: '0', 2, '0', STR_PAD_LEFT)];
-                }
-                if ($planRegion !== '') {
-                    $planKeys[] = [OrgNode::KIND_REGION, "{$planEmpresa}-{$planRegion}"];
+                $planZone    = $planFilial !== '' ? $planEmpresa . '-' . str_pad(ltrim($planFilial, '0') ?: '0', 2, '0', STR_PAD_LEFT) : null;
+                $planKeys    = $planZone !== null ? [[OrgNode::KIND_ZONA, $planZone]] : [];
+                if (self::rollsUp($planZone, $pilotZones)) {
+                    $planKeys[] = [OrgNode::KIND_DIRECCION, $planEmpresa];
+                    if ($planRegion !== '') {
+                        $planKeys[] = [OrgNode::KIND_REGION, "{$planEmpresa}-{$planRegion}"];
+                    }
                 }
                 foreach ($planKeys as [$kind, $key]) {
                     $plan[$kind][$key] = ($plan[$kind][$key] ?? 0) + $montoPlan;
@@ -178,12 +181,12 @@ class SalesCubeLoader
             $zoneKey = $filial !== '' ? $empresa . '-' . str_pad(ltrim($filial, '0') ?: '0', 2, '0', STR_PAD_LEFT) : null;
 
             // Claves de nodo a las que suma esta venta
-            $targets = [[OrgNode::KIND_DIRECCION, $empresa]];
-            if ($zoneKey !== null) {
-                $targets[] = [OrgNode::KIND_ZONA, $zoneKey];
-            }
-            if ($region !== '') {
-                $targets[] = [OrgNode::KIND_REGION, "{$empresa}-{$region}"];
+            $targets = $zoneKey !== null ? [[OrgNode::KIND_ZONA, $zoneKey]] : [];
+            if (self::rollsUp($zoneKey, $pilotZones)) {
+                $targets[] = [OrgNode::KIND_DIRECCION, $empresa];
+                if ($region !== '') {
+                    $targets[] = [OrgNode::KIND_REGION, "{$empresa}-{$region}"];
+                }
             }
             if ($sup !== '') {
                 $targets[] = [OrgNode::KIND_SUPERVISOR, $sup];
@@ -300,7 +303,7 @@ class SalesCubeLoader
 
         [$known, $history, $acquired] = $this->customerHistory($candidates, $year, $month, $fileFor);
 
-        $data = $this->aggregate($path, $year, $month, $known, self::treeEmpresas($candidates), $acquired);
+        $data = $this->aggregate($path, $year, $month, $known, self::treeEmpresas($candidates), $acquired, OrgNode::measuredZoneKeys());
         $cuts = CutCalendar::cutsWithData($year, $month, $data['last_day']);
 
         $definitionIds = [];
@@ -793,6 +796,12 @@ class SalesCubeLoader
     public static function previousMonth(int $year, int $month): array
     {
         return $month === 1 ? [$year - 1, 12] : [$year, $month - 1];
+    }
+
+    /** ¿Lo de esta zona suma a su región y a la dirección? null en $pilotZones = todas las zonas. */
+    private static function rollsUp(?string $zoneKey, ?array $pilotZones): bool
+    {
+        return $pilotZones === null || ($zoneKey !== null && in_array($zoneKey, $pilotZones, true));
     }
 
     /** "100123", "100123.0" y " 100123 " son la misma clave. */

@@ -155,6 +155,7 @@ class CascadeoLeversTest extends TestCase
         $schema->create('kpi_weekly_values', fn (Blueprint $t) => [$t->id(), $t->integer('kpi_row_type_id'), $t->integer('zone_id'), $t->integer('year'), $t->integer('month'), $t->integer('week'), $t->decimal('value', 14, 2)]);
         $schema->create('kpi_monthly_plans', fn (Blueprint $t) => [$t->id(), $t->integer('indicador_id'), $t->integer('zone_id'), $t->integer('year'), $t->integer('month'), $t->decimal('plan_mensual', 14, 2)]);
 
+        $kpi->table('zones')->insert([['id' => 1, 'zona_id' => 1], ['id' => 2, 'zona_id' => 4], ['id' => 3, 'zona_id' => 5]]);
         $kpi->table('kpi_row_types')->insert([
             ['id' => 61, 'indicador_id' => 21, 'slug' => 'valor_indicador'],
             ['id' => 62, 'indicador_id' => 21, 'slug' => 'plan_acumulado'],
@@ -178,11 +179,12 @@ class CascadeoLeversTest extends TestCase
 
         $this->artisan('cascadeo:kpi-detalle', ['periodo' => '2026-09'])->assertSuccessful();
 
-        // Incremento contra el cierre del mes anterior: (1,686,788 − 4,158,447) + (313,212 − 300,000)
+        // Incremento contra el cierre del mes anterior, solo de la zona medida (01): 1,686,788 − 4,158,447.
+        // La zona 04 tiene saldo pero no está en el piloto.
         $defId = KpiDefinition::where('key', 'cartera_vencida_60')->value('id');
-        $this->assertEquals(-2458447, KpiResult::where(['org_node_id' => $direccion->id, 'kpi_definition_id' => $defId])->value('value'));
-        // Meta: aumento máximo permitido del plan del dashboard
-        $this->assertEquals(89307, KpiTarget::where(['org_node_id' => $direccion->id, 'kpi_definition_id' => $defId])->value('target'));
+        $this->assertEquals(-2471659, KpiResult::where(['org_node_id' => $direccion->id, 'kpi_definition_id' => $defId])->value('value'));
+        // Meta: aumento máximo permitido del plan del dashboard, de la misma zona
+        $this->assertEquals(57420, KpiTarget::where(['org_node_id' => $direccion->id, 'kpi_definition_id' => $defId])->value('target'));
     }
 
     public function test_ceiling_targets_comply_until_they_are_exceeded(): void
