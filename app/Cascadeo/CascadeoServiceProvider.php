@@ -29,6 +29,7 @@ class CascadeoServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
+                Console\Commands\CascadeoCaptura::class,
                 Console\Commands\CascadeoCubo::class,
                 Console\Commands\CascadeoFinanzas::class,
                 Console\Commands\CascadeoImport::class,

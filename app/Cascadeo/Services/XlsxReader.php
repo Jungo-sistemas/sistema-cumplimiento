@@ -17,16 +17,7 @@ final class XlsxReader
      */
     public static function rows(string $path, ?string $sheetName = null): array
     {
-        $zip  = new ZipArchive();
-        $copy = null;
-        if ($zip->open($path) !== true) {
-            // Abierto en Excel (Windows lo bloquea): se lee una copia temporal.
-            $copy = tempnam(sys_get_temp_dir(), 'xlsx');
-            if (! @copy($path, $copy) || $zip->open($copy) !== true) {
-                @unlink($copy);
-                throw new RuntimeException("No se puede abrir el Excel: {$path}");
-            }
-        }
+        [$zip, $copy] = self::open($path);
 
         $shared = [];
         if (($xml = $zip->getFromName('xl/sharedStrings.xml')) !== false) {
@@ -70,6 +61,43 @@ final class XlsxReader
         ksort($rows);
 
         return array_values($rows);
+    }
+
+    /** @return array<int, string> nombres de las hojas, en orden */
+    public static function sheetNames(string $path): array
+    {
+        [$zip, $copy] = self::open($path);
+        $workbook = $zip->getFromName('xl/workbook.xml');
+        $zip->close();
+        if ($copy) {
+            @unlink($copy);
+        }
+
+        if (! $workbook) {
+            return [];
+        }
+        $wb = simplexml_load_string($workbook);
+        $wb->registerXPathNamespace('m', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
+
+        return array_map(fn ($s) => (string) $s['name'], $wb->xpath('//m:sheets/m:sheet'));
+    }
+
+    /** @return array{0: ZipArchive, 1: ?string} el zip abierto y, si se usó, la copia temporal que hay que borrar */
+    private static function open(string $path): array
+    {
+        $zip = new ZipArchive();
+        if ($zip->open($path) === true) {
+            return [$zip, null];
+        }
+
+        // Abierto en Excel (Windows lo bloquea): se lee una copia temporal.
+        $copy = tempnam(sys_get_temp_dir(), 'xlsx');
+        if (! @copy($path, $copy) || $zip->open($copy) !== true) {
+            @unlink($copy);
+            throw new RuntimeException("No se puede abrir el Excel: {$path}");
+        }
+
+        return [$zip, $copy];
     }
 
     /** Ruta de la hoja con ese nombre (o la primera si no se pide nombre). null = no existe. */
