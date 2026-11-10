@@ -114,6 +114,44 @@ class CascadeoAccessTest extends TestCase
         $this->actingAs($superadmin)->get(route('superadmin.dashboard'))->assertOk()->assertDontSee('Cascadeo de objetivos');
     }
 
+    public function test_cascadeo_is_its_own_module_in_the_selector(): void
+    {
+        $admin = $this->makeUser('admin', $this->mdi);
+
+        // En Cumplimiento: el Cascadeo solo aparece en el selector, no en el menú lateral
+        $this->actingAs($admin)->get(route('assets.index'))
+            ->assertOk()
+            ->assertSee(route('cascadeo.index'), false)
+            ->assertDontSee('Resumen del Cascadeo');
+
+        // En el Cascadeo: su propio menú, sin los enlaces de Cumplimiento
+        $this->actingAs($admin)->get(route('cascadeo.index'))
+            ->assertOk()
+            ->assertSee('Resumen del Cascadeo')
+            ->assertSee('Captura de objetivos')
+            ->assertDontSee('Energético');
+
+        // Quien no tiene acceso al Cascadeo no lo ve en el selector
+        $this->actingAs($this->makeUser('operative', $this->mdi))->get(route('assets.index'))
+            ->assertOk()
+            ->assertDontSee(route('cascadeo.index'), false);
+    }
+
+    public function test_cascadeo_access_does_not_depend_on_module_access(): void
+    {
+        // Un usuario kpi marcado "Solo Procesos" entra igual: el Cascadeo usa sus propias reglas
+        $kpi = $this->makeUser('kpi', $this->mdi);
+        $kpi->update(['module_access' => 'procesos']);
+
+        // y en el selector solo ve el Cascadeo (ni Procesos ni Cumplimiento)
+        $this->actingAs($kpi)->get(route('cascadeo.index'))
+            ->assertOk()
+            ->assertSee('Resumen del Cascadeo')
+            ->assertDontSee(route('processes.dashboard'), false)
+            ->assertDontSee('>Cumplimiento<', false)
+            ->assertDontSee('Energético');
+    }
+
     public function test_cascadeo_positions_are_seeded_and_excluded_from_approval_positions(): void
     {
         JobPosition::create(['group_id' => $this->mdi->group_id, 'slug' => 'gerente', 'name' => 'Gerente']);

@@ -46,7 +46,7 @@
                     </div>
                     <div class="cs-contrib-meta">
                         <span>peso {{ number_format($item['weight'], 0) }}</span>
-                        <span class="cs-chip cs-{{ Summary::heat($item['pct']) }}">{{ number_format($item['pct'], 1) }}%</span>
+                        <span class="cs-chip cs-{{ Summary::heat($item['pct']) }}" @if($note = Scorecard::boundedNote($item)) title="{{ $note }}" @endif>{{ number_format($item['pct'], 1) }}%{{ $item['bounded'] ? ($item['pct_real'] > $item['pct'] ? ' (tope)' : ' (piso)') : '' }}</span>
                         <span class="truncate">Real {{ Scorecard::format($item['result'], $item['unit']) }} · Meta {{ Scorecard::format($item['target_cut'], $item['unit']) }}</span>
                     </div>
                     <span class="block cs-node-{{ Summary::heat($item['pct']) }}">
@@ -59,6 +59,51 @@
             El general es el promedio de los indicadores medidos ponderado por su peso: cada uno aporta
             peso × cumplimiento ÷ {{ number_format($contrib['weight_measured'], 0) }} (peso medido). La suma de los aportes es el general.
         </p>
+    @endif
+
+    @if($row['team'] ?? [])
+        <span class="cs-label-upper mt-4">Aporte de su equipo</span>
+        <p class="mb-2 text-sm" style="color:var(--cs-muted)">Qué parte de su resultado pone cada persona a su cargo.</p>
+        @foreach($row['team'] as $kpi)
+            <details class="cs-team" @if($loop->first) open @endif>
+                <summary>
+                    <span class="cs-team-name truncate">{{ $kpi['name'] }}</span>
+                    <span class="cs-team-total">{{ Scorecard::format($kpi['total'], $kpi['unit']) }}</span>
+                </summary>
+                <ul>
+                    @foreach($kpi['rows'] as $person)
+                        <li>
+                            <div class="cs-contrib-top">
+                                <span class="truncate">{{ $person['name'] }}</span>
+                                <span class="cs-team-value">
+                                    {{ Scorecard::format($person['value'], $kpi['unit']) }}
+                                    <span class="cs-team-share">{{ $person['share'] !== null ? number_format($person['share'], 1) . '%' : '—' }}</span>
+                                </span>
+                            </div>
+                            <span class="cs-bar"><span style="width: {{ Summary::barWidth($person['share']) }}%"></span></span>
+                        </li>
+                    @endforeach
+                    @if($rest = $kpi['rest'])
+                        <li class="cs-team-rest">
+                            <div class="cs-contrib-top">
+                                <span class="truncate">{{ $rest['label'] }}</span>
+                                <span class="cs-team-value">
+                                    {{ Scorecard::format($rest['value'], $kpi['unit']) }}
+                                    <span class="cs-team-share">{{ number_format($rest['share'], 1) }}%</span>
+                                </span>
+                            </div>
+                            <span class="cs-bar"><span style="width: {{ Summary::barWidth($rest['share']) }}%"></span></span>
+                            @if($rest['help'])
+                                <p class="mt-1 text-xs" style="color:var(--cs-muted)">{{ $rest['help'] }}</p>
+                            @endif
+                        </li>
+                    @endif
+                </ul>
+            </details>
+        @endforeach
+        @if($card['annual'] ?? false)
+            <p class="cs-foot-note">Vista anual: cada quien suma los meses en que tiene meta y resultado, así que el resto también recoge los meses que no coinciden.</p>
+        @endif
     @endif
 
     @if($contrib['unmeasured']->isNotEmpty())

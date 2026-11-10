@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\LicenseService;
+use App\Support\ModuleRegistry;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -11,8 +12,8 @@ class EnsureModuleAccess
 {
     /**
      * Route name patterns that belong to each module.
-     * Extend this map when new modules are added; self-contained modules (e.g. App\Cascadeo)
-     * add their own patterns with registerRoutes() from their service provider.
+     * Self-contained modules (e.g. App\Cascadeo) register in App\Support\ModuleRegistry instead
+     * and enforce their own access rules, not users.module_access.
      */
     private static array $moduleRoutes = [
         'procesos' => [
@@ -31,17 +32,16 @@ class EnsureModuleAccess
         ],
     ];
 
-    /** @param array<int, string> $patterns route name patterns that count as part of $module */
-    public static function registerRoutes(string $module, array $patterns): void
-    {
-        self::$moduleRoutes[$module] = array_values(array_unique(array_merge(self::$moduleRoutes[$module] ?? [], $patterns)));
-    }
-
     public function handle(Request $request, Closure $next): Response
     {
         $user = auth()->user();
 
         if (!$user) {
+            return $next($request);
+        }
+
+        // Registered modules decide access themselves (their controllers enforce it).
+        if (app(ModuleRegistry::class)->forRequest($request) !== null) {
             return $next($request);
         }
 

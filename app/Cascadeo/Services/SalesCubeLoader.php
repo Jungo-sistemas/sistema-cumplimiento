@@ -17,8 +17,8 @@ use RuntimeException;
  * Carga al Cascadeo lo que sale del cubo de Qlik "VentasSup" (export de venta por supervisor:
  * un renglón por ticket, con el supervisor ya resuelto por el catálogo FTP):
  *
- *   - litros vendidos y litros de nuevos clientes, acumulados por corte (CutCalendar). Para los
- *     supervisores, litros totales (o solo contado con cascadeo.litros_supervisor_contado);
+ *   - litros vendidos y litros de crédito de nuevos clientes, acumulados por corte (CutCalendar).
+ *     Para los supervisores, litros totales (o solo contado con cascadeo.litros_supervisor_contado);
  *   - la meta de litros de zona, región y dirección: el plan mensual del cubo (Monto_Plan);
  *   - palancas: venta cero por chofer (supervisores ATQ) y clientes nuevos del mes.
  *
@@ -232,13 +232,14 @@ class SalesCubeLoader
                 $meterCash[$zoneKey ?? ''][$medidor] = ($meterCash[$zoneKey ?? ''][$medidor] ?? 0) + $litros;
             }
 
-            // Nuevos clientes (CustomerHistory): sin compras en los meses anteriores.
+            // Nuevos clientes (CustomerHistory): sin compras en los meses anteriores. El historial
+            // cuenta cualquier compra (contado o crédito); el KPI suma solo sus litros a crédito.
             $cliente = mb_strtoupper(trim($row[$cCliente] ?? ''));
             if ($cliente !== '' && $litros > 0) {
                 $customers[$empresa][$cliente] = true;
 
                 // Nuevo: sin compras en los meses anteriores, o ya entró como nuevo este año (sigue contando)
-                if (isset($known[$empresa]) && (! isset($known[$empresa][$cliente]) || isset($acquired[$empresa][$cliente]))) {
+                if ($pago === 'credito' && isset($known[$empresa]) && (! isset($known[$empresa][$cliente]) || isset($acquired[$empresa][$cliente]))) {
                     foreach ($targets as [$kind, $key]) {
                         $dailyNew[$kind][$key][$day] = ($dailyNew[$kind][$key][$day] ?? 0) + $litros;
                         $c = &$newCustomers[$kind][$key][$cliente];

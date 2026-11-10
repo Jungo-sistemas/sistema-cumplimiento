@@ -255,7 +255,9 @@ class CascadeoScorecardTest extends TestCase
         $this->actingAs($this->zonaUser)
             ->get(route('cascadeo.index', ['periodo' => '2026-10']))
             ->assertSee('Sin supervisor asignado')
-            ->assertSee('10.0% del total de este nivel');
+            ->assertSee('planta, ajustes y ventas con vendedor estándar')
+            ->assertSee('10.0% del total')   // resto
+            ->assertSee('60.0% del total');  // supervisor A: 600 de 1,000
 
         // Con los supervisores medidos solo en contado, la diferencia no es "venta sin supervisor".
         config(['cascadeo.litros_supervisor_contado' => true]);

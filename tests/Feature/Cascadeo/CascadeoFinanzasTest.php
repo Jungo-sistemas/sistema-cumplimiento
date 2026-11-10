@@ -59,7 +59,8 @@ class CascadeoFinanzasTest extends TestCase
 
         $this->dir = sys_get_temp_dir() . '/cascadeo_finanzas_' . uniqid();
         File::ensureDirectoryExists($this->dir);
-        config(['cascadeo.finanzas_path' => $this->dir, 'cascadeo.plan_anual' => null]);
+        // Estas pruebas cubren también el reparto anterior a supervisores (por litros); el del JSON va en CascadeoSupervisorProfitTest
+        config(['cascadeo.finanzas_path' => $this->dir, 'cascadeo.plan_anual' => null, 'cascadeo.utilidad_supervisores.fuente' => 'finanzas']);
 
         $this->xlsx('ER POR ZONA SEPTIEMBRE.xlsx', [
             ['Filial_Edo', 'Totales', 'REYNOSA', 'SAN NICOLAS', 'SA DE CV'],

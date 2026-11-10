@@ -8,8 +8,6 @@
 
 <x-layouts.vigia title="Captura de objetivos">
     <x-slot name="breadcrumb">
-        <span class="text-gray-600">Cumplimiento</span>
-        <span class="text-gray-400">›</span>
         <a href="{{ route('cascadeo.index', ['periodo' => $period]) }}" class="text-gray-600 hover:underline">Cascadeo de objetivos</a>
         <span class="text-gray-400">›</span>
         <span class="text-gray-700 font-medium">Captura</span>
@@ -197,8 +195,8 @@
                                                     {{ ucfirst($kpi->definition->unit) }}
                                                     @if($kpi->target_note) · Meta de ficha: {{ $kpi->target_note }} @endif
                                                     @if($kpi->definition->isLowerBetter()) · menos es mejor @endif
-                                                    @if(in_array($kpi->definition->key, config('cascadeo.kpis_acumulado_del_anio', []), true))
-                                                        · <strong>captura el total que va del año</strong>
+                                                    @if(in_array($kpi->definition->key, config('cascadeo.kpis_acumulados', []), true))
+                                                        · <strong>captura el total acumulado desde que arrancó el programa</strong>
                                                     @endif
                                                 </div>
                                             </td>

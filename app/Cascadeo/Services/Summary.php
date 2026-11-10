@@ -72,6 +72,8 @@ class Summary
                 'trend'    => $card['total'] !== null && $previous !== null ? round($card['total'] - $previous, 1) : null,
                 'series'   => $series,
             ];
+            // Se reserva su lugar (orden del árbol) y se completa al final, ya con el aporte de su equipo
+            $position = $rows->count();
             $rows->push($entry);
         }
         $card = $entry['card'];
@@ -88,7 +90,66 @@ class Summary
         // En el árbol se abren por omisión las ramas con datos (con el organigrama completo, la del piloto)
         $entry['has_data'] = $card['total'] !== null || collect($entry['children'])->contains('has_data', true);
 
+        $entry['team'] = $entry['in_pilot']
+            ? self::team($card, collect($entry['children'])->where('in_pilot', true)->pluck('card'))
+            : [];
+
+        if (isset($position)) {
+            $rows->put($position, $entry);
+        }
+
         return $entry;
+    }
+
+    /**
+     * Aporte de cada persona del equipo al resultado del jefe, en los KPIs que se reparten (litros,
+     * nuevos clientes, utilidad, margen, gasto; Scorecard::splitsAmong): su resultado y qué % es
+     * del total del jefe, de mayor a menor, más el resto que no está a nombre de nadie del equipo
+     * (en la zona: planta, ajustes, ventas sin supervisor).
+     *
+     * @param Collection<int, array> $children boletas de los hijos medidos
+     * @return array<int, array{key: string, name: string, unit: string, total: float, rows: array<int, array>, rest: ?array}>
+     */
+    public static function team(array $card, Collection $children): array
+    {
+        $team = [];
+
+        foreach ($card['items'] as $item) {
+            if ($item['result'] === null || ! Scorecard::splitsAmong($item, $children)) {
+                continue;
+            }
+
+            $rows = $children
+                ->map(function (array $child) use ($item) {
+                    $match = $child['items']->firstWhere('key', $item['key']);
+
+                    return $match && $match['result'] !== null ? [
+                        'node'  => $child['node'],
+                        'name'  => Scorecard::responsibleName($child['node']),
+                        'value' => $match['result'],
+                        'share' => Scorecard::shareOf($item, $match),
+                        'pct'   => $match['pct'],
+                    ] : null;
+                })
+                ->filter()
+                ->sortByDesc('value')
+                ->values();
+
+            if ($rows->isEmpty()) {
+                continue;
+            }
+
+            $team[] = [
+                'key'   => $item['key'],
+                'name'  => $item['name'],
+                'unit'  => $item['unit'],
+                'total' => $item['result'],
+                'rows'  => $rows->all(),
+                'rest'  => Scorecard::remainder($item, $children),
+            ];
+        }
+
+        return $team;
     }
 
     /**

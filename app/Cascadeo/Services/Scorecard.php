@@ -21,16 +21,26 @@ use Illuminate\Support\Collection;
  *
  * Un KPI sin meta o sin resultado queda "Sin datos" y no entra en la calificación; la
  * calificación general se normaliza sobre el peso de los KPIs que sí tienen datos.
+ *
+ * Reglas de cumplimiento (config cascadeo.cumplimiento, ver compliance()):
+ *   - cada KPI califica entre el piso (0 %) y el tope (150 %); "pct_real" guarda el % sin topar;
+ *   - meta negativa (p. ej. una utilidad que se espera en pérdida): 100 + (real − meta) ÷ |meta|;
+ *   - conteos "menos es mejor" (accidentes, incidentes): (meta + 1) ÷ (real + 1), que funciona
+ *     también con meta 0: 0 → 100 %, 1 → 50 %, 2 → 33 %;
+ *   - techo (cartera): 100 % sin rebasarlo; arriba, techo ÷ real.
  */
 class Scorecard
 {
     /** Explicación de las etiquetas que acompañan al nombre del KPI. */
     public const TAG_HELP = [
         'Solo contado'          => 'Mientras no haya meta de crédito, se compara la venta de contado contra la meta de contado',
-        'Acumulado del año'     => 'El valor de cada mes es el total que va del año, contra la meta anual',
+        'Acumulado'             => 'El valor de cada mes es el total acumulado desde que arrancó el programa (no solo el del mes), contra la meta acumulada de ese mes',
         'Utilidad de operación' => 'Se mide la utilidad de operación de sus ATQs y estaciones: no hay utilidad neta por medidor',
         'Incremento máximo'     => 'Se mide cuánto subió el saldo contra el cierre del mes anterior; la meta es el aumento máximo permitido. Si no lo rebasa, cumple',
     ];
+
+    /** KPIs cuyo resultado es la suma del de los hijos más un resto (ver isAdditive). */
+    public const ADDITIVE = ['litros_vendidos', 'litros_nuevos_clientes', 'utilidad_neta', 'margen_contribucion', 'gasto_operativo'];
 
     public const AGG_SUM  = 'suma';
     public const AGG_AVG  = 'promedio';
@@ -85,11 +95,14 @@ class Scorecard
             $targetCut = $agg['target_cut'] !== null ? round($agg['target_cut'], 2) : null;
 
             $isCeiling = in_array($definition->key, config('cascadeo.kpis_techo', []), true);
-            $pct = match (true) {
+            $isCount   = in_array($definition->key, config('cascadeo.kpis_conteo', []), true);
+            $pctReal   = match (true) {
                 $targetCut === null || $value === null => null,
                 $isCeiling                             => self::ceilingCompliance($targetCut, $value),
+                $isCount                               => self::countCompliance($targetCut, $value),
                 default                                => self::compliance($targetCut, $value, $definition->isLowerBetter()),
             };
+            $pct = self::bounded($pctReal);
 
             return [
                 'key'             => $definition->key,
@@ -102,12 +115,14 @@ class Scorecard
                 // Aclaración junto al nombre (p. ej. litros del supervisor medidos solo en contado)
                 'tag'             => $tag = match (true) {
                     $onlyContado && $definition->key === 'litros_vendidos'                               => 'Solo contado',
-                    in_array($definition->key, config('cascadeo.kpis_acumulado_del_anio', []), true)     => 'Acumulado del año',
+                    in_array($definition->key, config('cascadeo.kpis_acumulados', []), true)             => 'Acumulado',
                     $definition->key === 'utilidad_neta' && $node->kind === OrgNode::KIND_SUPERVISOR     => 'Utilidad de operación',
                     $isCeiling                                                                           => 'Incremento máximo',
                     default                                                                              => null,
                 },
-                'tag_help'        => self::TAG_HELP[$tag] ?? null,
+                'tag_help'        => $tag === 'Utilidad de operación'
+                    ? self::TAG_HELP[$tag] . (config('cascadeo.utilidad_supervisores.con_planta') ? '. Incluye su parte de la planta de la zona, por litros' : '. Sin la planta de la zona')
+                    : (self::TAG_HELP[$tag] ?? null),
                 'target_note'     => $row->target_note,
                 'unit'            => $definition->unit,
                 'lower_better'    => $definition->isLowerBetter(),
@@ -121,7 +136,10 @@ class Scorecard
                 'months'          => $agg['months'] ?? null,
                 'months_out'      => $agg['months_out'] ?? [],
                 'aggregation'     => $annual ? self::aggregation($definition) : null,
+                // % con piso y tope (el que califica) y el % sin topar, para mostrarlo
                 'pct'             => $pct,
+                'pct_real'        => $pctReal,
+                'bounded'         => $pctReal !== null && $pct !== $pctReal,
                 'status'          => self::status($pct),
             ];
         });
@@ -166,8 +184,8 @@ class Scorecard
             return $override;
         }
 
-        // Ya vienen acumulados del año: el último mes es el total.
-        if (in_array($definition->key, config('cascadeo.kpis_acumulado_del_anio', []), true)) {
+        // Ya vienen acumulados: el último mes es el total.
+        if (in_array($definition->key, config('cascadeo.kpis_acumulados', []), true)) {
             return self::AGG_LAST;
         }
 
@@ -251,24 +269,53 @@ class Scorecard
     }
 
     /**
-     * Parte del resultado de un nodo que no aparece en ninguno de sus hijos, para que el desglose
-     * cuadre. Cada nivel se calcula del cubo por su cuenta (SalesCubeLoader): la zona incluye la
-     * venta sin supervisor y, en el piloto, la región y la dirección incluyen zonas y regiones que
-     * aún no están en el árbol. Solo aplica a KPIs de volumen que salen de los cubos; un
-     * porcentaje o un valor capturado a mano no se reparte entre los hijos.
-     *
-     * @return array{label: string, value: float, share: float}|null
+     * ¿El resultado de este KPI se reparte entre los hijos? Los de flujo en litros o dinero que se
+     * cargan solos (litros, nuevos clientes, utilidad, margen, gasto): el del jefe es la suma de su
+     * equipo más lo que no está a nombre de nadie (remainder). Un porcentaje, un saldo o un valor
+     * capturado a mano no se reparte.
      */
-    public static function remainder(array $item, Collection $children): ?array
+    public static function isAdditive(array $item): bool
     {
-        if ($item['source'] !== 'auto' || $item['unit'] !== KpiDefinition::UNIT_LITROS || $item['result'] === null || $children->isEmpty()) {
+        return $item['source'] === 'auto' && in_array($item['key'], self::ADDITIVE, true);
+    }
+
+    /**
+     * ¿El resultado se reparte entre estos hijos? Como isAdditive, salvo los litros del supervisor
+     * medidos solo en contado (cascadeo.litros_supervisor_contado): los de la zona son totales y
+     * no se pueden comparar.
+     */
+    public static function splitsAmong(array $item, Collection $children): bool
+    {
+        if (! self::isAdditive($item) || $children->isEmpty()) {
+            return false;
+        }
+
+        return ! ($item['key'] === 'litros_vendidos' && config('cascadeo.litros_supervisor_contado')
+            && $children->first()['node']->kind === OrgNode::KIND_SUPERVISOR);
+    }
+
+    /** % del resultado del jefe que aporta un hijo (null si el KPI no se reparte o el total es 0). */
+    public static function shareOf(array $item, ?array $childItem): ?float
+    {
+        if (! $childItem || ! self::isAdditive($item) || $item['result'] === null || $childItem['result'] === null || abs($item['result']) < 0.01) {
             return null;
         }
 
-        // Los litros del supervisor son solo contado y los de la zona son totales: la diferencia
-        // no es "venta sin supervisor", así que no se muestra.
-        if ($item['key'] === 'litros_vendidos' && config('cascadeo.litros_supervisor_contado')
-            && $children->first()['node']->kind === OrgNode::KIND_SUPERVISOR) {
+        return round($childItem['result'] / $item['result'] * 100, 1);
+    }
+
+    /**
+     * Parte del resultado de un nodo que no aparece en ninguno de sus hijos, para que el desglose
+     * cuadre. Cada nivel se calcula por su cuenta: la zona incluye la venta sin supervisor (planta,
+     * ajustes, vendedor estándar) y, en dinero, lo que solo se registra en la zona; la región y la
+     * dirección, zonas o regiones que no están en el árbol. Solo aplica a KPIs que se reparten
+     * (isAdditive).
+     *
+     * @return array{label: string, help: ?string, value: float, share: float}|null
+     */
+    public static function remainder(array $item, Collection $children): ?array
+    {
+        if (! self::splitsAmong($item, $children) || $item['result'] === null) {
             return null;
         }
 
@@ -286,19 +333,43 @@ class Scorecard
             return null;
         }
 
+        $kind  = $children->first()['node']->kind;
+        $money = $item['unit'] === KpiDefinition::UNIT_MONEDA;
+
         return [
-            'label' => match ($children->first()['node']->kind) {
-                OrgNode::KIND_SUPERVISOR => 'Sin supervisor asignado',
-                OrgNode::KIND_ZONA       => 'Otras zonas (fuera del Cascadeo)',
-                OrgNode::KIND_REGION     => 'Otras regiones (fuera del Cascadeo)',
-                default                  => 'Sin asignar',
+            'label' => match (true) {
+                $kind === OrgNode::KIND_SUPERVISOR && $money => 'Resto de la zona',
+                $kind === OrgNode::KIND_SUPERVISOR           => 'Sin supervisor asignado',
+                $kind === OrgNode::KIND_ZONA                 => 'Otras zonas (fuera del Cascadeo)',
+                $kind === OrgNode::KIND_REGION               => 'Otras regiones (fuera del Cascadeo)',
+                default                                      => 'Sin asignar',
             },
+            'help'  => $kind === OrgNode::KIND_SUPERVISOR ? self::zoneRemainderHelp($item['key']) : null,
             'value' => $value,
             'share' => $item['result'] != 0 ? round($value / $item['result'] * 100, 1) : 0.0,
         ];
     }
 
-    /** % de cumplimiento. Si "menos es mejor" (gasto, cartera) se invierte: meta / real. */
+    /** Qué hay en lo que la zona mide y no está a nombre de un supervisor, según el KPI. */
+    private static function zoneRemainderHelp(string $key): string
+    {
+        $plant = config('cascadeo.utilidad_supervisores.con_planta');
+
+        return match ($key) {
+            'utilidad_neta'       => 'La zona se mide con utilidad neta y cada supervisor con la utilidad de operación de sus medidores'
+                . ($plant ? ' (con su parte de la planta)' : '; la planta se queda en la zona')
+                . '. Aquí queda lo que solo se registra en la zona: gastos administrativos y comunes no repartidos, ajustes y medidores sin supervisor.',
+            'gasto_operativo'     => 'Cada supervisor responde por el gasto controlable de sus medidores; la zona, por todo su gasto operativo y administrativo. Aquí queda el resto: planta, administración, gasto fijo común y medidores sin supervisor.',
+            'margen_contribucion' => 'Margen de los medidores que no están a nombre de un supervisor (planta, ajustes).',
+            default               => 'Venta de la zona que no está a nombre de un supervisor: planta, ajustes y ventas con vendedor estándar.',
+        };
+    }
+
+    /**
+     * % de cumplimiento, sin piso ni tope. Si "menos es mejor" (gasto) se invierte: meta / real.
+     * Con meta negativa (más es mejor), real ÷ meta da al revés (perder menos saldría por debajo
+     * de 100 %), así que se mide la mejora sobre la meta: 100 + (real − meta) ÷ |meta|.
+     */
     public static function compliance(float $target, float $result, bool $lowerBetter): ?float
     {
         if ($lowerBetter) {
@@ -313,7 +384,40 @@ class Scorecard
             return null;
         }
 
-        return round($result / $target * 100, 1);
+        return $target < 0
+            ? round(100 + ($result - $target) / abs($target) * 100, 1)
+            : round($result / $target * 100, 1);
+    }
+
+    /**
+     * % de cumplimiento de un conteo donde menos es mejor (accidentes, incidentes):
+     * (meta + 1) ÷ (real + 1). Con meta 0: 0 → 100 %, 1 → 50 %, 2 → 33 %; con meta 5: 10 → 55 %.
+     */
+    public static function countCompliance(float $target, float $result): float
+    {
+        return round((max($target, 0) + 1) / (max($result, 0) + 1) * 100, 1);
+    }
+
+    /** "Tope · real 3,483.3 %" o "Piso · real −109.0 %" para un KPI que pegó en el tope o el piso; null si no. */
+    public static function boundedNote(array $item): ?string
+    {
+        if (empty($item['bounded'])) {
+            return null;
+        }
+
+        return ($item['pct_real'] > $item['pct'] ? 'Tope' : 'Piso') . ' · real ' . number_format($item['pct_real'], 1) . ' %';
+    }
+
+    /** Aplica el piso y el tope de cascadeo.cumplimiento a un % de cumplimiento. */
+    public static function bounded(?float $pct): ?float
+    {
+        if ($pct === null) {
+            return null;
+        }
+        $floor   = config('cascadeo.cumplimiento.piso');
+        $ceiling = config('cascadeo.cumplimiento.tope');
+
+        return (float) min($ceiling ?? INF, max($floor ?? -INF, $pct));
     }
 
     /**

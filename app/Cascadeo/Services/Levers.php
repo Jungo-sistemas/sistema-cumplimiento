@@ -71,9 +71,9 @@ final class Levers
         self::CLIENTES_NUEVOS => [
             'kpi'     => 'litros_nuevos_clientes',
             'label'   => 'Clientes nuevos del mes',
-            'note'    => 'Clientes sin compras en los 6 meses anteriores (definición provisional). Se listan los de más litros.',
-            'summary' => [['clientes', 'clientes', 'unidades'], ['litros', 'vendidos', 'litros']],
-            'columns' => [['cliente', 'Clave', 'texto'], ['nombre', 'Cliente', 'texto'], ['litros', 'Litros del mes', 'litros']],
+            'note'    => 'Clientes sin compras en los 6 meses anteriores (definición provisional) que compraron a crédito; solo cuentan sus litros a crédito. Se listan los de más litros.',
+            'summary' => [['clientes', 'clientes', 'unidades'], ['litros', 'a crédito', 'litros']],
+            'columns' => [['cliente', 'Clave', 'texto'], ['nombre', 'Cliente', 'texto'], ['litros', 'Litros a crédito del mes', 'litros']],
         ],
         self::VENTA_CERO_CHOFERES => [
             'kpi'     => 'litros_vendidos',

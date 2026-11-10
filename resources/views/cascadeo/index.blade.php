@@ -17,8 +17,6 @@
 
 <x-layouts.vigia title="Cascadeo de objetivos">
     <x-slot name="breadcrumb">
-        <span class="text-gray-600">Cumplimiento</span>
-        <span class="text-gray-400">›</span>
         <a href="{{ route('cascadeo.index', $q) }}" class="text-gray-600 hover:underline">Cascadeo de objetivos</a>
         @foreach($trail as $crumb)
             <span class="text-gray-400">›</span>
@@ -74,13 +72,13 @@
             </div>
             <div class="cs-metric">
                 <div class="cs-metric-top">
-                    <span class="cs-metric-label">KPI por estado (verde·naranja·rojo)</span>
+                    <span class="cs-metric-label">KPI por estado (verde·amarillo·rojo)</span>
                     <div class="cs-metric-icon"><x-cascadeo.icon name="check" class="h-5 w-5" /></div>
                 </div>
-                <div class="flex items-center gap-4 text-[22px] font-extrabold">
-                    <span style="color:var(--cs-success)">{{ $card['counts']['green'] }}</span>
-                    <span style="color:var(--cs-gold-text)">{{ $card['counts']['gold'] }}</span>
-                    <span style="color:var(--cs-danger)">{{ $card['counts']['red'] }}</span>
+                <div class="flex items-center gap-2">
+                    <span class="cs-count" style="background:var(--cs-success);color:#fff" title="En meta">{{ $card['counts']['green'] }}</span>
+                    <span class="cs-count" style="background:var(--cs-gold);color:var(--cs-ink)" title="Requiere atención">{{ $card['counts']['gold'] }}</span>
+                    <span class="cs-count" style="background:var(--cs-danger);color:#fff" title="Fuera de meta">{{ $card['counts']['red'] }}</span>
                 </div>
                 <div class="cs-metric-foot">
                     {{ $items->count() }} KPI en total @if($card['counts']['none'] > 0) · {{ $card['counts']['none'] }} sin datos @endif
@@ -139,7 +137,7 @@
 
             <div class="cs-legend">
                 <span><span class="dot" style="background:var(--cs-success)"></span>Verde — en meta (≥ {{ config('cascadeo.semaforo.verde') }}%)</span>
-                <span><span class="dot" style="background:var(--cs-gold)"></span>Naranja — requiere atención ({{ config('cascadeo.semaforo.naranja') }}% a {{ config('cascadeo.semaforo.verde') }}%)</span>
+                <span><span class="dot" style="background:var(--cs-gold)"></span>Amarillo — requiere atención ({{ config('cascadeo.semaforo.naranja') }}% a {{ config('cascadeo.semaforo.verde') }}%)</span>
                 <span><span class="dot" style="background:var(--cs-danger)"></span>Rojo — fuera de meta (&lt; {{ config('cascadeo.semaforo.naranja') }}%)</span>
             </div>
 
@@ -159,7 +157,23 @@
                             </tr>
                         </thead>
 
+                        @php $prevObjective = null; @endphp
                         @foreach($items as $item)
+                            {{-- Encabezado del objetivo: el catálogo trae juntos los KPIs de cada objetivo --}}
+                            @if($item['objective_index'] && $item['objective_index'] !== $prevObjective)
+                                <tbody>
+                                    <tr class="cs-obj-row">
+                                        <td colspan="6">
+                                            <div class="cs-obj-head">
+                                                <span class="cs-obj-tag">Objetivo {{ $item['objective_index'] }}</span>
+                                                <span class="cs-obj-text">{{ $item['objective'] }}</span>
+                                                <span class="cs-obj-weight">{{ rtrim(rtrim(number_format($items->where('objective_index', $item['objective_index'])->sum('weight'), 2), '0'), '.') }}% de ponderación</span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            @endif
+                            @php $prevObjective = $item['objective_index']; @endphp
                             <tbody x-data="{ open: false }">
                                 <tr class="cs-row" @click="open = !open">
                                     <td class="cs-expand">
@@ -170,9 +184,6 @@
                                     </td>
                                     <td>
                                         <div class="cs-kpi-name">
-                                            @if($item['objective_index'])
-                                                <span class="cs-obj-tag" title="{{ $item['objective'] }}">Objetivo {{ $item['objective_index'] }}</span>
-                                            @endif
                                             <span>{{ $item['name'] }}</span>
                                             @if($item['source'] === 'manual')
                                                 <span class="cs-src-tag">Captura manual</span>
@@ -218,6 +229,9 @@
                                             {{ $item['pct'] !== null ? number_format($item['pct'], 1) . '%' : '—' }}
                                         </div>
                                         <div class="cs-cumpl-label">{{ $item['status']['label'] }}</div>
+                                        @if($note = Scorecard::boundedNote($item))
+                                            <div class="cs-cumpl-label" title="Cada KPI califica entre {{ config('cascadeo.cumplimiento.piso') }} % y {{ config('cascadeo.cumplimiento.tope') }} %">{{ $note }}</div>
+                                        @endif
                                     </td>
                                 </tr>
 
@@ -350,13 +364,21 @@
                                                                 </td>
                                                                 <td><span class="cs-level-tag">{{ Scorecard::levelLabel($child['node']) }}</span></td>
                                                                 <td class="text-sm">{{ $info['label'] }}</td>
-                                                                <td class="num text-sm">{{ $info['result'] }}</td>
+                                                                <td class="num text-sm">
+                                                                    {{ $info['result'] }}
+                                                                    @if($match && Scorecard::splitsAmong($item, $children) && ($share = Scorecard::shareOf($item, $match)) !== null)
+                                                                        <div class="text-xs" style="color:var(--cs-muted)">{{ number_format($share, 1) }}% del total</div>
+                                                                    @endif
+                                                                </td>
                                                                 <td class="num cs-cumpl cs-{{ $info['status']['color'] }}">
                                                                     <div class="cs-cumpl-inner">
                                                                         <x-cascadeo.icon :name="$statusIcon[$info['status']['color']]" />
                                                                         {{ $info['pct'] !== null ? number_format($info['pct'], 1) . '%' : '—' }}
                                                                     </div>
                                                                     <div class="cs-cumpl-label">{{ $info['status']['label'] }}</div>
+                                                                    @if($match && ($note = Scorecard::boundedNote($match)))
+                                                                        <div class="cs-cumpl-label">{{ $note }}</div>
+                                                                    @endif
                                                                 </td>
                                                                 <td class="num">
                                                                     <a href="{{ route('cascadeo.show', [$child['node']] + $q) }}" class="cs-btn-detail">Ver detalle</a>
@@ -372,8 +394,11 @@
                                                                     </div>
                                                                 </td>
                                                                 <td></td>
-                                                                <td class="text-sm" style="color:var(--cs-muted)">{{ number_format($rest['share'], 1) }}% del total de este nivel</td>
-                                                                <td class="num text-sm">{{ Scorecard::format($rest['value'], $item['unit']) }}</td>
+                                                                <td class="text-sm" style="color:var(--cs-muted)">{{ $rest['help'] ?? '' }}</td>
+                                                                <td class="num text-sm">
+                                                                    {{ Scorecard::format($rest['value'], $item['unit']) }}
+                                                                    <div class="text-xs" style="color:var(--cs-muted)">{{ number_format($rest['share'], 1) }}% del total</div>
+                                                                </td>
                                                                 <td class="num" style="color:var(--cs-muted)">—</td>
                                                                 <td></td>
                                                             </tr>

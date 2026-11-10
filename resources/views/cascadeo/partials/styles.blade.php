@@ -1,6 +1,6 @@
 {{-- Estilos del prototipo (cascadeo_objetivos_mdi.html), con prefijo cs- para no chocar con el resto del sistema. --}}
 <style>
-    .cs{--cs-purple:#270052;--cs-purple-2:#5A008A;--cs-purple-3:#F4ECFA;--cs-purple-4:#8A22D8;--cs-gold:#FDB515;--cs-ink:#292929;--cs-text:#2F2F32;--cs-muted:#6D6D6D;--cs-muted-2:#A7A7AD;--cs-line:#E8E8EA;--cs-bg:#F8F8FA;--cs-danger:#dc2626;--cs-danger-bg:#fee2e2;--cs-success:#15803d;--cs-success-bg:#dcfce7;--cs-gold-bg:#fff4d6;--cs-gold-text:#8a5a00;color:var(--cs-text);}
+    .cs{--cs-purple:#270052;--cs-purple-2:#5A008A;--cs-purple-3:#F4ECFA;--cs-purple-4:#8A22D8;--cs-gold:#F6BB00;--cs-ink:#292929;--cs-text:#2F2F32;--cs-muted:#6D6D6D;--cs-muted-2:#A7A7AD;--cs-line:#E8E8EA;--cs-bg:#F8F8FA;--cs-danger:#833435;--cs-danger-bg:#F2E1E1;--cs-success:#396B4B;--cs-success-bg:#E1ECE4;--cs-gold-bg:#FEF1C7;--cs-gold-text:#7A5D00;color:var(--cs-text);}
     .cs .cs-title{font-size:28px;letter-spacing:-.03em;font-weight:800;margin:0 0 4px;color:var(--cs-purple);}
     .cs .cs-subtitle{font-size:14px;color:var(--cs-muted);margin:0;}
     .cs .cs-head{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:24px;flex-wrap:wrap;}
@@ -37,6 +37,12 @@
     .cs .cs-expand-btn{width:24px;height:24px;border-radius:7px;border:1.5px solid var(--cs-purple-4);background:var(--cs-purple-3);color:var(--cs-purple-2);display:inline-flex;align-items:center;justify-content:center;}
     .cs .cs-kpi-name{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--cs-ink);}
     .cs .cs-obj-tag{display:inline-block;font-size:10.5px;font-weight:800;color:var(--cs-purple-2);background:var(--cs-purple-3);padding:2px 8px;border-radius:100px;white-space:nowrap;}
+    .cs .cs-count{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:36px;padding:0 10px;border-radius:10px;font-size:20px;font-weight:800;line-height:1;}
+    .cs .cs-obj-row td{background:var(--cs-bg);border-top:2px solid var(--cs-line);padding-top:10px;padding-bottom:10px;}
+    .cs .cs-obj-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+    .cs .cs-obj-head .cs-obj-tag{background:var(--cs-purple-2);color:#fff;}
+    .cs .cs-obj-text{font-size:13.5px;font-weight:800;color:var(--cs-purple);}
+    .cs .cs-obj-weight{margin-left:auto;font-size:12px;font-weight:700;color:var(--cs-muted);white-space:nowrap;}
     .cs .cs-tbd{color:var(--cs-muted-2);font-style:italic;}
     .cs .cs-src-tag{display:inline-block;font-size:10.5px;font-weight:700;color:var(--cs-muted);background:var(--cs-line);padding:2px 8px;border-radius:100px;white-space:nowrap;}
     .cs .cs-detail-grid{display:grid;grid-template-columns:2fr 1fr 1fr;gap:20px;margin-bottom:16px;}

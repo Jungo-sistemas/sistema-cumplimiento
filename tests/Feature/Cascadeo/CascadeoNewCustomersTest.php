@@ -58,11 +58,11 @@ class CascadeoNewCustomersTest extends TestCase
         parent::tearDown();
     }
 
-    /** @param array<int, array{0: string, 1: float, 2: string, 3: string}> $sales [fecha AAAAMMDD, litros, supervisor, cliente] */
+    /** @param array<int, array{0: string, 1: float, 2: string, 3: string, 4?: string}> $sales [fecha AAAAMMDD, litros, supervisor, cliente, condición de pago (Crédito)] */
     private function cube(string $name, array $sales): void
     {
         $rows = array_map(
-            fn ($s) => sprintf('01,%s,06,%s,AtqGas,Centro,,,%s,%s,Cliente %s', $s[0], $s[1], $s[2], $s[3], $s[3]),
+            fn ($s) => sprintf('01,%s,06,%s,AtqGas,Centro,,,%s,%s,Cliente %s,%s,', $s[0], $s[1], $s[2], $s[3], $s[3], $s[4] ?? 'Crédito'),
             $sales
         );
 
@@ -142,6 +142,34 @@ class CascadeoNewCustomersTest extends TestCase
         config(['cascadeo.nuevos_todo_el_anio' => false]);
         $this->artisan('cascadeo:cubo', ['periodo' => '2026-08'])->assertSuccessful();
         $this->assertSame(0.0, $this->nuevos($this->supAtq));
+    }
+
+    public function test_only_credit_liters_of_new_customers_count(): void
+    {
+        app(CustomerHistory::class)->storeMonth('06', 2026, 1, []);
+
+        $this->cube('VentasSup_202602_202607_Jungo.txt', [
+            ['20260310', 500, '1001', 'VIEJO', 'Crédito'],
+            ['20260715', 700, '1001', 'JULIO', 'Contado'],   // entró como nuevo en julio, pero de contado
+        ]);
+        $this->cube('VentasSup_202608_Jungo.txt', [
+            ['20260803', 100, '1001', 'VIEJO', 'Crédito'],   // ya compraba: no cuenta
+            ['20260805', 80, '1001', 'NUEVO', 'Contado'],    // nuevo, de contado: no cuenta
+            ['20260806', 40, '1001', 'NUEVO', 'Crédito'],    // nuevo, a crédito: cuenta
+            ['20260810', 250, '1001', 'JULIO', 'Crédito'],   // entró este año (de contado) y ahora compra a crédito: cuenta
+        ]);
+
+        $this->artisan('cascadeo:cubo', ['periodo' => '2026-08'])->assertSuccessful();
+
+        $this->assertSame(290.0, $this->nuevos($this->supAtq));
+        $this->assertSame(290.0, $this->nuevos($this->zona));
+
+        // El listado de clientes nuevos trae solo sus litros a crédito
+        $lever = KpiLeverValue::where('org_node_id', $this->zona->id)->where('lever_key', Levers::CLIENTES_NUEVOS)->firstOrFail();
+        $this->assertSame(['JULIO' => 250.0, 'NUEVO' => 40.0], collect($lever->detail)->mapWithKeys(fn ($r) => [$r['cliente'] => (float) $r['litros']])->all());
+
+        // Comprar de contado sí cuenta como compra para el historial (VIEJO, NUEVO y JULIO quedan guardados)
+        $this->assertSame(3, DB::table('cascadeo_customer_months')->where('year', 2026)->where('month', 8)->where('customer_key', '!=', '*')->count());
     }
 
     public function test_history_is_read_once_and_then_reused(): void

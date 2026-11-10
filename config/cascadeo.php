@@ -71,13 +71,36 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Piso y tope del cumplimiento (decisión del 2 nov 2026)
+    |--------------------------------------------------------------------------
+    |
+    | Cada KPI califica entre el piso y el tope: un solo KPI no puede cargar
+    | la calificación general (nuevos clientes de Wong: 3,483 %) ni restarle
+    | a los demás (utilidad de Salas: −109 %). La boleta muestra también el %
+    | real. null = sin piso o sin tope.
+    |
+    | Conteos donde menos es mejor (kpis_conteo): (meta + 1) ÷ (real + 1),
+    | para que una meta de 0 no sea todo o nada: 0 → 100 %, 1 → 50 %,
+    | 2 → 33 %; con meta 5, 10 → 55 %.
+    |
+    */
+
+    'cumplimiento' => [
+        'piso' => 0,
+        'tope' => 150,
+    ],
+
+    'kpis_conteo' => ['accidentes', 'incidentes', 'accidentes_incidentes'],
+
+    /*
+    |--------------------------------------------------------------------------
     | Prorrateo de metas
     |--------------------------------------------------------------------------
     |
     | KPIs de flujo (se acumulan durante el mes): a mitad de mes se comparan
     | contra la meta prorrateada al corte por días hábiles (lunes a sábado),
     | como el dashboard KPI. Los de saldo (cartera) y los porcentajes no se
-    | prorratean. No hay tope de cumplimiento.
+    | prorratean.
     |
     */
 
@@ -101,12 +124,14 @@ return [
     ],
 
     /*
-    | KPIs cuya meta es del año (p. ej. "+60 ATQ"): cada mes se captura el total
-    | que va del año, contra la meta anual. En la vista anual se toma el último
-    | mes (no se suman los meses). En pantalla llevan la etiqueta "Acumulado del año".
+    | KPIs acumulados (p. ej. "+60 ATQ"): cada mes se captura el total acumulado
+    | desde que arrancó el programa (para ATQs y EC nuevas, octubre 2026), contra
+    | la meta acumulada de ese mes; no se reinicia en enero (8 nov 2026). En la vista
+    | anual se toma el último mes (no se suman los meses). En pantalla llevan la
+    | etiqueta "Acumulado".
     */
 
-    'kpis_acumulado_del_anio' => ['atq_nuevos', 'ec_nuevas'],
+    'kpis_acumulados' => ['atq_nuevos', 'ec_nuevas'],
 
     /*
     | Litros de nuevos clientes: un cliente que entró como nuevo (sin compras en
@@ -126,6 +151,24 @@ return [
     */
 
     'finanzas_path' => env('CASCADEO_FINANZAS_PATH') ?: storage_path('app/cascadeo/finanzas'),
+
+    /*
+    | Utilidad, gasto y margen de los supervisores (decisión del 2 nov 2026):
+    |   fuente      "json"     el JSON "ajustado" de Finanzas (cascadeo:utilidad-supervisores):
+    |                          medidor a su titular, meta por medidor con su historia y
+    |                          gasto controlable real (ver KPIs/Utilidad/UTILIDAD_SUPERVISORES.md)
+    |               "finanzas" el reparto por litros de cascadeo:finanzas (cálculo anterior)
+    |   con_planta  true (decisión del 2 nov 2026) = el supervisor suma su parte de la utilidad
+    |               de las plantas de la zona (Termoroma), repartida por litros como en el JSON;
+    |               su meta también la incluye. false = solo sus medidores (la meta del JSON
+    |               seguiría con planta: no se miden igual). Al cambiarlo hay que volver a
+    |               cargar el JSON.
+    */
+
+    'utilidad_supervisores' => [
+        'fuente'     => env('CASCADEO_UTILIDAD_SUPERVISORES', 'json'),
+        'con_planta' => (bool) env('CASCADEO_UTILIDAD_CON_PLANTA', true),
+    ],
 
     // Plan anual de Finanzas ("PLAN 2026 MDI GAS.xlsx"): plan de utilidad neta por zona y mes.
     // "{anio}" se reemplaza por el año que se carga.

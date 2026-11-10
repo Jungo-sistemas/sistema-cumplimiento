@@ -2,6 +2,7 @@
 
 namespace App\Cascadeo\Models;
 
+use App\Cascadeo\Services\NewCustomerTargets;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
@@ -43,11 +44,16 @@ class KpiTarget extends Model
     /** De dónde salió la meta, para mostrarlo junto a ella: "Capturada por …", "Plan del cubo"… */
     public function originLabel(): string
     {
+        $file = (string) $this->importRun?->file_name;
+
+        // Metas calculadas (cascadeo:metas-nuevos): se guardan como manuales, pero no las capturó nadie
+        if ($this->origin === self::ORIGIN_MANUAL && str_starts_with($file, NewCustomerTargets::RUN_PREFIX)) {
+            return $file;
+        }
+
         if ($this->origin === self::ORIGIN_MANUAL) {
             return 'Capturada' . ($this->capturedBy ? ' por ' . $this->capturedBy->name : '');
         }
-
-        $file = (string) $this->importRun?->file_name;
 
         return match (true) {
             str_starts_with($file, 'VentasSup_')                   => 'Plan del cubo',

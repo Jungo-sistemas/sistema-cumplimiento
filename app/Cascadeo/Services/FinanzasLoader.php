@@ -30,6 +30,9 @@ use RuntimeException;
  *   - Utilidad de zona, región y dirección = utilidad NETA del ER contra el plan neto del plan anual
  *     ("PLAN <año> MDI GAS", hoja "UTILIDAD NETA POR ZONA"), sin corporativo. Sin plan anual:
  *     utilidad de operación contra PPTOS.
+ *   - Supervisores: solo con cascadeo.utilidad_supervisores.fuente = "finanzas" (cálculo anterior,
+ *     por litros). Con "json" (lo normal) los carga cascadeo:utilidad-supervisores. Reglas del
+ *     cálculo anterior:
  *   - Supervisor: utilidad de OPERACIÓN (no hay neta por medidor).
  *   - Supervisor: suma de sus ATQs y estaciones (supervisor principal del mes, cascadeo_meter_months).
  *     Su utilidad usa el gasto fijo común del ER: el de GASTOS se ajusta en proporción para que
@@ -107,7 +110,10 @@ class FinanzasLoader
                 OrgNode::KIND_ZONA       => $this->zone($node, $zones, $er, $pptos, $margen),
                 OrgNode::KIND_REGION     => $this->region($node, $zones, $er, $pptos, $margen),
                 OrgNode::KIND_DIRECCION  => $this->direction($node, $zones, $er, $pptos, $margen),
-                OrgNode::KIND_SUPERVISOR => $this->supervisor($node, $zones, $er, $pptos, $margen, $gastos, $year, $month),
+                // Con fuente "json" los supervisores los carga cascadeo:utilidad-supervisores
+                OrgNode::KIND_SUPERVISOR => config('cascadeo.utilidad_supervisores.fuente') === 'finanzas'
+                    ? $this->supervisor($node, $zones, $er, $pptos, $margen, $gastos, $year, $month)
+                    : null,
                 default                  => null,
             };
         }

@@ -1,7 +1,5 @@
 <x-layouts.vigia title="Cascadeo de objetivos">
     <x-slot name="breadcrumb">
-        <span class="text-gray-600">Cumplimiento</span>
-        <span class="text-gray-400">›</span>
         <span class="text-gray-700 font-medium">Cascadeo de objetivos</span>
     </x-slot>
 

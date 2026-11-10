@@ -19,8 +19,6 @@
 
 <x-layouts.vigia title="Resumen del Cascadeo">
     <x-slot name="breadcrumb">
-        <span class="text-gray-600">Cumplimiento</span>
-        <span class="text-gray-400">›</span>
         <a href="{{ route('cascadeo.index', $q) }}" class="text-gray-600 hover:underline">Cascadeo de objetivos</a>
         <span class="text-gray-400">›</span>
         <span class="text-gray-700 font-medium">Resumen</span>
@@ -30,23 +28,23 @@
 
     <style>
         /* Tonos del resumen: arriba de 100 % la barra ya no crece, el verde se intensifica */
-        .cs{--cs-heat-red:#dc2626;--cs-heat-gold:#FDB515;--cs-heat-green:#22c55e;--cs-heat-green-2:#16a34a;--cs-heat-green-3:#166534;--cs-heat-none:#D4D4D8;}
-        .cs .cs-green-2{background:#bbf7d0;color:#14532d;}
-        .cs .cs-green-3{background:#15803d;color:#fff;}
+        .cs{--cs-heat-red:#833435;--cs-heat-gold:#F6BB00;--cs-heat-green:#396B4B;--cs-heat-green-2:#244632;--cs-heat-green-3:#11261A;--cs-heat-none:#D4D4D8;}
+        .cs .cs-green-2{background:#C5D9CB;color:#11261A;}
+        .cs .cs-green-3{background:#244632;color:#fff;}
 
         /* Árbol (organigrama con conectores en CSS) */
         .cs .cs-tree{overflow-x:auto;padding:4px 0 8px;}
         .cs .cs-tree ul{display:flex;justify-content:center;padding:20px 0 0;margin:0;position:relative;}
         .cs .cs-tree > ul{padding-top:0;min-width:max-content;margin:0 auto;}
         .cs .cs-tree li{list-style:none;position:relative;padding:20px 5px 0;display:flex;flex-direction:column;align-items:center;}
-        .cs .cs-tree li::before,.cs .cs-tree li::after{content:'';position:absolute;top:0;right:50%;width:50%;height:20px;border-top:2px solid var(--cs-line);}
-        .cs .cs-tree li::after{right:auto;left:50%;border-left:2px solid var(--cs-line);}
+        .cs .cs-tree li::before,.cs .cs-tree li::after{content:'';position:absolute;top:0;right:50%;width:50%;height:20px;border-top:2px solid var(--cs-tree-line,var(--cs-line));}
+        .cs .cs-tree li::after{right:auto;left:50%;border-left:2px solid var(--cs-tree-line,var(--cs-line));}
         .cs .cs-tree li:only-child::before,.cs .cs-tree li:only-child::after{display:none;}
         .cs .cs-tree li:only-child{padding-top:0;}
         .cs .cs-tree li:first-child::before,.cs .cs-tree li:last-child::after{border:0;}
-        .cs .cs-tree li:last-child::before{border-right:2px solid var(--cs-line);border-radius:0 6px 0 0;}
+        .cs .cs-tree li:last-child::before{border-right:2px solid var(--cs-tree-line,var(--cs-line));border-radius:0 6px 0 0;}
         .cs .cs-tree li:first-child::after{border-radius:6px 0 0 0;}
-        .cs .cs-tree ul ul::before{content:'';position:absolute;top:0;left:50%;height:20px;border-left:2px solid var(--cs-line);}
+        .cs .cs-tree ul ul::before{content:'';position:absolute;top:0;left:50%;height:20px;border-left:2px solid var(--cs-tree-line,var(--cs-line));}
         .cs .cs-tree > ul > li{padding-top:0;}
         .cs .cs-tree > ul > li::before,.cs .cs-tree > ul > li::after{display:none;}
 
@@ -77,6 +75,34 @@
         .cs .cs-node-out .cs-node-level{font-size:11.5px;}
         .cs .cs-node-out .cs-node-name{color:var(--cs-muted);font-size:12.5px;min-height:0;}
         .cs .cs-node-out .cs-src-tag{align-self:flex-start;}
+
+        /* Fondo del árbol (PRUEBA, 9 nov: cuatro opciones para elegir; luego se deja solo la elegida) */
+        .cs .cs-tree{border-radius:12px;padding:20px 12px 16px;transition:background .2s;}
+        .cs .cs-tree-bg .cs-node{box-shadow:0 1px 3px rgba(39,0,82,.08);}
+        .cs .cs-tree-bg .cs-node:hover{box-shadow:0 6px 18px rgba(39,0,82,.16);}
+        .cs .cs-tree-bg .cs-node-out{background:rgba(255,255,255,.6);border-style:dashed;border-top-style:solid;box-shadow:none;}
+        .cs .cs-tree-bg .cs-node-toggle{background:#fff;}
+        .cs .cs-bg-plata{--cs-tree-line:#CBD0D9;}
+        .cs .cs-bg-plata .cs-tree{background-color:#EEF0F4;background-image:radial-gradient(#D6DAE2 1.2px,transparent 1.3px);background-size:18px 18px;}
+        .cs .cs-bg-lavanda{--cs-tree-line:#D9CCE8;}
+        .cs .cs-bg-lavanda .cs-tree{background:#F5F0FA;}
+        .cs .cs-bg-degradado{--cs-tree-line:#D3D0DE;}
+        .cs .cs-bg-degradado .cs-tree{background:linear-gradient(180deg,#F1F2F6 0%,#F3EDFA 100%);}
+        .cs .cs-bg-lila{--cs-tree-line:#8F6FBF;}
+        .cs .cs-bg-lila .cs-tree{background:#B9A0DC;}
+        .cs .cs-bg-lila .cs-node{box-shadow:0 2px 6px rgba(39,0,82,.18);}
+        .cs .cs-bg-lila .cs-node-out{background:rgba(255,255,255,.45);border-color:rgba(255,255,255,.7);}
+        .cs .cs-bg-lila .cs-node-out .cs-node-level,.cs .cs-bg-lila .cs-node-out .cs-node-name{color:#3B1F63;}
+        .cs .cs-bg-morado{--cs-tree-line:rgba(255,255,255,.35);}
+        .cs .cs-bg-morado .cs-tree{background:#270052;}
+        .cs .cs-bg-morado .cs-node{box-shadow:0 2px 8px rgba(0,0,0,.25);}
+        .cs .cs-bg-morado .cs-node-out{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);}
+        .cs .cs-bg-morado .cs-node-out .cs-node-level,.cs .cs-bg-morado .cs-node-out .cs-node-name{color:rgba(255,255,255,.75);}
+        .cs .cs-tree-bg .cs-node.is-selected{box-shadow:0 0 0 3px var(--cs-purple-4);}
+        .cs .cs-bg-morado .cs-node.is-selected{box-shadow:0 0 0 3px #C9A6F0;}
+        .cs .cs-bg-picker{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--cs-muted);}
+        .cs .cs-bg-picker button{width:22px;height:22px;border-radius:100px;border:2px solid #fff;box-shadow:0 0 0 1px var(--cs-line);}
+        .cs .cs-bg-picker button.is-on{box-shadow:0 0 0 2px var(--cs-purple-4);}
 
         /* Árbol en pantalla completa */
         .cs .cs-tree-full{position:fixed;inset:0;z-index:50;border-radius:0;overflow:auto;display:flex;flex-direction:column;}
@@ -123,6 +149,22 @@
         .cs .cs-contrib-meta{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--cs-muted);margin:3px 0 5px;min-width:0;}
         .cs .cs-chip{font-size:11.5px;font-weight:800;padding:1px 8px;border-radius:100px;white-space:nowrap;}
         .cs .cs-contrib .cs-bar{border:0;}
+        /* Aporte del equipo: la barra es la parte del total, no un cumplimiento (color neutro) */
+        .cs .cs-team{border:1px solid var(--cs-line);border-radius:10px;padding:8px 12px;margin-bottom:8px;}
+        .cs .cs-team > summary{display:flex;justify-content:space-between;gap:10px;cursor:pointer;font-size:13.5px;font-weight:800;color:var(--cs-ink);list-style:none;}
+        .cs .cs-team > summary::-webkit-details-marker{display:none;}
+        .cs .cs-team > summary::before{content:'+';width:12px;color:var(--cs-muted);}
+        .cs .cs-team[open] > summary::before{content:'−';}
+        .cs .cs-team-name{flex:1;min-width:0;}
+        .cs .cs-team-total{font-variant-numeric:tabular-nums;white-space:nowrap;}
+        .cs .cs-team ul{list-style:none;margin:10px 0 2px;padding:0;display:flex;flex-direction:column;gap:9px;}
+        .cs .cs-team li .cs-contrib-top{font-weight:600;font-size:13px;}
+        .cs .cs-team-value{font-variant-numeric:tabular-nums;white-space:nowrap;}
+        .cs .cs-team-share{display:inline-block;min-width:48px;text-align:right;font-weight:800;color:var(--cs-purple-2);}
+        .cs .cs-team .cs-bar{margin-top:4px;height:5px;}
+        .cs .cs-team .cs-bar > span{background:var(--cs-purple-2);}
+        .cs .cs-team-rest .cs-contrib-top{color:var(--cs-muted);font-style:italic;}
+        .cs .cs-team-rest .cs-bar > span{background:var(--cs-muted-2);}
         .cs .cs-trend-chart{position:relative;height:190px;}
     </style>
 
@@ -156,10 +198,16 @@
         </div>
 
         {{-- Árbol de cumplimiento --}}
-        <div class="cs-card mb-6" :class="{ 'cs-tree-full': full }">
+        <div class="cs-card mb-6 cs-tree-bg" :class="'cs-bg-' + bg + (full ? ' cs-tree-full' : '')">
             <div class="cs-section">
                 <span class="cs-section-title">Árbol de cumplimiento</span>
                 <div class="cs-tree-actions">
+                    {{-- PRUEBA: selector de fondo, se quita al elegir --}}
+                    <span class="cs-bg-picker">Fondo:
+                        @foreach(['plata' => ['1 · Plateado con puntos', '#EEF0F4'], 'lavanda' => ['2 · Lavanda', '#F5F0FA'], 'degradado' => ['3 · Plata a lavanda', 'linear-gradient(180deg,#F1F2F6,#E9DDF7)'], 'lila' => ['4 · Lila medio', '#B9A0DC'], 'morado' => ['5 · Morado profundo', '#270052']] as $key => [$title, $swatch])
+                            <button type="button" title="{{ $title }}" aria-label="{{ $title }}" style="background: {{ $swatch }}" :class="{ 'is-on': bg === '{{ $key }}' }" @click="setBg('{{ $key }}')"></button>
+                        @endforeach
+                    </span>
                     <span class="text-sm" style="color:var(--cs-muted)">Clic en una tarjeta para ver de dónde salen sus puntos ·</span>
                     <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: true }); recenter()">Abrir todo</button>
                     <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: false }); recenter()">Cerrar todo</button>
@@ -222,7 +270,7 @@
                                             <td class="cs-none cs-hm-none" title="{{ $item['name'] }}: sin meta o sin resultado">Sin medir</td>
                                         @else
                                             <td class="cs-{{ Summary::heat($item['pct']) }}"
-                                                title="{{ $item['name'] }} · Real: {{ Scorecard::format($item['result'], $item['unit']) }} · Meta: {{ Scorecard::format($item['target_cut'], $item['unit']) }}">
+                                                title="{{ $item['name'] }} · Real: {{ Scorecard::format($item['result'], $item['unit']) }} · Meta: {{ Scorecard::format($item['target_cut'], $item['unit']) }}{{ ($note = Scorecard::boundedNote($item)) ? " · {$note}" : '' }}">
                                                 {{ number_format($item['pct'], 0) }}%
                                             </td>
                                         @endif
@@ -258,9 +306,16 @@
                 selected: null,
                 charts: {},
                 full: false,
+                // PRUEBA: fondo del árbol elegido (se recuerda en este navegador)
+                bg: (() => { try { return localStorage.getItem('cs-tree-bg') || 'plata'; } catch (e) { return 'plata'; } })(),
 
                 init() {
                     this.recenter();
+                },
+
+                setBg(value) {
+                    this.bg = value;
+                    try { localStorage.setItem('cs-tree-bg', value); } catch (e) {}
                 },
 
                 // El árbol suele ser más ancho que la pantalla: se centra en la rama del piloto

@@ -2,7 +2,8 @@
 
 namespace App\Cascadeo;
 
-use App\Http\Middleware\EnsureModuleAccess;
+use App\Models\User;
+use App\Support\ModuleRegistry;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -11,7 +12,8 @@ use Illuminate\Support\ServiceProvider;
  * migraciones ni comandos, y el resto del sistema funciona igual.
  *
  * Lo que queda fuera de esta carpeta: config/cascadeo.php, las vistas (resources/views/cascadeo,
- * para que Tailwind las vea), los seeders Cascadeo* y el trait HasCascadeo en User.
+ * para que Tailwind las vea, incluido su menú lateral), los seeders Cascadeo* y el trait
+ * HasCascadeo en User. En el selector de arriba aparece como módulo propio (App\Support\ModuleRegistry).
  */
 class CascadeoServiceProvider extends ServiceProvider
 {
@@ -24,8 +26,17 @@ class CascadeoServiceProvider extends ServiceProvider
         $this->loadRoutesFrom(__DIR__ . '/routes.php');
         $this->loadMigrationsFrom(__DIR__ . '/database/migrations');
 
-        // Para usuarios sin rol admin, el Cascadeo cuenta como parte del módulo Cumplimiento.
-        EnsureModuleAccess::registerRoutes('cumplimiento', ['cascadeo.*']);
+        // Módulo propio en el selector de arriba. Quién entra lo decide canAccessCascadeo() (los
+        // controladores la aplican), no users.module_access; el rol kpi solo ve este módulo.
+        $this->app->make(ModuleRegistry::class)->register(
+            key: 'cascadeo',
+            label: 'Cascadeo',
+            route: 'cascadeo.index',
+            routes: ['cascadeo.*'],
+            sidebar: 'cascadeo.partials.sidebar',
+            allows: fn (User $user) => $user->canAccessCascadeo(),
+            exclusive: fn (User $user) => $user->isKpi(),
+        );
 
         if ($this->app->runningInConsole()) {
             $this->commands([
@@ -36,8 +47,10 @@ class CascadeoServiceProvider extends ServiceProvider
                 Console\Commands\CascadeoKpiDetalle::class,
                 Console\Commands\CascadeoMetasContado::class,
                 Console\Commands\CascadeoMetasCredito::class,
+                Console\Commands\CascadeoMetasNuevos::class,
                 Console\Commands\CascadeoOrganigrama::class,
                 Console\Commands\CascadeoTemplate::class,
+                Console\Commands\CascadeoUtilidadSupervisores::class,
             ]);
         }
     }

@@ -91,7 +91,7 @@ class CascadeoSummaryTest extends TestCase
         $this->assertEquals(20, $zona['measured']); // solo litros (20 de 100 puntos) tiene meta y resultado
 
         $this->assertSame(130.0, $summary['rows'][1]['card']['total']);
-        $this->assertSame(-50.0, $summary['rows'][2]['card']['total']);
+        $this->assertSame(0.0, $summary['rows'][2]['card']['total']); // −50 % de utilidad: califica en el piso (0 %)
 
         // Columnas: solo los KPIs con dato en algún nodo, en el orden de la ficha; los demás se cuentan como ocultos
         $this->assertSame(['utilidad_neta', 'litros_vendidos'], array_keys($summary['columns']));
@@ -142,6 +142,38 @@ class CascadeoSummaryTest extends TestCase
         $this->assertSame([9 => 80.0, 10 => 108.0], array_filter($zona['series'], fn ($v) => $v !== null));
         $this->assertSame(28.0, $zona['trend']);
         $this->assertTrue($summary['tree'][0]['has_data']); // rama con datos: abierta por omisión
+    }
+
+    public function test_team_contribution_splits_the_boss_result_with_the_rest_of_the_zone(): void
+    {
+        // Litros de la zona: 900 = A 600 + B 200 + 100 sin supervisor. Utilidad: 1,000 = A 700 + B −50 + 350 de la zona.
+        $this->load($this->supB, 'litros_vendidos', 10, 1000, 200);
+        KpiResult::where('org_node_id', $this->supA->id)->update(['value' => 600]);
+        $this->load($this->zona, 'utilidad_neta', 10, 1000, 1000);
+        $this->load($this->supA, 'utilidad_neta', 10, 500, 700);
+
+        $summary = app(Summary::class)->build($this->zonaUser, 2026, 10);
+        $team    = collect($summary['rows'][0]['team'])->keyBy('key');
+
+        $litros = $team['litros_vendidos'];
+        $this->assertEquals(900, $litros['total']);
+        $this->assertSame(['Supervisor Uno' => 66.7, 'Supervisor Dos' => 22.2], collect($litros['rows'])->pluck('share', 'name')->all());
+        $this->assertSame('Sin supervisor asignado', $litros['rest']['label']);
+        $this->assertSame(100.0, $litros['rest']['value']);
+
+        $utilidad = $team['utilidad_neta'];
+        $this->assertSame(['Supervisor Uno' => 70.0, 'Supervisor Dos' => -5.0], collect($utilidad['rows'])->pluck('share', 'name')->all());
+        $this->assertSame('Resto de la zona', $utilidad['rest']['label']);
+        $this->assertSame(350.0, $utilidad['rest']['value']);
+
+        // Los supervisores no tienen equipo; la página muestra el panel
+        $this->assertSame([], $summary['rows'][1]['team']);
+        $this->actingAs($this->zonaUser)
+            ->get(route('cascadeo.summary', ['periodo' => '2026-10']))
+            ->assertOk()
+            ->assertSee('Aporte de su equipo')
+            ->assertSee('66.7%')
+            ->assertSee('Resto de la zona');
     }
 
     public function test_heat_tones_and_bar_width(): void
