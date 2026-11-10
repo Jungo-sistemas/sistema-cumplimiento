@@ -83,19 +83,23 @@ class KpiValueWriter
     /** Fila del catálogo del perfil del nodo para ese KPI (visible), o null si no aplica. */
     public function catalogRow(OrgNode $node, string $key): ?KpiProfileKpi
     {
+        return $this->catalog($node)[$key] ?? null;
+    }
+
+    /** @return array<string, KpiProfileKpi> catálogo (visible) del perfil del nodo, por clave del KPI */
+    public function catalog(OrgNode $node): array
+    {
         $profile = $node->cascadeoProfile();
 
         if (! $profile) {
-            return null;
+            return [];
         }
 
-        $this->catalogs[$profile] ??= KpiProfileKpi::forProfile($profile)
+        return $this->catalogs[$profile] ??= KpiProfileKpi::forProfile($profile)
             ->with('definition')
             ->get()
             ->keyBy(fn ($row) => $row->definition->key)
             ->all();
-
-        return $this->catalogs[$profile][$key] ?? null;
     }
 
     public function isClosed(int $companyId, int $year, int $month): bool

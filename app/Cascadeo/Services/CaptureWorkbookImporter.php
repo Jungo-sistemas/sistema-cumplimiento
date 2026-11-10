@@ -15,7 +15,8 @@ use RuntimeException;
 /**
  * Carga el Excel anual de captura manual del Cascadeo (NPS, accidentes, incidentes, proyectos,
  * indicadores fiscales y de personal…). Cada hoja con datos trae un encabezado con las columnas
- * ocultas nodo_id, kpi y fila, y una columna por mes (Ene … Dic). Las filas son:
+ * ocultas nodo_id, kpi y fila, y una columna por mes: "Ene … Dic" (del año que se indica al cargar)
+ * o una fecha ("oct 2026", o una celda con formato de fecha), que puede pasar a otro año. Las filas son:
  *
  *   meta       meta del mes
  *   real       resultado del mes (en la zona, el "real directo")
@@ -31,7 +32,9 @@ use RuntimeException;
  *     se toma el de la zona (región con una sola zona medida).
  *
  * Una celda vacía no borra nada. Los meses en que una persona no era la supervisora y los meses
- * cerrados se omiten con aviso. Todo o nada: si hay errores no se guarda ninguna celda.
+ * cerrados se omiten con aviso. Todo o nada: si hay errores no se guarda ninguna celda. También es
+ * error que el nombre del indicador de un renglón se parezca más a otro KPI que al de su columna
+ * oculta (renglones movidos o borrados a medias).
  */
 class CaptureWorkbookImporter
 {
@@ -53,8 +56,11 @@ class CaptureWorkbookImporter
         'zona'      => 'el de su zona',
     ];
 
-    /** @var array<int, array<string, array<string, array<int, float>>>> nodo => kpi => fila => mes => valor */
+    /** @var array<int, array<string, array<string, array<int, float>>>> nodo => kpi => fila => mes => valor (del año en proceso) */
     private array $data = [];
+
+    /** @var array<int, array<int, array<string, array<string, array<int, float>>>>> año => nodo => kpi => fila => mes => valor */
+    private array $byYear = [];
 
     /** @var array<string, array{value: float, source: string}|null> */
     private array $resolved = [];
@@ -74,12 +80,43 @@ class CaptureWorkbookImporter
             throw new RuntimeException("No se puede leer el archivo: {$path}");
         }
 
-        $this->year     = $year;
-        $this->data     = [];
-        $this->resolved = [];
+        $this->byYear   = [];
         $this->warnings = [];
         $errors         = [];
-        $cells          = $this->read($path, $errors);
+        $cells          = $this->read($path, $year, $errors);
+
+        $entries = [];
+        $results = [];
+        ksort($this->byYear);
+        foreach ($this->byYear as $y => $data) {
+            $this->year     = $y;
+            $this->data     = $data;
+            $this->resolved = [];
+            $this->importYear($entries, $results, $errors);
+        }
+        $errors = array_values(array_unique($errors));
+
+        $run = KpiImportRun::create([
+            'file_name' => basename($path),
+            'origin'    => KpiTarget::ORIGIN_MANUAL,
+            'user_id'   => $user?->id,
+            'dry_run'   => $dryRun,
+            'status'    => $errors ? 'failed' : 'ok',
+            'rows_read' => $cells,
+            'errors'    => $errors ?: null,
+        ]);
+
+        if (! $errors && ! $dryRun && $entries) {
+            $this->writer->save($entries, KpiTarget::ORIGIN_MANUAL, $user, $run);
+        }
+
+        return ['run' => $run->refresh(), 'results' => $results, 'warnings' => array_values(array_unique($this->warnings))];
+    }
+
+    /** Metas y resultados de los meses de $this->year. */
+    private function importYear(array &$entries, array &$results, array &$errors): void
+    {
+        $year = $this->year;
 
         // Los niveles que se calculan de abajo hacia arriba entran aunque su hoja no venga en el archivo
         foreach (OrgNode::measured()->whereIn('company_id', config('cascadeo.company_ids', []))->whereIn('kind', array_keys(self::DERIVED))->get() as $node) {
@@ -90,9 +127,7 @@ class CaptureWorkbookImporter
             }
         }
 
-        $entries = [];
-        $results = [];
-        $nodes   = [];
+        $nodes = [];
         foreach (array_keys($this->data) as $nodeId) {
             if ($node = $this->writer->node($nodeId)) {
                 $nodes[$nodeId] = $node;
@@ -117,7 +152,7 @@ class CaptureWorkbookImporter
                 for ($m = 1; $m <= 12; $m++) {
                     if (! $this->held($node, $m)) {
                         if (isset($rows['meta'][$m]) || isset($rows['real'][$m])) {
-                            $this->warnings[] = sprintf('%s no era el supervisor en %s: se omite %s', $node->name, self::monthName($m), $key);
+                            $this->warnings[] = sprintf('%s no era el supervisor en %s: se omite %s', $node->name, $this->period($m), $key);
                         }
                         continue;
                     }
@@ -127,12 +162,12 @@ class CaptureWorkbookImporter
 
                     foreach (array_filter([$meta, $result['value'] ?? null], fn ($v) => $v !== null) as $v) {
                         if ($percent && $v > 0 && $v < 1) {
-                            $this->warnings[] = sprintf('%s · %s · %s: %s parece fracción; los %% se escriben como 95, no 0.95', $node->name, $key, self::monthName($m), $v);
+                            $this->warnings[] = sprintf('%s · %s · %s: %s parece fracción; los %% se escriben como 95, no 0.95', $node->name, $key, $this->period($m), $v);
                         }
                     }
 
                     if (($meta !== null || $result !== null) && $this->writer->isClosed($node->company_id, $year, $m)) {
-                        $this->warnings[] = sprintf('%s está cerrado: se omite %s de %s', self::monthName($m), $key, $node->name);
+                        $this->warnings[] = sprintf('%s está cerrado: se omite %s de %s', $this->period($m), $key, $node->name);
                         continue;
                     }
 
@@ -142,27 +177,11 @@ class CaptureWorkbookImporter
                     }
                     if ($result !== null) {
                         $entries[] = $base + ['type' => 'resultado', 'value' => $result['value']];
-                        $results[] = ['node' => $node, 'kpi' => $key, 'month' => $m, 'value' => $result['value'], 'source' => $result['source']];
+                        $results[] = ['node' => $node, 'kpi' => $key, 'year' => $year, 'month' => $m, 'value' => $result['value'], 'source' => $result['source']];
                     }
                 }
             }
         }
-
-        $run = KpiImportRun::create([
-            'file_name' => basename($path),
-            'origin'    => KpiTarget::ORIGIN_MANUAL,
-            'user_id'   => $user?->id,
-            'dry_run'   => $dryRun,
-            'status'    => $errors ? 'failed' : 'ok',
-            'rows_read' => $cells,
-            'errors'    => $errors ?: null,
-        ]);
-
-        if (! $errors && ! $dryRun && $entries) {
-            $this->writer->save($entries, KpiTarget::ORIGIN_MANUAL, $user, $run);
-        }
-
-        return ['run' => $run->refresh(), 'results' => $results, 'warnings' => array_values(array_unique($this->warnings))];
     }
 
     /**
@@ -217,7 +236,7 @@ class CaptureWorkbookImporter
             return $direct;
         }
         if ($missing->count() < $parts->count()) {
-            $this->warnings[] = sprintf('%s · %s · %s: falta el dato de %s; no se calcula', $node->name, $key, self::monthName($m), $missing->pluck(0)->join(', '));
+            $this->warnings[] = sprintf('%s · %s · %s: falta el dato de %s; no se calcula', $node->name, $key, $this->period($m), $missing->pluck(0)->join(', '));
         }
 
         return null;
@@ -278,10 +297,15 @@ class CaptureWorkbookImporter
         return $this->data[$node->id][$key][$row][$m] ?? null;
     }
 
-    /** Lee todas las hojas con encabezado nodo_id / kpi / fila. Devuelve cuántas celdas con valor leyó. */
-    private function read(string $path, array &$errors): int
+    /**
+     * Lee todas las hojas con encabezado nodo_id / kpi / fila en $this->byYear. Las filas sin valores
+     * quedan en $year, para que se validen igual. Devuelve cuántas celdas con valor leyó.
+     */
+    private function read(string $path, int $year, array &$errors): int
     {
         $cells = 0;
+        $seen  = [];
+        $found = false;
 
         foreach (XlsxReader::sheetNames($path) as $sheet) {
             $rows   = XlsxReader::rows($path, $sheet);
@@ -293,11 +317,10 @@ class CaptureWorkbookImporter
                 $labels = array_map(fn ($v) => Str::lower(trim((string) $v)), $row);
                 if (in_array('nodo_id', $labels, true) && in_array('kpi', $labels, true) && in_array('fila', $labels, true)) {
                     $header = $i;
-                    $cols   = array_flip(array_filter($labels, fn ($v) => in_array($v, ['nodo_id', 'kpi', 'fila'], true)));
+                    $cols   = array_flip(array_filter($labels, fn ($v) => in_array($v, ['nodo_id', 'kpi', 'fila', 'indicador'], true)));
                     foreach ($row as $c => $v) {
-                        $m = self::MONTHS[Str::upper(Str::substr(Str::ascii(trim((string) $v)), 0, 3))] ?? null;
-                        if ($m) {
-                            $months[$c] = $m;
+                        if ($period = self::monthHeader($v, $year)) {
+                            $months[$c] = $period;
                         }
                     }
                     break;
@@ -305,6 +328,11 @@ class CaptureWorkbookImporter
             }
 
             if ($header === null) {
+                continue;
+            }
+            $found = true;
+            if (! $months) {
+                $errors[] = "Hoja {$sheet}: el encabezado no trae los meses (Ene … Dic, o fechas como \"oct 2026\")";
                 continue;
             }
 
@@ -317,33 +345,107 @@ class CaptureWorkbookImporter
                 }
                 $nodeId = (int) $nodeId;
 
-                if (isset($this->data[$nodeId][$key][$type])) {
+                if (isset($seen[$nodeId][$key][$type])) {
                     $errors[] = "Hoja {$sheet}, fila " . ($i + 1) . ": la fila {$type} de {$key} (nodo {$nodeId}) está repetida";
                     continue;
                 }
-                $this->data[$nodeId][$key][$type] = [];
+                $seen[$nodeId][$key][$type] = true;
+                $this->byYear[$year][$nodeId][$key][$type] ??= [];
 
-                foreach ($months as $c => $m) {
+                $label = isset($cols['indicador']) ? trim((string) ($row[$cols['indicador']] ?? '')) : '';
+                if ($label !== '') {
+                    $this->checkLabel($sheet, $nodeId, $key, $label, $errors);
+                }
+
+                foreach ($months as $c => [$y, $m]) {
                     $raw = $row[$c] ?? null;
                     if ($raw === null || trim((string) $raw) === '') {
                         continue;
                     }
                     $value = is_float($raw) ? $raw : KpiValueWriter::parseNumber((string) $raw);
                     if ($value === null) {
-                        $errors[] = "Hoja {$sheet}, fila " . ($i + 1) . ', ' . self::monthName($m) . ": \"{$raw}\" no es un número";
+                        $errors[] = "Hoja {$sheet}, fila " . ($i + 1) . ', ' . self::monthName($m) . " {$y}: \"{$raw}\" no es un número";
                         continue;
                     }
-                    $this->data[$nodeId][$key][$type][$m] = $value;
+                    $this->byYear[$y][$nodeId][$key][$type][$m] = $value;
                     $cells++;
                 }
             }
         }
 
-        if (! $this->data) {
+        if (! $found) {
             throw new RuntimeException('El Excel no trae ninguna hoja de captura (encabezado con nodo_id, kpi y fila).');
         }
 
         return $cells;
+    }
+
+    /**
+     * [año, mes] de un encabezado: "Ene" (del año que se carga), "oct 2026", "Oct-27" o una fecha
+     * de Excel (número de días, de 1950 a 2100). null si no es un mes.
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    private static function monthHeader(mixed $v, int $year): ?array
+    {
+        if (is_float($v) || is_int($v)) {
+            if ($v < 18264 || $v > 73051) {
+                return null;
+            }
+            $date = (new \DateTimeImmutable('1899-12-30'))->modify('+' . (int) $v . ' days');
+
+            return [(int) $date->format('Y'), (int) $date->format('n')];
+        }
+
+        $text = Str::upper(Str::ascii(trim((string) $v)));
+        if (! preg_match('/^([A-Z]{3})[A-Z.]*(?:[\s\/-]*(\d{4}|\d{2}))?$/', $text, $match) || ! isset(self::MONTHS[$match[1]])) {
+            return null;
+        }
+        $y = isset($match[2]) ? (int) $match[2] : $year;
+
+        return [$y < 100 ? 2000 + $y : $y, self::MONTHS[$match[1]]];
+    }
+
+    /**
+     * Error si el nombre del indicador de un renglón se parece más a otro KPI del nodo que al de su
+     * columna oculta: pasa cuando se mueven o borran renglones solo en la parte visible.
+     */
+    private function checkLabel(string $sheet, int $nodeId, string $key, string $label, array &$errors): void
+    {
+        $node    = $this->writer->node($nodeId);
+        $catalog = $node ? $this->writer->catalog($node) : [];
+        if (! isset($catalog[$key])) {
+            return; // ya se reporta como KPI que no aplica
+        }
+
+        $norm  = fn (?string $s) => preg_replace('/[^a-z0-9]/', '', Str::lower(Str::ascii((string) $s)));
+        $name  = fn ($row) => $row->display_name ?: $row->definition->name;
+        $score = function (string $k) use ($catalog, $norm, $name, $label) {
+            similar_text($norm($label), $norm($name($catalog[$k])), $pct);
+
+            return $pct;
+        };
+
+        $best = $key;
+        $top  = $score($key);
+        foreach (array_keys($catalog) as $k) {
+            if ($k !== $key && ($s = $score($k)) > $top) {
+                [$best, $top] = [$k, $s];
+            }
+        }
+
+        if ($best !== $key) {
+            $errors[] = sprintf(
+                'Hoja %s: el renglón "%s" tiene en su columna oculta el KPI "%s" (%s), pero se parece más a "%s". ¿Se movieron o borraron renglones solo en la parte visible?',
+                $sheet, $label, $key, $name($catalog[$key]), $name($catalog[$best])
+            );
+        }
+    }
+
+    /** "Oct 2026": mes del año en proceso, para los avisos. */
+    private function period(int $m): string
+    {
+        return self::monthName($m) . " {$this->year}";
     }
 
     public static function monthName(int $m): string

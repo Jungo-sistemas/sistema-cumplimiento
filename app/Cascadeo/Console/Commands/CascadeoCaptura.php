@@ -15,7 +15,7 @@ class CascadeoCaptura extends Command
 {
     protected $signature = 'cascadeo:captura
                             {archivo : Excel de captura (.xlsx)}
-                            {anio : Año del Excel, AAAA}
+                            {anio : Año de las columnas Ene … Dic, AAAA (las columnas con fecha llevan su propio año)}
                             {--usuario= : Correo de quien corre la carga (queda en la bitácora)}
                             {--dry-run : Muestra lo que se cargaría sin guardar nada}';
 
@@ -48,7 +48,7 @@ class CascadeoCaptura extends Command
         $derived = array_filter($result['results'], fn ($r) => $r['source'] !== 'directo');
         if ($derived) {
             $this->table(['Nodo', 'KPI', 'Mes', 'Resultado', 'De dónde sale'], array_map(fn ($r) => [
-                $r['node']->name, $r['kpi'], CaptureWorkbookImporter::monthName($r['month']),
+                $r['node']->name, $r['kpi'], CaptureWorkbookImporter::monthName($r['month']) . " {$r['year']}",
                 rtrim(rtrim(number_format($r['value'], 2), '0'), '.'), CaptureWorkbookImporter::SOURCE_LABELS[$r['source']],
             ], $derived));
         }

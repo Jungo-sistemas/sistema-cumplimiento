@@ -61,14 +61,17 @@ class CascadeoCaptureWorkbookTest extends TestCase
         parent::tearDown();
     }
 
-    /** Fila del Excel de captura: [nodo, kpi, fila, [mes => valor]] */
-    private function row(OrgNode $node, string $kpi, string $fila, array $values): array
+    /** Fila del Excel de captura: [nodo, kpi, fila, [columna de mes (1 = la primera) => valor], indicador] */
+    private function row(OrgNode $node, string $kpi, string $fila, array $values, ?string $label = null): array
     {
-        return [$node, $kpi, $fila, $values];
+        return [$node, $kpi, $fila, $values, $label];
     }
 
-    /** .xlsx con varias hojas, con el encabezado que genera generar_captura.py (Dato, Ene … Dic, nodo_id, kpi, fila). */
-    private function workbook(array $sheets): void
+    /**
+     * .xlsx con varias hojas, con el encabezado que genera generar_captura.py (Indicador, Dato, Ene … Dic,
+     * nodo_id, kpi, fila). $months cambia los encabezados de los meses (texto o número de fecha de Excel).
+     */
+    private function workbook(array $sheets, array $months = self::MONTHS): void
     {
         $zip = new ZipArchive();
         $zip->open($this->file, ZipArchive::CREATE | ZipArchive::OVERWRITE);
@@ -78,13 +81,13 @@ class CascadeoCaptureWorkbookTest extends TestCase
 
         foreach ($sheets as $name => $rows) {
             $i++;
-            $grid = [array_merge(['Dato'], self::MONTHS, ['nodo_id', 'kpi', 'fila'])];
-            foreach ($rows as [$node, $kpi, $fila, $values]) {
-                $cells = array_fill(0, 12, null);
+            $grid = [array_merge(['Indicador', 'Dato'], $months, ['nodo_id', 'kpi', 'fila'])];
+            foreach ($rows as [$node, $kpi, $fila, $values, $label]) {
+                $cells = array_fill(0, count($months), null);
                 foreach ($values as $m => $v) {
                     $cells[$m - 1] = $v;
                 }
-                $grid[] = array_merge([$fila], $cells, [$node->id, $kpi, $fila]);
+                $grid[] = array_merge([$label, $fila], $cells, [$node->id, $kpi, $fila]);
             }
 
             $xml = '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
@@ -223,5 +226,49 @@ class CascadeoCaptureWorkbookTest extends TestCase
             ->expectsOutputToContain('no es un número')
             ->assertFailed();
         $this->assertSame(0, KpiResult::where('origin', 'manual')->count());
+    }
+
+    private function savedTarget(OrgNode $node, string $key, int $year, int $month): ?float
+    {
+        $v = KpiTarget::where(['org_node_id' => $node->id, 'kpi_definition_id' => KpiDefinition::where('key', $key)->value('id'), 'year' => $year, 'month' => $month])->value('target');
+
+        return $v === null ? null : (float) $v;
+    }
+
+    public function test_date_headers_load_each_month_in_its_year(): void
+    {
+        // Fecha de Excel (1 oct 2026 = 46296), texto con año y texto de dos dígitos
+        $this->workbook(['Dirección' => [
+            $this->row($this->direccion, 'atq_nuevos', 'meta', [1 => 22, 2 => 41, 3 => 60, 4 => 60], 'ATQs nuevos operando'),
+            $this->row($this->direccion, 'ec_nuevas', 'meta', [4 => 1], 'EC nuevas operando'),
+        ]], [46296, 'nov 2026', 'Dic-26', 'Ene 27']);
+
+        $out = app(CaptureWorkbookImporter::class)->import($this->file, 2026);
+
+        $this->assertNull($out['run']->errors);
+        $this->assertSame(22.0, $this->savedTarget($this->direccion, 'atq_nuevos', 2026, 10));
+        $this->assertSame(41.0, $this->savedTarget($this->direccion, 'atq_nuevos', 2026, 11));
+        $this->assertSame(60.0, $this->savedTarget($this->direccion, 'atq_nuevos', 2026, 12));
+        $this->assertSame(60.0, $this->savedTarget($this->direccion, 'atq_nuevos', 2027, 1));
+        $this->assertSame(1.0, $this->savedTarget($this->direccion, 'ec_nuevas', 2027, 1));
+        $this->assertNull($this->savedTarget($this->direccion, 'atq_nuevos', 2026, 1));
+    }
+
+    public function test_rejects_rows_whose_label_belongs_to_another_kpi_and_sheets_without_months(): void
+    {
+        // Renglones movidos en la parte visible: dice "EC nuevas" pero la columna oculta es atq_nuevos
+        $this->workbook(['Dirección' => [
+            $this->row($this->direccion, 'atq_nuevos', 'meta', [10 => 22], 'EC nuevas operando'),
+            $this->row($this->direccion, 'accidentes', 'meta', [10 => 0], 'Número accidentes'), // con errores de dedo, sí cuadra
+        ]]);
+        $this->artisan('cascadeo:captura', ['archivo' => $this->file, 'anio' => 2026])
+            ->expectsOutputToContain('se parece más a "EC nuevas operando"')
+            ->assertFailed();
+        $this->assertNull($this->savedTarget($this->direccion, 'atq_nuevos', 2026, 10));
+
+        $this->workbook(['Dirección' => [$this->row($this->direccion, 'atq_nuevos', 'meta', [1 => 22])]], ['Mes 1']);
+        $this->artisan('cascadeo:captura', ['archivo' => $this->file, 'anio' => 2026])
+            ->expectsOutputToContain('el encabezado no trae los meses')
+            ->assertFailed();
     }
 }
