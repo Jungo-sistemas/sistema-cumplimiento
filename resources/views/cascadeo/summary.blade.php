@@ -76,33 +76,14 @@
         .cs .cs-node-out .cs-node-name{color:var(--cs-muted);font-size:12.5px;min-height:0;}
         .cs .cs-node-out .cs-src-tag{align-self:flex-start;}
 
-        /* Fondo del árbol (PRUEBA, 9 nov: cuatro opciones para elegir; luego se deja solo la elegida) */
-        .cs .cs-tree{border-radius:12px;padding:20px 12px 16px;transition:background .2s;}
+        /* Fondo del árbol: degradado de plata a lavanda (elegido el 10 nov) */
+        .cs .cs-tree-bg{--cs-tree-line:#D3D0DE;}
+        .cs .cs-tree-bg .cs-tree{border-radius:12px;padding:20px 12px 16px;background:linear-gradient(180deg,#F1F2F6 0%,#F3EDFA 100%);}
         .cs .cs-tree-bg .cs-node{box-shadow:0 1px 3px rgba(39,0,82,.08);}
         .cs .cs-tree-bg .cs-node:hover{box-shadow:0 6px 18px rgba(39,0,82,.16);}
         .cs .cs-tree-bg .cs-node-out{background:rgba(255,255,255,.6);border-style:dashed;border-top-style:solid;box-shadow:none;}
         .cs .cs-tree-bg .cs-node-toggle{background:#fff;}
-        .cs .cs-bg-plata{--cs-tree-line:#CBD0D9;}
-        .cs .cs-bg-plata .cs-tree{background-color:#EEF0F4;background-image:radial-gradient(#D6DAE2 1.2px,transparent 1.3px);background-size:18px 18px;}
-        .cs .cs-bg-lavanda{--cs-tree-line:#D9CCE8;}
-        .cs .cs-bg-lavanda .cs-tree{background:#F5F0FA;}
-        .cs .cs-bg-degradado{--cs-tree-line:#D3D0DE;}
-        .cs .cs-bg-degradado .cs-tree{background:linear-gradient(180deg,#F1F2F6 0%,#F3EDFA 100%);}
-        .cs .cs-bg-lila{--cs-tree-line:#8F6FBF;}
-        .cs .cs-bg-lila .cs-tree{background:#B9A0DC;}
-        .cs .cs-bg-lila .cs-node{box-shadow:0 2px 6px rgba(39,0,82,.18);}
-        .cs .cs-bg-lila .cs-node-out{background:rgba(255,255,255,.45);border-color:rgba(255,255,255,.7);}
-        .cs .cs-bg-lila .cs-node-out .cs-node-level,.cs .cs-bg-lila .cs-node-out .cs-node-name{color:#3B1F63;}
-        .cs .cs-bg-morado{--cs-tree-line:rgba(255,255,255,.35);}
-        .cs .cs-bg-morado .cs-tree{background:#270052;}
-        .cs .cs-bg-morado .cs-node{box-shadow:0 2px 8px rgba(0,0,0,.25);}
-        .cs .cs-bg-morado .cs-node-out{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.3);}
-        .cs .cs-bg-morado .cs-node-out .cs-node-level,.cs .cs-bg-morado .cs-node-out .cs-node-name{color:rgba(255,255,255,.75);}
         .cs .cs-tree-bg .cs-node.is-selected{box-shadow:0 0 0 3px var(--cs-purple-4);}
-        .cs .cs-bg-morado .cs-node.is-selected{box-shadow:0 0 0 3px #C9A6F0;}
-        .cs .cs-bg-picker{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--cs-muted);}
-        .cs .cs-bg-picker button{width:22px;height:22px;border-radius:100px;border:2px solid #fff;box-shadow:0 0 0 1px var(--cs-line);}
-        .cs .cs-bg-picker button.is-on{box-shadow:0 0 0 2px var(--cs-purple-4);}
 
         /* Árbol en pantalla completa */
         .cs .cs-tree-full{position:fixed;inset:0;z-index:50;border-radius:0;overflow:auto;display:flex;flex-direction:column;}
@@ -198,16 +179,10 @@
         </div>
 
         {{-- Árbol de cumplimiento --}}
-        <div class="cs-card mb-6 cs-tree-bg" :class="'cs-bg-' + bg + (full ? ' cs-tree-full' : '')">
+        <div class="cs-card mb-6 cs-tree-bg" :class="full ? 'cs-tree-full' : ''">
             <div class="cs-section">
                 <span class="cs-section-title">Árbol de cumplimiento</span>
                 <div class="cs-tree-actions">
-                    {{-- PRUEBA: selector de fondo, se quita al elegir --}}
-                    <span class="cs-bg-picker">Fondo:
-                        @foreach(['plata' => ['1 · Plateado con puntos', '#EEF0F4'], 'lavanda' => ['2 · Lavanda', '#F5F0FA'], 'degradado' => ['3 · Plata a lavanda', 'linear-gradient(180deg,#F1F2F6,#E9DDF7)'], 'lila' => ['4 · Lila medio', '#B9A0DC'], 'morado' => ['5 · Morado profundo', '#270052']] as $key => [$title, $swatch])
-                            <button type="button" title="{{ $title }}" aria-label="{{ $title }}" style="background: {{ $swatch }}" :class="{ 'is-on': bg === '{{ $key }}' }" @click="setBg('{{ $key }}')"></button>
-                        @endforeach
-                    </span>
                     <span class="text-sm" style="color:var(--cs-muted)">Clic en una tarjeta para ver de dónde salen sus puntos ·</span>
                     <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: true }); recenter()">Abrir todo</button>
                     <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: false }); recenter()">Cerrar todo</button>
@@ -306,16 +281,9 @@
                 selected: null,
                 charts: {},
                 full: false,
-                // PRUEBA: fondo del árbol elegido (se recuerda en este navegador)
-                bg: (() => { try { return localStorage.getItem('cs-tree-bg') || 'plata'; } catch (e) { return 'plata'; } })(),
 
                 init() {
                     this.recenter();
-                },
-
-                setBg(value) {
-                    this.bg = value;
-                    try { localStorage.setItem('cs-tree-bg', value); } catch (e) {}
                 },
 
                 // El árbol suele ser más ancho que la pantalla: se centra en la rama del piloto
