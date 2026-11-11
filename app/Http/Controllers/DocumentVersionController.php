@@ -29,35 +29,44 @@ class DocumentVersionController extends Controller
             'authorizedUsers:id,name',
         ]);
 
-        $currentVersion = $document->versions->firstWhere('is_current', true)
-            ?? $document->versions->sortByDesc('version_number')->first();
+        // Un documento puede tener varios archivos vigentes a la vez (ej. la escritura y su
+        // anexo) — todos se muestran juntos en "Versión actual"; el histórico son los demás.
+        $currentVersions = $document->versions->where('is_current', true)->values();
+        $versionHistory  = $document->versions->where('is_current', false)->values();
 
-        $versionHistory = $document->versions->sortByDesc('version_number');
-
-        $companies = $user->hasGroupScope()
+        $allCompanies = $user->hasGroupScope()
             ? Company::query()
                 ->where('group_id', $user->group_id)
-                ->where('otras', false)
                 ->orderBy('name')
                 ->get()
-            : collect();
+            : ($user->hasMultipleCompanies()
+                ? Company::query()
+                    ->whereIn('id', $user->accessibleCompanyIds())
+                    ->orderBy('name')
+                    ->get()
+                : collect());
+
+        // Igual que en DocumentController::index(): las "otras" se muestran aparte, no se excluyen.
+        $companies      = $allCompanies->where('otras', false)->values();
+        $otrasCompanies = $allCompanies->where('otras', true)->values();
 
         $groupUsers = User::query()
             ->where('group_id', $user->group_id)
             ->orderBy('name')
-            ->get(['id', 'name', 'company_id']);
+            ->get(['id', 'name', 'company_id', 'role_id']);
 
         $responsibleUsers = User::query()
             ->where('group_id', $user->group_id)
             ->whereHas('role', fn ($q) => $q->whereIn('slug', ['admin', 'operative']))
             ->orderBy('name')
-            ->get(['id', 'name']);
+            ->get(['id', 'name', 'role_id']);
 
         return view('documents.document', [
             'document'         => $document,
-            'currentVersion'   => $currentVersion,
+            'currentVersions'  => $currentVersions,
             'versionHistory'   => $versionHistory,
             'companies'        => $companies,
+            'otrasCompanies'   => $otrasCompanies,
             'groupUsers'       => $groupUsers,
             'users'            => $responsibleUsers,
             'documentTypes'    => Document::DOCUMENT_TYPES,
@@ -93,7 +102,9 @@ class DocumentVersionController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // Mark existing current version as replaced
+            // Un documento tiene un solo archivo vigente: al subir uno nuevo, lo que estaba vigente
+            // pasa al histórico documental. (Los documentos importados que llegaron con varios
+            // archivos vigentes a la vez también pasan todos al histórico en la primera subida.)
             DocumentVersion::query()
                 ->where('document_id', $document->id)
                 ->where('is_current', true)
@@ -123,7 +134,7 @@ class DocumentVersionController extends Controller
             ]);
         });
 
-        return back()->with('success', 'Versión subida correctamente. Se actualizó el historial del documento.');
+        return back()->with('success', 'Versión subida correctamente. La anterior quedó en el histórico documental.');
     }
 
     public function preview(DocumentVersion $version)
@@ -189,7 +200,18 @@ class DocumentVersionController extends Controller
                 return;
             }
 
-            // Promote the most recent remaining version as current
+            // Si quedan otros archivos vigentes, no se toca nada. Solo si éste era el único
+            // vigente y ya no queda ninguno, se rescata el más reciente del histórico para que
+            // el documento no se quede sin archivo vigente teniendo uno disponible.
+            $stillHasCurrent = DocumentVersion::query()
+                ->where('document_id', $document->id)
+                ->where('is_current', true)
+                ->exists();
+
+            if ($stillHasCurrent) {
+                return;
+            }
+
             $replacement = DocumentVersion::query()
                 ->where('document_id', $document->id)
                 ->orderByDesc('version_number')

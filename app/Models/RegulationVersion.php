@@ -17,6 +17,7 @@ class RegulationVersion extends Model
         'change_justification',
         'changes_table',
         'body_html',
+        'keeps_docx_layout',
         'file_path',
         'original_name',
         'disk',
@@ -38,6 +39,7 @@ class RegulationVersion extends Model
             'issued_at'          => 'date',
             'valid_until'        => 'date',
             'is_current'         => 'boolean',
+            'keeps_docx_layout'  => 'boolean',
             'changes_table'      => 'array',
             'editing_by'         => 'integer',
             'editing_expires_at' => 'datetime',
@@ -48,6 +50,43 @@ class RegulationVersion extends Model
     public function regulation()
     {
         return $this->belongsTo(Regulation::class);
+    }
+
+    /**
+     * Su formato vive en el .docx, no en body_html: un Word subido (sin body_html) o una edición
+     * que lo parchó (DocxLayoutPatcher). Editarla parcha este .docx en vez de reconstruirlo, y
+     * "Ver" muestra el .docx real.
+     */
+    /**
+     * El contenido menciona a la persona con @persona. El editor guarda la mención como
+     * <span data-type="person-mention" data-id="…">; se revisa la etiqueta completa para no
+     * confundirla con el data-id de una mención #documento.
+     */
+    public function mentionsUser(User $user): bool
+    {
+        if (! $this->body_html || ! str_contains($this->body_html, 'person-mention')) {
+            return false;
+        }
+
+        preg_match_all('/<span\b[^>]*data-type="person-mention"[^>]*>/i', $this->body_html, $tags);
+
+        return collect($tags[0])->contains(fn ($tag) => preg_match('/\bdata-id="' . $user->id . '"/', $tag));
+    }
+
+    public function hasDocxLayout(): bool
+    {
+        return $this->keeps_docx_layout || ! $this->body_html;
+    }
+
+    /**
+     * Las rutas /regulation-versions/{version} no pasan por {regulation}: sin esto, una versión de
+     * un proceso confidencial se podría abrir por URL (whereHas aplica el filtro de Regulation).
+     */
+    public function resolveRouteBinding($value, $field = null)
+    {
+        return $this->where($field ?? $this->getRouteKeyName(), $value)
+            ->whereHas('regulation', fn ($q) => $q->withTrashed())
+            ->first();
     }
 
     public function uploader()

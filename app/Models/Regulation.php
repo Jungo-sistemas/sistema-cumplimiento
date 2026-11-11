@@ -2,9 +2,13 @@
 
 namespace App\Models;
 
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class Regulation extends Model
@@ -26,11 +30,24 @@ class Regulation extends Model
         'bajo'       => 'Bajo',
     ];
 
+    // Impacto para definir después la periodicidad de evaluación del proceso. No tiene que ver
+    // con IMPACT_LEVELS (esos eligen el flujo de aprobación).
+    public const EVALUATION_IMPACTS = [
+        'bajo'  => 'Bajo',
+        'medio' => 'Medio',
+        'alto'  => 'Alto',
+    ];
+
     public const APPROVAL_STATUSES = [
         'pending_review'        => 'En revisión',
         'pending_authorization' => 'En autorización',
         'approved'              => 'Aprobado',
         'rejected'              => 'Rechazado',
+        // Documento antiguo cargado solo de referencia, que se reemplazará más adelante por una
+        // versión nueva — a propósito NO pasa por ningún flujo de aprobación (ver
+        // ImportLegacyRegulations) ni genera recordatorios, pero tampoco se muestra como "Aprobado"
+        // porque no lo está.
+        'outdated'              => 'Desactualizado',
     ];
 
     protected $fillable = [
@@ -47,19 +64,54 @@ class Regulation extends Model
         'is_active',
         'created_by',
         'impact_level',
+        'evaluation_impact',
         'approval_status',
+        'direct_approved_by',
+        'direct_approved_at',
         'flow_locked',
         'flow_user_map',
         'public_share_token',
+        'deleted_by',
+        'permanently_delete_at',
+        'change_summary_path',
+        'change_summary_original_name',
+        'change_summary_mime_type',
+        'change_summary_uploaded_by',
+        'change_summary_uploaded_at',
+        'obsoleted_at',
+        'obsoleted_by',
     ];
 
     protected $casts = [
-        'details'          => 'array',
-        'previous_details' => 'array',
-        'flow_user_map'    => 'array',
-        'is_annex'         => 'boolean',
-        'is_legacy'        => 'boolean',
+        'details'                     => 'array',
+        'previous_details'            => 'array',
+        'flow_user_map'               => 'array',
+        'is_annex'                    => 'boolean',
+        'is_legacy'                   => 'boolean',
+        'permanently_delete_at'       => 'datetime',
+        'change_summary_uploaded_at'  => 'datetime',
+        'obsoleted_at'                => 'datetime',
+        'direct_approved_at'          => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Procesos confidenciales (los de la empresa DIRECCIÓN, Company::is_restricted): para quien no puede verlos no existen —
+        // ni en listados, tableros, reportes o menciones, ni abriéndolos por URL (404). Sin usuario
+        // (comandos, colas, enlace público sin sesión) no se filtra nada.
+        static::addGlobalScope('restricted', function (Builder $query) {
+            if (Auth::user()?->canSeeRestrictedProcesses() === false) {
+                $query->whereNotIn($query->qualifyColumn('company_id'), DB::table('companies')->select('id')->where('is_restricted', true));
+            }
+        });
+
+        // Tampoco puede crear uno ni mover un proceso a la carpeta confidencial.
+        static::saving(function (Regulation $regulation) {
+            if (Auth::user()?->canSeeRestrictedProcesses() === false && $regulation->isDirty('company_id') && $regulation->isRestricted()) {
+                throw new AuthorizationException('No tienes acceso a esta carpeta.');
+            }
+        });
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -85,6 +137,105 @@ class Regulation extends Model
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function deletedBy()
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
+    }
+
+    public function changeSummaryUploader()
+    {
+        return $this->belongsTo(User::class, 'change_summary_uploaded_by');
+    }
+
+    public function obsoletedBy()
+    {
+        return $this->belongsTo(User::class, 'obsoleted_by');
+    }
+
+    public function directApprovedBy()
+    {
+        return $this->belongsTo(User::class, 'direct_approved_by');
+    }
+
+    /**
+     * Guarda (o reemplaza) el documento con la síntesis de cambios que ven los aprobadores. Es uno
+     * por proceso, no por versión: se adjunta al establecer el flujo y sirve para las aprobaciones
+     * que vengan después hasta que se adjunte otro.
+     */
+    public function replaceChangeSummary(\Illuminate\Http\UploadedFile $file, User $uploader): void
+    {
+        $path = $file->store("regulations/{$this->company_id}/{$this->id}/change-summary", 'private');
+
+        if ($old = $this->change_summary_path) {
+            \Illuminate\Support\Facades\Storage::disk('private')->delete([$old, $old . '.preview.pdf']);
+        }
+
+        $this->update([
+            'change_summary_path'          => $path,
+            'change_summary_original_name' => $file->getClientOriginalName(),
+            'change_summary_mime_type'     => $file->getMimeType(),
+            'change_summary_uploaded_by'   => $uploader->id,
+            'change_summary_uploaded_at'   => now(),
+        ]);
+    }
+
+    public const MAX_CHANGE_EVIDENCES = 3;
+
+    public function changeEvidences()
+    {
+        return $this->hasMany(RegulationChangeEvidence::class)->orderBy('id');
+    }
+
+    /** Reglas para las evidencias de apoyo que se suben junto con la síntesis. */
+    public static function changeEvidenceRules(): array
+    {
+        return [
+            'change_evidences'   => ['nullable', 'array', 'max:' . self::MAX_CHANGE_EVIDENCES],
+            'change_evidences.*' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:20480'],
+            'remove_evidences'   => ['nullable', 'array'],
+            'remove_evidences.*' => ['integer'],
+        ];
+    }
+
+    public static function changeEvidenceMessages(): array
+    {
+        return [
+            'change_evidences.max'     => 'Solo se permiten ' . self::MAX_CHANGE_EVIDENCES . ' evidencias de apoyo.',
+            'change_evidences.*.mimes' => 'Las evidencias deben ser imagen (JPG/PNG) o PDF.',
+            'change_evidences.*.max'   => 'Cada evidencia puede pesar máximo 20 MB.',
+        ];
+    }
+
+    /**
+     * Quita las evidencias indicadas y agrega las nuevas. Devuelve un mensaje de error (sin tocar
+     * nada) si el total quedaría arriba del máximo.
+     */
+    public function syncChangeEvidences(array $newFiles, array $removeIds, User $uploader): ?string
+    {
+        $toRemove = $this->changeEvidences()->whereIn('id', $removeIds)->get();
+        $total    = $this->changeEvidences()->count() - $toRemove->count() + count($newFiles);
+
+        if ($total > self::MAX_CHANGE_EVIDENCES) {
+            return 'Solo se permiten ' . self::MAX_CHANGE_EVIDENCES . ' evidencias de apoyo; quita alguna antes de agregar otra.';
+        }
+
+        foreach ($toRemove as $evidence) {
+            \Illuminate\Support\Facades\Storage::disk('private')->delete($evidence->path);
+            $evidence->delete();
+        }
+
+        foreach ($newFiles as $file) {
+            $this->changeEvidences()->create([
+                'path'          => $file->store("regulations/{$this->company_id}/{$this->id}/change-evidence", 'private'),
+                'original_name' => $file->getClientOriginalName(),
+                'mime_type'     => $file->getMimeType(),
+                'uploaded_by'   => $uploader->id,
+            ]);
+        }
+
+        return null;
     }
 
     public function responsables()
@@ -123,6 +274,10 @@ class Regulation extends Model
         // Sin versión, o con versión pero sin vigencia asignada todavía (se asigna solo al
         // aprobarse — ver ApprovalFlowService::processApproval()): no se puede saber si está
         // vigente o no, así que nunca cae en "Vigente" (verde) por default.
+        if ($this->approval_status === 'outdated') {
+            return 'gray';
+        }
+
         if (! $version || ! $version->valid_until) {
             return $this->approval_status === 'approved' ? 'blue' : 'yellow';
         }
@@ -140,6 +295,10 @@ class Regulation extends Model
 
     public function statusLabel(): string
     {
+        if ($this->approval_status === 'outdated') {
+            return 'Desactualizado';
+        }
+
         $version = $this->currentVersion;
 
         if (! $version || ! $version->valid_until) {
@@ -230,6 +389,30 @@ class Regulation extends Model
             ?->comments;
     }
 
+    /**
+     * Etiqueta "Desactualizado": documento antiguo de referencia que todavía se tiene que
+     * actualizar. Solo se puede ver — nadie lo descarga (ni la versión actual ni el historial), y
+     * los operativos solo pueden actualizarlo contestando las preguntas del wizard.
+     */
+    public function isOutdated(): bool
+    {
+        return $this->approval_status === 'outdated';
+    }
+
+    public function allowsDownload(): bool
+    {
+        return ! $this->isOutdated();
+    }
+
+    /**
+     * En un documento desactualizado un operativo (responsable) solo edita con el wizard de
+     * preguntas: sin editor de texto en línea ni "Info básica". Los admins siguen igual.
+     */
+    public function onlyWizardEditFor(User $user): bool
+    {
+        return $this->isOutdated() && ! $user->isAdmin();
+    }
+
     public function approvalStatusLabel(): string
     {
         return self::APPROVAL_STATUSES[$this->approval_status] ?? $this->approval_status;
@@ -241,6 +424,7 @@ class Regulation extends Model
             'approved'              => 'green',
             'rejected'              => 'red',
             'pending_authorization' => 'blue',
+            'outdated'              => 'gray',
             default                 => 'yellow',
         };
     }
@@ -301,6 +485,14 @@ class Regulation extends Model
      * con el enlace puede ver" — usado por el QR para pared. Se genera solo una vez y persiste
      * mientras exista el reglamento, así el mismo QR impreso sigue funcionando siempre.
      */
+    /** Está en la carpeta confidencial DIRECCIÓN (solo Consejo y admins de solo Procesos). */
+    public function isRestricted(): bool
+    {
+        return $this->company_id !== null && (bool) DB::table('companies')
+            ->where('id', $this->company_id)
+            ->value('is_restricted');
+    }
+
     public function ensurePublicShareToken(): string
     {
         if (! $this->public_share_token) {

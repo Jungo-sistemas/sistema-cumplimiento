@@ -5,7 +5,7 @@
         <span class="mx-2 text-gray-400">/</span>
         @if($selectedCompanyId)
             <a href="{{ route('processes.index', ['company_id' => $selectedCompanyId]) }}" class="text-gray-500 hover:underline">
-                {{ $companies->firstWhere('id', $selectedCompanyId)?->name ?? 'Empresa' }}
+                {{ $companies->firstWhere('id', $selectedCompanyId)?->procesos_name ?? 'Empresa' }}
             </a>
             <span class="mx-2 text-gray-400">/</span>
         @endif
@@ -14,7 +14,7 @@
 
     @php
         $blockColors = [
-            1 => '#1A428A',
+            1 => '#5B1690',
             2 => '#2563eb',
             3 => '#16a34a',
             4 => '#ea580c',
@@ -37,8 +37,8 @@
             5 => ['areas_roles_mapa', 'procedimientos_relacionados', 'proveedores_clientes'],
             6 => ['terminos_abreviaturas', 'riesgos_errores', 'requerimientos_normativos'],
         ];
-        $hasGroupScope = auth()->user()->hasGroupScope();
-        // If no group scope, company_id is auto-filled so not a wizard field for the user
+        $hasGroupScope = auth()->user()->picksProcessCompany();
+        // If no group/multi-company scope, company_id is auto-filled so not a wizard field for the user
         if (! $hasGroupScope) {
             $blockFields[1] = array_filter($blockFields[1], fn($f) => $f !== 'company_id');
             $blockFields[1] = array_values($blockFields[1]);
@@ -52,7 +52,7 @@
     @endif
 
     <div
-        x-data="wizardApp({{ $selectedCompanyId ?? 'null' }}, {{ $hasGroupScope ? 'true' : 'false' }})"
+        x-data="wizardApp({{ $selectedCompanyId ?? 'null' }}, {{ $hasGroupScope ? 'true' : 'false' }}, {{ Js::from((object) (old() ?? [])) }})"
         x-init="init()"
         class="pb-12"
     >
@@ -60,7 +60,7 @@
         <div x-show="submitting" style="display: none;"
              class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center">
             <div class="bg-white rounded-lg px-8 py-6 shadow-xl text-center max-w-sm">
-                <svg class="animate-spin h-8 w-8 text-[#1A428A] mx-auto mb-3" viewBox="0 0 24 24" fill="none">
+                <svg class="animate-spin h-8 w-8 text-brand mx-auto mb-3" viewBox="0 0 24 24" fill="none">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
                 </svg>
@@ -72,11 +72,11 @@
         {{-- ===== TOP PROGRESS BAR ===== --}}
         <div class="mb-6">
             <div class="flex items-center justify-between mb-1">
-                <h1 class="text-2xl font-semibold text-[#1A428A]">Nuevo Proceso</h1>
+                <h1 class="text-2xl font-semibold text-brand">Nuevo Proceso</h1>
                 <span class="text-sm text-gray-500" x-text="Math.round(overallProgress()) + '% completado'"></span>
             </div>
             <div class="h-2 bg-gray-200 rounded-full overflow-hidden">
-                <div class="h-full bg-[#1A428A] rounded-full transition-all duration-300"
+                <div class="h-full bg-brand rounded-full transition-all duration-300"
                      :style="'width:' + overallProgress() + '%'"></div>
             </div>
         </div>
@@ -139,17 +139,37 @@
                     {{-- ==================== BLOQUE 1: Identificación ==================== --}}
                     <div x-show="currentBlock === 1" x-transition.opacity>
                         <div class="bg-white border rounded-xl shadow-sm overflow-hidden">
-                            <div class="px-6 py-4 border-b" style="background-color: #1A428A;">
+                            <div class="px-6 py-4 border-b" style="background-color: #5B1690;">
                                 <h2 class="text-lg font-semibold text-white">Bloque 1 — Identificación</h2>
                                 <p class="text-sm text-white mt-0.5">Datos básicos del documento</p>
                             </div>
                             <div class="p-6 space-y-5">
 
+                                {{-- is_annex: va primero para que se vea antes de llenar lo demás --}}
+                                <div class="flex items-start gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5">
+                                    <input
+                                        type="checkbox"
+                                        id="is_annex"
+                                        name="is_annex"
+                                        value="1"
+                                        x-model="form.is_annex"
+                                        class="mt-0.5 rounded border-gray-300 text-brand focus:ring-brand"
+                                    >
+                                    <label for="is_annex" class="text-sm text-gray-700">
+                                        <span class="font-medium">Es un anexo</span>
+                                        <span class="block text-xs text-gray-400 mt-0.5">
+                                            Marca esto si este documento existe para ser referenciado por otros
+                                            procesos (formatos, tabuladores, etc.) y no es un procedimiento en sí
+                                            mismo. Por defecto no aparece en el listado principal de procesos.
+                                        </span>
+                                    </label>
+                                </div>
+
                                 {{-- company_id: siempre fijo al contexto, solo lectura --}}
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-1">Empresa</label>
                                     <div class="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-                                        {{ $companies->firstWhere('id', $selectedCompanyId)?->name ?? '—' }}
+                                        {{ $companies->firstWhere('id', $selectedCompanyId)?->procesos_name ?? '—' }}
                                     </div>
                                     <input type="hidden" name="company_id" value="{{ $selectedCompanyId }}">
                                 </div>
@@ -192,25 +212,25 @@
                                     <p x-show="errors.document_type" x-text="errors.document_type" class="text-sm text-red-600 mt-1"></p>
                                 </div>
 
-                                {{-- is_annex --}}
-                                <div class="flex items-start gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5">
-                                    <input
-                                        type="checkbox"
-                                        id="is_annex"
-                                        name="is_annex"
-                                        value="1"
-                                        x-model="form.is_annex"
-                                        class="mt-0.5 rounded border-gray-300 text-[#1A428A] focus:ring-[#1A428A]"
-                                    >
-                                    <label for="is_annex" class="text-sm text-gray-700">
-                                        <span class="font-medium">Es un anexo</span>
-                                        <span class="block text-xs text-gray-400 mt-0.5">
-                                            Marca esto si este documento existe para ser referenciado por otros
-                                            procesos (formatos, tabuladores, etc.) y no es un procedimiento en sí
-                                            mismo. Por defecto no aparece en el listado principal de procesos.
-                                        </span>
-                                    </label>
-                                </div>
+                                {{-- Impacto para evaluación (opcional, solo admins; también se cambia desde el listado) --}}
+                                @if(auth()->user()->isAdmin())
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                                            Nivel de impacto <span class="font-normal text-gray-400">(opcional)</span>
+                                        </label>
+                                        <select
+                                            name="evaluation_impact"
+                                            x-model="form.evaluation_impact"
+                                            class="w-full rounded-md border-gray-300 text-sm focus:border-blue-600 focus:ring-blue-600"
+                                        >
+                                            <option value="">— Sin definir —</option>
+                                            @foreach(\App\Models\Regulation::EVALUATION_IMPACTS as $val => $lbl)
+                                                <option value="{{ $val }}">{{ $lbl }}</option>
+                                            @endforeach
+                                        </select>
+                                        <p class="text-xs text-gray-400 mt-1">Servirá para definir cada cuánto se evalúa el proceso.</p>
+                                    </div>
+                                @endif
 
                                 {{-- nombre --}}
                                 <div>
@@ -318,7 +338,7 @@
                     {{-- ==================== BLOQUE 2: Objetivo y Alcance ==================== --}}
                     <div x-show="currentBlock === 2" x-transition.opacity>
                         <div class="bg-white border rounded-xl shadow-sm overflow-hidden">
-                            <div class="px-6 py-4 border-b" style="background-color: #1A428A;">
+                            <div class="px-6 py-4 border-b" style="background-color: #5B1690;">
                                 <h2 class="text-lg font-semibold text-white">Bloque 2 — Objetivo y Alcance</h2>
                                 <p class="text-sm text-white mt-0.5">Define el propósito y los límites del proceso</p>
                             </div>
@@ -395,7 +415,7 @@
                     {{-- ==================== BLOQUE 3: Indicadores ==================== --}}
                     <div x-show="currentBlock === 3" x-transition.opacity>
                         <div class="bg-white border rounded-xl shadow-sm overflow-hidden">
-                            <div class="px-6 py-4 border-b" style="background-color: #1A428A;">
+                            <div class="px-6 py-4 border-b" style="background-color: #5B1690;">
                                 <h2 class="text-lg font-semibold text-white">Bloque 3 — Indicadores</h2>
                                 <p class="text-sm text-white mt-0.5">Métricas para medir el desempeño del proceso</p>
                             </div>
@@ -470,7 +490,7 @@
                     {{-- ==================== BLOQUE 4: Actividades ==================== --}}
                     <div x-show="currentBlock === 4" x-transition.opacity>
                         <div class="bg-white border rounded-xl shadow-sm overflow-hidden">
-                            <div class="px-6 py-4 border-b" style="background-color: #1A428A;">
+                            <div class="px-6 py-4 border-b" style="background-color: #5B1690;">
                                 <h2 class="text-lg font-semibold text-white">Bloque 4 — Actividades</h2>
                                 <p class="text-sm text-white mt-0.5">Desglose operativo del proceso</p>
                             </div>
@@ -575,7 +595,7 @@
                     {{-- ==================== BLOQUE 5: Mapa de Proceso ==================== --}}
                     <div x-show="currentBlock === 5" x-transition.opacity>
                         <div class="bg-white border rounded-xl shadow-sm overflow-hidden">
-                            <div class="px-6 py-4 border-b" style="background-color: #1A428A;">
+                            <div class="px-6 py-4 border-b" style="background-color: #5B1690;">
                                 <h2 class="text-lg font-semibold text-white">Bloque 5 — Mapa de Proceso</h2>
                                 <p class="text-sm text-white mt-0.5">Relaciones y actores del proceso</p>
                             </div>
@@ -635,7 +655,7 @@
                     {{-- ==================== BLOQUE 6: Contexto ==================== --}}
                     <div x-show="currentBlock === 6" x-transition.opacity>
                         <div class="bg-white border rounded-xl shadow-sm overflow-hidden">
-                            <div class="px-6 py-4 border-b" style="background-color: #1A428A;">
+                            <div class="px-6 py-4 border-b" style="background-color: #5B1690;">
                                 <h2 class="text-lg font-semibold text-white">Bloque 6 — Contexto</h2>
                                 <p class="text-sm text-white mt-0.5">Glosario, riesgos y normativa aplicable</p>
                             </div>
@@ -713,13 +733,13 @@
 
                             <template x-if="currentBlock < 6">
                                 <button type="button" @click="next()"
-                                        class="px-6 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                                        class="px-6 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                                     Siguiente
                                 </button>
                             </template>
                             <template x-if="currentBlock === 6">
                                 <button type="button" @click="submitWizard()"
-                                        class="px-6 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                                        class="px-6 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                                     Generar Vista Previa
                                 </button>
                             </template>
@@ -732,7 +752,7 @@
     </div>
 
     <script>
-    function wizardApp(preselectedCompanyId, hasGroupScope) {
+    function wizardApp(preselectedCompanyId, hasGroupScope, oldInput = {}) {
         return {
             currentBlock: 1,
             hasGroupScope: hasGroupScope,
@@ -740,9 +760,10 @@
 
             form: {
                 company_id:                   preselectedCompanyId ? String(preselectedCompanyId) : '',
-                process_type_id:              '',
+                process_type_id:              {{ Js::from(ctype_digit((string) request('process_type_id')) ? (string) request('process_type_id') : '') }},
                 document_type:                '',
                 is_annex:                     false,
+                evaluation_impact:            '',
                 nombre:                       '',
                 codigo:                       '',
                 quien_elabora:                '',
@@ -784,12 +805,12 @@
             },
 
             blockColors: {
-                1: '#1A428A',
-                2: '#1A428A',
-                3: '#1A428A',
-                4: '#1A428A',
-                5: '#1A428A',
-                6: '#1A428A',
+                1: '#5B1690',
+                2: '#5B1690',
+                3: '#5B1690',
+                4: '#5B1690',
+                5: '#5B1690',
+                6: '#5B1690',
             },
 
             blockNames: {
@@ -803,10 +824,18 @@
 
             init() {
                 this.blockFieldMap[1] = ['process_type_id', 'document_type', 'nombre', 'codigo', 'quien_elabora', 'quien_aprueba', 'fecha_vigencia', 'motivo_creacion'];
+
+                // Lo capturado en un envío que no se completó (validación o sesión expirada).
+                Object.keys(this.form).forEach((field) => {
+                    if (oldInput[field] === undefined || oldInput[field] === null) return;
+                    this.form[field] = field === 'is_annex'
+                        ? ['1', 'true', true].includes(oldInput[field])
+                        : String(oldInput[field]);
+                });
             },
 
             blockColor(b) {
-                return this.blockColors[b] || '#1A428A';
+                return this.blockColors[b] || '#5B1690';
             },
 
             blockColorBg(b) {

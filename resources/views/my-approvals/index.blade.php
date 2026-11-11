@@ -4,47 +4,12 @@
         <span class="text-gray-700 font-medium">Mis aprobaciones</span>
     </x-slot>
 
-    @php
-        $previewBlocks = [
-            ['title' => 'Objetivo y Alcance', 'fields' => [
-                'problema_resuelve'  => 'Problema que resuelve',
-                'resultado_esperado' => 'Resultado esperado',
-                'areas_aplica'       => 'Áreas a las que aplica',
-                'fuera_alcance'      => 'Fuera de alcance',
-            ]],
-            ['title' => 'Indicadores', 'fields' => [
-                'indicador_proceso'   => 'Indicador de proceso',
-                'indicador_resultado' => 'Indicador de resultado',
-                'meta_valor'          => 'Meta / Valor',
-                'frecuencia_medicion' => 'Frecuencia de medición',
-            ]],
-            ['title' => 'Actividades', 'fields' => [
-                'que_detona'           => '¿Qué detona el proceso?',
-                'lista_actividades'    => 'Lista de actividades',
-                'areas_ejecutan'       => 'Áreas que ejecutan',
-                'decisiones_control'   => 'Decisiones de control',
-                'documentos_usados'    => 'Documentos usados',
-                'resultado_entregable' => 'Resultado / Entregable',
-            ]],
-            ['title' => 'Mapa de Proceso', 'fields' => [
-                'areas_roles_mapa'             => 'Áreas y roles',
-                'procedimientos_relacionados'  => 'Procedimientos relacionados',
-                'proveedores_clientes'         => 'Proveedores / Clientes',
-            ]],
-            ['title' => 'Contexto', 'fields' => [
-                'terminos_abreviaturas'    => 'Términos y abreviaturas',
-                'riesgos_errores'          => 'Riesgos y errores',
-                'requerimientos_normativos'=> 'Requerimientos normativos',
-            ]],
-        ];
-    @endphp
-
-    <div class="max-w-4xl mx-auto space-y-6">
+    <div class="max-w-4xl mx-auto space-y-6" data-tour="mis-aprobaciones-content">
 
         {{-- Header --}}
         <div class="flex items-center justify-between">
             <div>
-                <h1 class="text-2xl font-bold text-[#1A428A]">Mis aprobaciones pendientes</h1>
+                <h1 class="text-2xl font-bold text-brand">Mis aprobaciones pendientes</h1>
                 <p class="text-sm text-gray-500 mt-0.5">
                     {{ $pendingApprovals->count() === 0 ? 'No tienes aprobaciones pendientes.' : $pendingApprovals->count() . ' documento(s) esperan tu decisión.' }}
                 </p>
@@ -70,7 +35,7 @@
                 @php
                     $regulation = $approval->regulation;
                     $details    = $regulation->details ?? [];
-                    $totalSteps = count(\App\Services\ApprovalFlowService::getFlowSteps($regulation->impact_level));
+                    $totalSteps = count(\App\Services\ApprovalFlowService::flowFor($regulation));
                     $currentVersion  = $regulation->currentVersion;
                     $previousVersion = $currentVersion?->previousVersion();
                     $changedSectionsAll = app(\App\Services\RegulationChangeDiffService::class)
@@ -85,7 +50,7 @@
                 <div x-data="{ showPreview: false, showReject: false, showConfirm: false }" class="bg-white rounded-xl border shadow-sm overflow-hidden">
 
                     {{-- Cabecera --}}
-                    <div class="px-6 py-4 border-b flex items-start justify-between gap-4 flex-wrap" style="background: linear-gradient(135deg, #1A428A 0%, #1e5096 100%);">
+                    <div class="px-6 py-4 border-b flex items-start justify-between gap-4 flex-wrap" style="background: linear-gradient(135deg, #5B1690 0%, #1e5096 100%);">
                         <div class="min-w-0">
                             <div class="flex items-center gap-2 flex-wrap">
                                 @if($regulation->code)
@@ -112,7 +77,7 @@
                         <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-3 text-sm">
                             <div>
                                 <p class="text-xs text-gray-400 font-medium uppercase tracking-wide">Empresa</p>
-                                <p class="text-gray-800 font-medium mt-0.5">{{ $regulation->company->name ?? '—' }}</p>
+                                <p class="text-gray-800 font-medium mt-0.5">{{ $regulation->company->procesos_name ?? '—' }}</p>
                             </div>
                             <div>
                                 <p class="text-xs text-gray-400 font-medium uppercase tracking-wide">Proceso</p>
@@ -231,8 +196,8 @@
                         {{-- Botón para desplegar vista previa --}}
                         <button type="button"
                                 @click="showPreview = !showPreview"
-                                class="mt-4 w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-dashed border-[#1A428A]/40 bg-blue-50/50 text-[#1A428A] text-sm font-medium hover:bg-blue-50 transition-colors">
-                            <span x-text="showPreview ? 'Ocultar contenido del documento' : 'Ver contenido del documento'"></span>
+                                class="mt-4 w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-dashed border-brand/40 bg-blue-50/50 text-brand text-sm font-medium hover:bg-brand-50 transition-colors">
+                            <span x-text="showPreview ? 'Ocultar resumen de cambios' : 'Ver resumen de cambios'"></span>
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 transition-transform duration-200" :class="showPreview ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
                             </svg>
@@ -249,45 +214,67 @@
                          x-transition:leave-end="opacity-0 -translate-y-1"
                          class="px-6 pb-5 space-y-5 border-t pt-5">
 
-                        @foreach($previewBlocks as $block)
-                            @php
-                                $filledFields = collect($block['fields'])->filter(fn($label, $key) => !empty($details[$key]));
-                            @endphp
-                            @if($filledFields->isNotEmpty())
-                                <div>
-                                    <h3 class="text-xs font-semibold text-[#1A428A] uppercase tracking-widest mb-3 flex items-center gap-2">
-                                        <span class="inline-block w-5 h-px bg-[#1A428A]/30"></span>
-                                        {{ $block['title'] }}
-                                        <span class="inline-block flex-1 h-px bg-[#1A428A]/30"></span>
-                                    </h3>
-                                    <div class="space-y-3">
-                                        @foreach($filledFields as $key => $label)
-                                            <div class="bg-gray-50 rounded-lg px-4 py-3">
-                                                <p class="text-xs text-gray-400 font-medium uppercase tracking-wide mb-1">{{ $label }}</p>
-                                                <p class="text-sm text-gray-800 leading-relaxed whitespace-pre-line">{{ $details[$key] }}</p>
-                                            </div>
-                                        @endforeach
+                        @if($regulation->change_summary_path)
+                            {{-- Síntesis de cambios que se adjuntó al establecer el flujo --}}
+                            @include('processes.partials.change-summary-viewer', ['loadWhen' => 'showPreview'])
+                        @else
+                            {{-- Si no se adjuntó síntesis al establecer el flujo, se muestra el registro más
+                                 reciente del "Historial de revisiones y cambios" de la ficha del proceso. --}}
+                            <div>
+                                <p class="text-xs text-gray-500 mb-2">
+                                    Aún no hay un documento de resumen de cambios. Se muestra el último registro del historial de revisiones.
+                                </p>
+                                @if($currentVersion)
+                                    <div class="overflow-x-auto">
+                                        <table class="w-full border-collapse text-sm">
+                                            <thead>
+                                                <tr class="bg-brand-50">
+                                                    <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800 w-16">Versión</th>
+                                                    <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800 w-24">Fecha</th>
+                                                    <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800">Elaboró</th>
+                                                    <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800">Descripción del cambio</th>
+                                                    <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800">Justificación</th>
+                                                    <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800">Aprobó</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr class="bg-white">
+                                                    <td class="border border-gray-300 px-3 py-2 text-center font-medium">{{ str_pad($currentVersion->version_number, 2, '0', STR_PAD_LEFT) }}</td>
+                                                    <td class="border border-gray-300 px-3 py-2">{{ $currentVersion->issued_at?->format('d/m/Y') ?? $currentVersion->created_at->format('d/m/Y') }}</td>
+                                                    <td class="border border-gray-300 px-3 py-2 text-gray-600">{{ $currentVersion->uploader?->name ?? $details['quien_elabora'] ?? '—' }}</td>
+                                                    <td class="border border-gray-300 px-3 py-2 text-gray-700">{{ $currentVersion->change_description ?: ($currentVersion->version_number == 1 ? 'Creación inicial del documento' : '—') }}</td>
+                                                    <td class="border border-gray-300 px-3 py-2 text-gray-700">{{ $currentVersion->change_justification ?: '—' }}</td>
+                                                    <td class="border border-gray-300 px-3 py-2 text-gray-600">{{ $details['quien_aprueba'] ?? '—' }}</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
                                     </div>
-                                </div>
-                            @endif
-                        @endforeach
-
-                        @if(collect($previewBlocks)->every(fn($b) => collect($b['fields'])->every(fn($l, $k) => empty($details[$k]))))
-                            <p class="text-sm text-gray-400 italic text-center py-4">Este documento no tiene contenido adicional registrado.</p>
+                                @else
+                                    <p class="text-sm text-gray-400 italic text-center py-4">Este documento no tiene versiones registradas.</p>
+                                @endif
+                            </div>
+                            {{-- Sin síntesis el visor solo trae las evidencias de apoyo (si hay). --}}
+                            @include('processes.partials.change-summary-viewer', ['loadWhen' => 'showPreview'])
                         @endif
+
                     </div>
 
                     {{-- Footer: acciones --}}
                     <div class="px-6 py-4 bg-gray-50 border-t flex items-center justify-between gap-3 flex-wrap">
 
-                        <a href="{{ route('processes.show', $regulation) }}"
-                           target="_blank"
-                           class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm font-medium hover:bg-gray-50">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/>
-                            </svg>
-                            Ver ficha completa
-                        </a>
+                        @if($currentVersion)
+                            <a href="{{ route('regulation-versions.preview', $currentVersion) }}"
+                               target="_blank"
+                               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm font-medium hover:bg-gray-50">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                                </svg>
+                                Vista previa
+                            </a>
+                        @else
+                            <span></span>
+                        @endif
 
                         <div class="flex items-center gap-2">
                             <button type="button"
@@ -312,7 +299,8 @@
                                     <p class="text-sm text-gray-500 mb-4 text-center">
                                         ¿Rechazar <span class="font-semibold text-gray-800">«{{ $regulation->name }}»</span>?
                                     </p>
-                                    <form method="POST" action="{{ route('processes.reject', $regulation) }}" class="space-y-3">
+                                    <form method="POST" action="{{ route('processes.reject', $regulation) }}" class="space-y-3"
+                                          @submit="$el.querySelector('[type=submit]').disabled = true">
                                         @csrf
                                         <div>
                                             <label class="block text-sm font-semibold text-red-700 mb-2">
@@ -327,7 +315,7 @@
                                                     class="flex-1 px-4 py-2 rounded-lg border border-gray-300 text-gray-600 text-sm font-semibold hover:bg-gray-50">
                                                 Cancelar
                                             </button>
-                                            <button type="submit" class="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700">
+                                            <button type="submit" class="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-60 disabled:cursor-wait">
                                                 Confirmar rechazo
                                             </button>
                                         </div>
@@ -337,7 +325,7 @@
 
                             <button type="button"
                                     @click="showConfirm = true"
-                                    class="px-5 py-2 rounded-lg bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d] shadow-sm">
+                                    class="px-5 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark shadow-sm">
                                 Aprobar
                             </button>
 
@@ -349,7 +337,7 @@
                                 <div class="absolute inset-0 bg-black/40" @click="showConfirm = false"></div>
                                 <div class="relative bg-white rounded-2xl shadow-xl max-w-sm w-full p-6 text-center">
                                     <div class="flex items-center justify-center w-12 h-12 rounded-full bg-blue-100 mx-auto mb-4">
-                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-[#1A428A]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-brand" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                                         </svg>
                                     </div>
@@ -364,10 +352,11 @@
                                                 class="flex-1 px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-sm font-semibold hover:bg-gray-50">
                                             Cancelar
                                         </button>
-                                        <form method="POST" action="{{ route('processes.approve', $regulation) }}" class="flex-1">
+                                        <form method="POST" action="{{ route('processes.approve', $regulation) }}" class="flex-1"
+                                              @submit="$el.querySelector('[type=submit]').disabled = true">
                                             @csrf
                                             <button type="submit"
-                                                    class="w-full px-4 py-2 rounded-lg bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                                                    class="w-full px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark disabled:opacity-60 disabled:cursor-wait">
                                                 Sí, aprobar
                                             </button>
                                         </form>

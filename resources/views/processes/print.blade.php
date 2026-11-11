@@ -2,10 +2,11 @@
 <html lang="es">
 <head>
     <meta charset="utf-8">
+    @include('partials.brand-head')
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ $regulation->code }} — {{ $regulation->name }}</title>
     @vite(['resources/css/app.css'])
-    <link rel="stylesheet" href="{{ asset('css/document-pagination.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/document-pagination.css') }}?v={{ @filemtime(public_path('css/document-pagination.css')) }}">
     <style>
         @media print {
             .no-print { display: none !important; }
@@ -27,7 +28,7 @@
             <span class="font-semibold text-sm">{{ $regulation->code }} — {{ $regulation->name }}</span>
         </div>
         <button onclick="window.print()"
-                class="px-4 py-1.5 rounded bg-white text-[#002060] text-sm font-semibold hover:bg-blue-50">
+                class="px-4 py-1.5 rounded bg-white text-[#002060] text-sm font-semibold hover:bg-brand-50">
             Imprimir / Guardar PDF
         </button>
     </div>
@@ -73,8 +74,11 @@
 
     <div class="max-w-4xl mx-auto my-8 bg-white shadow-xl print:shadow-none print:my-0 print:max-w-none doc-page">
 
-        {{-- Encabezado — mismo contenido/colores que RegulationDocxHeaderBuilder (el que arma el .docx) --}}
-        @include('processes.partials.header-table', ['meta' => $headerMeta])
+        {{-- Encabezado — mismo contenido/colores que RegulationDocxHeaderBuilder (el que arma el .docx).
+             Un anexo no es un procedimiento en sí, así que no lleva esta tabla formal. --}}
+        @unless($regulation->is_annex)
+            @include('processes.partials.header-table', ['meta' => $headerMeta])
+        @endunless
 
         @if($currentVersion?->body_html)
             {{-- Documento generado/editado dentro del sistema: mismo HTML exacto usado para el .docx — "Ver" y "Descargar" quedan idénticos. --}}
@@ -225,7 +229,7 @@
         {{-- Aviso de control — texto fijo, igual en todos los documentos --}}
         <div class="doc-page-content pt-0 pb-8">
             <p class="text-center text-xs text-gray-500 italic">
-                AVISO DE CONTROL: Este documento es propiedad de {{ $regulation->company->name ?? 'la empresa' }}. Su contenido es confidencial y de uso interno.
+                AVISO DE CONTROL: Este documento es propiedad de {{ $regulation->company->procesos_name ?? 'la empresa' }}. Su contenido es confidencial y de uso interno.
                 Cualquier copia impresa se considera NO CONTROLADA. Para la versión vigente, consultar el sistema de control de documentos.
             </p>
             <p class="text-center text-xs text-gray-400 italic mt-1">

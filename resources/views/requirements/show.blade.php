@@ -3,7 +3,7 @@
     <x-slot name="breadcrumb">
         <a href="{{ route('assets.index') }}"
            class="text-gray-600 hover:underline">
-            Energético
+            Regulatorio
         </a>
 
         <span class="text-gray-400">›</span>
@@ -53,14 +53,14 @@
         {{-- Header --}}
         <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-6">
             <div class="space-y-1 min-w-0 flex-1">
-                <h1 class="text-2xl font-bold text-[#1A428A] break-words">
+                <h1 class="text-2xl font-bold text-brand break-words">
                     {{ $asset->name }} -
                     <x-truncate max="max-w-[700px]">
                         {{ $requirement->template?->name ?? $requirement->type }}
                     </x-truncate>
                 </h1>
 
-                @if(auth()->user()->hasGroupScope() && $asset->company)
+                @if((auth()->user()->hasGroupScope() || auth()->user()->hasMultipleCompanies()) && $asset->company)
                     <div class="text-sm text-gray-500">
                         Empresa:
                         <span class="font-semibold text-gray-700">{{ $asset->company->name }}</span>
@@ -82,13 +82,13 @@
 
             <div class="flex items-center gap-2 shrink-0 flex-wrap lg:justify-end">
                 <a href="{{ route('assets.requirements.history', [$asset, $requirement]) }}"
-                   class="px-4 py-2 rounded-md border bg-white text-[#1A428A] border-[#1A428A] font-semibold hover:bg-blue-50">
+                   class="px-4 py-2 rounded-md border bg-white text-brand border-brand font-semibold hover:bg-brand-50">
                     Ver historial
                 </a>
 
                 @if($canUploadOfficialDocument)
                     <a href="{{ route('assets.requirements.documents.index', [$asset, $requirement]) }}"
-                       class="px-4 py-2 rounded-md border bg-white text-[#1A428A] border-[#1A428A] font-semibold hover:bg-blue-50">
+                       class="px-4 py-2 rounded-md border bg-white text-brand border-brand font-semibold hover:bg-brand-50">
                         Documentación oficial
                     </a>
                 @else
@@ -122,7 +122,7 @@
                 @endif
 
                 <a href="{{ route('assets.show', $asset) }}"
-                   class="px-4 py-2 rounded-md border bg-white text-[#1A428A] border-[#1A428A] font-semibold hover:bg-blue-50">
+                   class="px-4 py-2 rounded-md border bg-white text-brand border-brand font-semibold hover:bg-brand-50">
                     Volver
                 </a>
             </div>
@@ -133,7 +133,6 @@
             <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 text-sm text-gray-700">
                 <div class="space-y-1">
                     <div><strong>Tipo:</strong> {{ $asset->assetType->name ?? '-' }}</div>
-                    <div><strong>Vence:</strong> {{ $requirement->due_date?->format('Y-m-d') ?? 'Sin fecha' }}</div>
                     <div>
                         <strong>Riesgo:</strong>
                         @switch(strtolower($requirement->risk_level ?? 'normal'))
@@ -172,13 +171,68 @@
                     <div><strong>Progreso:</strong> {{ $requirement->progress }}%</div>
                     <div><strong>Tareas:</strong> {{ $doneNonRenewalTasks }}/{{ $totalNonRenewalTasks }}</div>
 
-                    @if(auth()->user()->hasGroupScope() && $asset->company)
+                    @if((auth()->user()->hasGroupScope() || auth()->user()->hasMultipleCompanies()) && $asset->company)
                         <div><strong>Empresa:</strong> {{ $asset->company->name }}</div>
                     @endif
+
+                    {{-- Bodega: ubicación física exacta del documento original, editable en línea. --}}
+                    @php $canEditBodega = auth()->user()->isAdmin(); @endphp
+                    <div x-data="{ editing: {{ $errors->has('bodega') ? 'true' : 'false' }} }" class="pt-1">
+                        <div x-show="!editing" class="flex items-start gap-2 flex-wrap">
+                            <span>
+                                <strong>Bodega:</strong>
+                                @if($requirement->bodega)
+                                    <span class="break-words">{{ $requirement->bodega }}</span>
+                                @else
+                                    <span class="text-gray-400">No registrada</span>
+                                @endif
+                            </span>
+                            @if($canEditBodega)
+                                <button type="button"
+                                        @click="editing = true; $nextTick(() => $refs.bodegaInput.focus())"
+                                        class="text-xs font-semibold text-brand hover:underline">
+                                    {{ $requirement->bodega ? 'Editar' : 'Agregar' }}
+                                </button>
+                            @endif
+                        </div>
+
+                        @if($canEditBodega)
+                            <form x-show="editing" x-cloak
+                                  method="POST"
+                                  action="{{ route('assets.requirements.bodega', [$asset, $requirement]) }}"
+                                  class="space-y-2">
+                                @csrf
+                                @method('PATCH')
+                                <label class="block font-semibold">Bodega</label>
+                                <input type="text"
+                                       name="bodega"
+                                       x-ref="bodegaInput"
+                                       maxlength="255"
+                                       value="{{ old('bodega', $requirement->bodega) }}"
+                                       placeholder="Ej. Bodega Ricardo Margain, estante 3, caja 12"
+                                       @keydown.escape="editing = false"
+                                       class="block w-full rounded-md border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-sm">
+                                @error('bodega')
+                                    <p class="text-xs text-red-600">{{ $message }}</p>
+                                @enderror
+                                <div class="flex items-center gap-2">
+                                    <button type="submit"
+                                            class="px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-dark">
+                                        Guardar
+                                    </button>
+                                    <button type="button"
+                                            @click="editing = false"
+                                            class="px-3 py-1.5 rounded-md border border-gray-300 bg-white text-gray-700 text-xs font-semibold hover:bg-gray-50">
+                                        Cancelar
+                                    </button>
+                                </div>
+                            </form>
+                        @endif
+                    </div>
                 </div>
 
                 <div class="space-y-1">
-                    <div class="font-semibold text-[#1A428A] mb-2">
+                    <div class="font-semibold text-brand mb-2">
                         Vigencia del documento oficial
                     </div>
 
@@ -219,7 +273,7 @@
         {{-- Tareas --}}
         <div class="mt-8 bg-white border rounded-xl overflow-hidden">
             <div class="p-5 border-b flex items-center justify-between">
-                <div class="font-semibold text-[#1A428A]">Tareas</div>
+                <div class="font-semibold text-brand">Tareas</div>
 
                 @if((auth()->user()->isAdmin() || auth()->user()->isOperative()) && !$assetInactive)
                     <div class="flex items-center gap-2">
@@ -238,13 +292,13 @@
                         @else
                             <button type="button"
                                 onclick="document.getElementById('checkout-modal').showModal()"
-                                class="px-4 py-2 rounded-md border bg-white text-[#1A428A] font-semibold hover:bg-gray-50">
+                                class="px-4 py-2 rounded-md border bg-white text-brand font-semibold hover:bg-gray-50">
                                 Check out
                             </button>
                         @endif
 
                         <a href="{{ route('requirements.tasks.create', $requirement) }}"
-                           class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d]
+                           class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark
                            {{ $assetInactive ? 'opacity-50 pointer-events-none' : '' }}">
                             Añadir tarea
                         </a>
@@ -301,7 +355,7 @@
                                 @endunless
 
                                 @if($isRenewal)
-                                    <span class="text-xs px-2 py-0.5 rounded border bg-blue-50 text-[#1A428A] border-blue-200">
+                                    <span class="text-xs px-2 py-0.5 rounded border bg-blue-50 text-brand border-blue-200">
                                         Renovación
                                     </span>
                                 @endif
@@ -311,13 +365,13 @@
                                     @if($isRenewal)
                                         <a href="{{ route('assets.requirements.documents.index', [$asset, $requirement]) }}"
                                            class="px-4 py-2 rounded-md border font-semibold
-                                           {{ $assetInactive ? 'opacity-50 pointer-events-none bg-gray-100 text-gray-500 border-gray-300' : 'bg-white text-[#1A428A] border-[#1A428A] hover:bg-blue-50' }}">
+                                           {{ $assetInactive ? 'opacity-50 pointer-events-none bg-gray-100 text-gray-500 border-gray-300' : 'bg-white text-brand border-brand hover:bg-brand-50' }}">
                                             Documentación oficial
                                         </a>
 
                                         @if(auth()->user()->isAdmin() || auth()->user()->isOperative())
                                             <form method="POST" action="{{ route('requirements.tasks.destroy', [$requirement, $task]) }}"
-                                                  onsubmit="return confirm('¿Eliminar esta tarea?')">
+                                                  data-confirm="¿Eliminar esta tarea?" data-confirm-danger data-confirm-button="Sí, eliminar">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit"
@@ -329,7 +383,7 @@
                                         @endif
                                     @else
                                         <a href="{{ route('tasks.documents.index', $task) }}"
-                                           class="px-4 py-2 rounded-md border font-semibold bg-white text-[#1A428A] border-[#1A428A] hover:bg-blue-50">
+                                           class="px-4 py-2 rounded-md border font-semibold bg-white text-brand border-brand hover:bg-brand-50">
                                             {{ $hasDocs ? 'Ver evidencias (' . ($task->documents_count ?? 0) . ')' : 'Subir evidencia' }}
                                         </a>
 
@@ -340,7 +394,7 @@
                                                     @method('PATCH')
                                                     <button type="submit"
                                                         class="px-4 py-2 rounded-md font-semibold
-                                                        {{ ($assetInactive || !$hasDocs) ? 'bg-gray-100 text-gray-500 border border-gray-300 cursor-not-allowed' : 'bg-[#1A428A] text-white hover:bg-[#15356d]' }}"
+                                                        {{ ($assetInactive || !$hasDocs) ? 'bg-gray-100 text-gray-500 border border-gray-300 cursor-not-allowed' : 'bg-brand text-white hover:bg-brand-dark' }}"
                                                         {{ ($assetInactive || !$hasDocs) ? 'disabled' : '' }}>
                                                         Completar
                                                     </button>
@@ -350,7 +404,7 @@
                                                     @csrf
                                                     @method('PATCH')
                                                     <button type="submit"
-                                                        class="px-4 py-2 rounded-md border bg-white text-[#1A428A] border-[#1A428A] font-semibold hover:bg-blue-50
+                                                        class="px-4 py-2 rounded-md border bg-white text-brand border-brand font-semibold hover:bg-brand-50
                                                         {{ $assetInactive ? 'opacity-50 pointer-events-none' : '' }}">
                                                         Reabrir
                                                     </button>
@@ -358,13 +412,13 @@
                                             @endif
 
                                             <a href="{{ route('requirements.tasks.edit', [$requirement, $task]) }}"
-                                               class="px-4 py-2 rounded-md border bg-white text-[#1A428A] border-[#1A428A] font-semibold hover:bg-blue-50
+                                               class="px-4 py-2 rounded-md border bg-white text-brand border-brand font-semibold hover:bg-brand-50
                                                {{ $assetInactive ? 'opacity-50 pointer-events-none' : '' }}">
                                                 Editar
                                             </a>
 
                                             <form method="POST" action="{{ route('requirements.tasks.destroy', [$requirement, $task]) }}"
-                                                  onsubmit="return confirm('¿Eliminar esta tarea?')">
+                                                  data-confirm="¿Eliminar esta tarea?" data-confirm-danger data-confirm-button="Sí, eliminar">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit"
@@ -394,7 +448,7 @@
               class="p-6 space-y-4">
             @csrf
 
-            <div class="text-lg font-semibold text-[#1A428A]">
+            <div class="text-lg font-semibold text-brand">
                 Check out de carpeta física
             </div>
 
@@ -410,7 +464,7 @@
                 <input type="date"
                        name="return_at"
                        required
-                       class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A]">
+                       class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand">
             </div>
 
             <div>
@@ -420,7 +474,7 @@
 
                 <select name="responsible_user_id"
                         required
-                        class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A]">
+                        class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand">
                     <option value="">Selecciona un responsable</option>
 
                     @foreach($responsibles as $responsible)
@@ -446,7 +500,7 @@
 
             <button type="submit"
                     form="checkout-form"
-                    class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d]">
+                    class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark">
                 Confirmar check out
             </button>
         </div>

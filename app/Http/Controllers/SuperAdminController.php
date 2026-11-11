@@ -214,13 +214,27 @@ class SuperAdminController extends Controller
             ->with('success', 'Empresa eliminada correctamente.');
     }
 
-    public function users()
+    public function users(Request $request)
     {
         abort_unless(auth()->user()->isSuperAdmin(), 403);
 
-        $users = User::with(['role', 'company', 'group', 'jobPositions'])
+        $search    = trim((string) $request->query('q', ''));
+        $groupId   = $request->query('group_id');
+        $companyId = $request->query('company_id');
+
+        $users = User::with(['role', 'company', 'group', 'jobPositions', 'companies'])
+            ->when($search !== '', fn ($query) => $query->where(
+                fn ($q) => $q->where('name', 'ilike', "%{$search}%")
+                    ->orWhere('email', 'ilike', "%{$search}%")
+            ))
+            ->when($groupId, fn ($query) => $query->where('group_id', $groupId))
+            ->when($companyId, fn ($query) => $query->where(
+                fn ($q) => $q->where('company_id', $companyId)
+                    ->orWhereHas('companies', fn ($qc) => $qc->where('companies.id', $companyId))
+            ))
             ->orderBy('name')
-            ->paginate(25);
+            ->paginate(20)
+            ->withQueryString();
 
         $roles            = Role::orderBy('name')->get();
         $companies        = Company::orderBy('name')->get(['id', 'name', 'group_id']);
@@ -231,7 +245,7 @@ class SuperAdminController extends Controller
             ->orderBy('sort_order')
             ->get(['id', 'group_id', 'name']);
 
-        return view('superadmin.users', compact('users', 'roles', 'companies', 'companiesByGroup', 'groups', 'jobPositions'));
+        return view('superadmin.users', compact('users', 'roles', 'companies', 'companiesByGroup', 'groups', 'jobPositions', 'search', 'groupId', 'companyId'));
     }
 
     public function storeUser(Request $request)
@@ -242,31 +256,37 @@ class SuperAdminController extends Controller
             'name'          => ['required', 'string', 'max:255'],
             'email'         => ['required', 'email', 'max:255', 'unique:users,email'],
             'role_id'       => ['required', 'exists:roles,id'],
-            'company_id'    => ['nullable', 'exists:companies,id'],
+            'company_id'    => ['nullable', 'array'],
+            'company_id.*'  => ['exists:companies,id'],
             'group_id'      => ['nullable', 'exists:groups,id'],
             'module_access' => ['nullable', 'in:all,cumplimiento,procesos'],
+            'notification_modules' => ['nullable', 'in:all,cumplimiento,procesos,none'],
         ]);
 
         $role = Role::findOrFail($request->role_id);
 
         if ($role->slug === 'superadmin') {
-            $scopeLevel   = 'global';
-            $companyId    = null;
-            $groupId      = null;
-            $moduleAccess = 'all';
-        } elseif ($role->slug === 'admin') {
-            $scopeLevel   = 'group';
-            $companyId    = $request->company_id;
-            $groupId      = $request->group_id;
-            $moduleAccess = in_array($request->module_access, ['all', 'cumplimiento', 'procesos'])
-                ? $request->module_access : 'all';
+            $scopeLevel      = 'global';
+            $companyId       = null;
+            $groupId         = null;
+            $moduleAccess    = 'all';
+            $companiesToSync = [];
         } else {
-            $scopeLevel   = $request->filled('company_id') ? 'company' : 'group';
-            $companyId    = $request->filled('company_id') ? $request->company_id : null;
-            $groupId      = $request->group_id;
+            // Un admin puede quedarse con alcance de grupo completo (igual que antes, dejando las
+            // empresas sin seleccionar) o reducirse a una/varias empresas específicas.
+            [$companyId, $resolvedGroupId, $scopeLevel, $companiesToSync] = $this->resolveSuperAdminCompanyScope(
+                $request->input('company_id', []),
+                $request->group_id,
+            );
+            $groupId      = $resolvedGroupId ?? $request->group_id;
             $moduleAccess = in_array($request->module_access, ['all', 'cumplimiento', 'procesos'])
                 ? $request->module_access : 'all';
         }
+
+        // A diferencia de module_access, esto no se fuerza a 'all' para superadmin: un superadmin
+        // también puede querer notificaciones de una sola área aunque tenga acceso a ambas.
+        $notificationModules = in_array($request->notification_modules, ['all', 'cumplimiento', 'procesos', 'none'])
+            ? $request->notification_modules : null;
 
         $user = User::create([
             'name'              => $request->name,
@@ -276,12 +296,17 @@ class SuperAdminController extends Controller
             'group_id'          => $groupId,
             'scope_level'       => $scopeLevel,
             'module_access'     => $moduleAccess,
+            'notification_modules' => $notificationModules,
             'password'          => null,
             'status'            => 'invited',
             'invite_token'      => Str::random(64),
             'invite_expires_at' => now()->addDays(3),
             'invited_by'        => auth()->id(),
         ]);
+
+        if (! empty($companiesToSync)) {
+            $user->companies()->sync($companiesToSync);
+        }
 
         $positionIds = array_filter((array) $request->input('job_position_ids', []));
         if (!empty($positionIds)) {
@@ -301,31 +326,33 @@ class SuperAdminController extends Controller
 
         $request->validate([
             'role_id'       => ['required', 'exists:roles,id'],
-            'company_id'    => ['nullable', 'exists:companies,id'],
+            'company_id'    => ['nullable', 'array'],
+            'company_id.*'  => ['exists:companies,id'],
             'group_id'      => ['nullable', 'exists:groups,id'],
             'module_access' => ['nullable', 'in:all,cumplimiento,procesos'],
+            'notification_modules' => ['nullable', 'in:all,cumplimiento,procesos,none'],
         ]);
 
         $role = Role::findOrFail($request->role_id);
 
         if ($role->slug === 'superadmin') {
-            $scopeLevel   = 'global';
-            $companyId    = null;
-            $groupId      = null;
-            $moduleAccess = 'all';
-        } elseif ($role->slug === 'admin') {
-            $scopeLevel   = 'group';
-            $companyId    = $request->company_id;
-            $groupId      = $request->group_id;
-            $moduleAccess = in_array($request->module_access, ['all', 'cumplimiento', 'procesos'])
-                ? $request->module_access : 'all';
+            $scopeLevel      = 'global';
+            $companyId       = null;
+            $groupId         = null;
+            $moduleAccess    = 'all';
+            $companiesToSync = [];
         } else {
-            $scopeLevel   = $request->filled('company_id') ? 'company' : 'group';
-            $companyId    = $request->filled('company_id') ? $request->company_id : null;
-            $groupId      = $request->group_id;
+            [$companyId, $resolvedGroupId, $scopeLevel, $companiesToSync] = $this->resolveSuperAdminCompanyScope(
+                $request->input('company_id', []),
+                $request->group_id,
+            );
+            $groupId      = $resolvedGroupId ?? $request->group_id;
             $moduleAccess = in_array($request->module_access, ['all', 'cumplimiento', 'procesos'])
                 ? $request->module_access : 'all';
         }
+
+        $notificationModules = in_array($request->notification_modules, ['all', 'cumplimiento', 'procesos', 'none'])
+            ? $request->notification_modules : null;
 
         $user->update([
             'role_id'       => $role->id,
@@ -333,7 +360,10 @@ class SuperAdminController extends Controller
             'group_id'      => $groupId,
             'scope_level'   => $scopeLevel,
             'module_access' => $moduleAccess,
+            'notification_modules' => $notificationModules,
         ]);
+
+        $user->companies()->sync($companiesToSync);
 
         $positionIds = array_filter((array) $request->input('job_position_ids', []));
         $user->jobPositions()->sync($positionIds);
@@ -341,6 +371,36 @@ class SuperAdminController extends Controller
         return redirect()
             ->route('superadmin.users')
             ->with('success', "Usuario «{$user->name}» actualizado correctamente.");
+    }
+
+    /**
+     * Mismo criterio que UserController::resolveCompanyScope(), sin el chequeo de
+     * canAccessCompany() — el superadmin no tiene restricción de qué empresas puede asignar.
+     *
+     * @param  array<int, mixed>  $companyIds
+     * @return array{0: ?int, 1: ?int, 2: string, 3: array<int, int>} [companyId, groupId, scopeLevel, companiesToSync]
+     */
+    private function resolveSuperAdminCompanyScope(array $companyIds, ?int $fallbackGroupId): array
+    {
+        $ids = collect($companyIds)->filter()->map(fn ($id) => (int) $id)->unique()->values();
+
+        if ($ids->isEmpty()) {
+            return [null, $fallbackGroupId, 'group', []];
+        }
+
+        $companies = Company::whereIn('id', $ids)->get();
+
+        abort_if($companies->count() !== $ids->count(), 422, 'Una o más empresas seleccionadas no existen.');
+
+        if ($companies->count() === 1) {
+            $company = $companies->first();
+
+            return [$company->id, $company->group_id, 'company', []];
+        }
+
+        abort_if($companies->pluck('group_id')->unique()->count() > 1, 422, 'Las empresas seleccionadas deben pertenecer al mismo grupo.');
+
+        return [null, $companies->first()->group_id, 'companies', $ids->all()];
     }
 
     public function destroyUser(User $user)
@@ -358,4 +418,25 @@ class SuperAdminController extends Controller
             ->with('success', 'Usuario eliminado correctamente.');
     }
 
+    /**
+     * Mismo criterio que UserController::resendInvitation() — regenera el token/vigencia y
+     * reenvía el correo, para cuando el enlace original se perdió, venció (3 días) o nunca llegó.
+     */
+    public function resendInvitationUser(User $user)
+    {
+        abort_unless(auth()->user()->isSuperAdmin(), 403);
+
+        if ($user->status !== 'invited') {
+            return back()->with('error', 'Este usuario ya activó su cuenta — no aplica reenviar invitación.');
+        }
+
+        $user->update([
+            'invite_token'      => Str::random(64),
+            'invite_expires_at' => now()->addDays(3),
+        ]);
+
+        Mail::to($user->email)->send(new UserInvitationMail($user));
+
+        return back()->with('success', "Invitación reenviada a {$user->email}.");
+    }
 }

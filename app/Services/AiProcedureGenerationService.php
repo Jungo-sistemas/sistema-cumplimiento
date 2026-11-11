@@ -254,15 +254,28 @@ class AiProcedureGenerationService
             try {
                 [$exitCode, $stdout, $stderr] = $this->runDiagramRenderer($input, $output);
 
-                if ($exitCode === 0 && is_file($output)) {
-                    return file_get_contents($output);
-                }
+                if ($exitCode === 0 && is_file($output) && filesize($output) > 0) {
+                    $png = file_get_contents($output);
 
-                Log::warning('AiProcedureGenerationService: no se pudo rasterizar el diagrama de flujo', [
-                    'attempt' => $attempt,
-                    'exit_code' => $exitCode,
-                    'output' => $stderr ?: $stdout,
-                ]);
+                    // proc_open puede salir con código 0 y dejar un PNG truncado/corrupto (p. ej.
+                    // si el proceso se cierra antes de que el archivo termine de escribirse a disco)
+                    // — sin esta validación, ese PNG se insertaba tal cual en el documento, dando el
+                    // diagrama "deformado"/destruido que se ve a veces en Procesos.
+                    if (@getimagesizefromstring($png) !== false) {
+                        return $png;
+                    }
+
+                    Log::warning('AiProcedureGenerationService: el diagrama se renderizó pero el PNG resultó inválido', [
+                        'attempt' => $attempt,
+                        'size' => strlen($png),
+                    ]);
+                } else {
+                    Log::warning('AiProcedureGenerationService: no se pudo rasterizar el diagrama de flujo', [
+                        'attempt' => $attempt,
+                        'exit_code' => $exitCode,
+                        'output' => $stderr ?: $stdout,
+                    ]);
+                }
             } catch (\Throwable $e) {
                 Log::warning('AiProcedureGenerationService: fallo al rasterizar el diagrama de flujo', [
                     'attempt' => $attempt,
@@ -338,6 +351,37 @@ class AiProcedureGenerationService
         $exitCode = proc_close($proc);
 
         return [$exitCode, $stdout, $stderr];
+    }
+
+    /**
+     * Prueba real contra la API de Anthropic (no solo que ANTHROPIC_API_KEY no esté vacía) —
+     * manda un mensaje mínimo a cada modelo configurado (el de generación y el de detección de
+     * cambios, que pueden tener permisos distintos en el workspace) y confirma que la llave
+     * autentica de verdad. Pensada para diagnóstico (processes:check-requirements --deep),
+     * sobre todo después de rotar la llave.
+     *
+     * @return array{ok: bool, error: ?string}
+     */
+    public function testApiKey(): array
+    {
+        $client = new Client(apiKey: config('services.anthropic.key'));
+
+        foreach (array_unique(array_filter([
+            config('services.anthropic.model'),
+            config('services.anthropic.change_model'),
+        ])) as $model) {
+            try {
+                $client->messages->create(
+                    model: $model,
+                    maxTokens: 8,
+                    messages: [['role' => 'user', 'content' => 'OK']],
+                );
+            } catch (\Throwable $e) {
+                return ['ok' => false, 'error' => "Modelo {$model}: {$e->getMessage()}"];
+            }
+        }
+
+        return ['ok' => true, 'error' => null];
     }
 
     /**

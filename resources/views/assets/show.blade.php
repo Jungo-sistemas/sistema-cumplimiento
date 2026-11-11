@@ -4,7 +4,7 @@
     <x-slot name="breadcrumb">
         <a href="{{ route('assets.index') }}"
         class="text-gray-600 hover:underline">
-            Energético
+            Regulatorio
         </a>
 
         <span class="text-gray-400">›</span>
@@ -35,7 +35,7 @@
         <div class="flex items-start justify-between flex-wrap gap-6">
             <div>
                 <div class="flex items-center gap-3 flex-wrap">
-                    <h1 class="text-3xl font-bold text-[#1A428A]">
+                    <h1 class="text-3xl font-bold text-brand">
                         {{ $asset->display_name }}
                     </h1>
 
@@ -59,13 +59,13 @@
 
             <div class="flex items-center gap-3">
                 <a href="{{ route('assets.extra-documents.index', $asset) }}"
-                   class="px-5 py-2 rounded-md border border-[#1A428A] text-[#1A428A] font-semibold hover:bg-blue-50">
+                   class="px-5 py-2 rounded-md border border-brand text-brand font-semibold hover:bg-brand-50">
                     Extra
                 </a>
 
                 @can('update', $asset)
                     <a href="{{ route('assets.edit', array_merge(['asset' => $asset], array_filter(['company_id' => request('company_id', $asset->company_id)]))) }}"
-                    class="px-5 py-2 rounded-md border border-[#1A428A] text-[#1A428A] font-semibold hover:bg-blue-50
+                    class="px-5 py-2 rounded-md border border-brand text-brand font-semibold hover:bg-brand-50
                     {{ $assetInactive ? 'opacity-50 pointer-events-none' : '' }}">
                         Editar
                     </a>
@@ -80,7 +80,7 @@
                             @csrf
                             @method('PATCH')
                             <button type="submit"
-                                class="px-6 py-2 rounded-md font-semibold text-white bg-[#1A428A] hover:bg-[#15356d]">
+                                class="px-6 py-2 rounded-md font-semibold text-white bg-brand hover:bg-brand-dark">
                                 Volver a Operar
                             </button>
                         </form>
@@ -89,7 +89,7 @@
                             @csrf
                             @method('PATCH')
                             <button type="submit"
-                                class="px-6 py-2 rounded-md font-semibold text-white bg-[#1A428A] hover:bg-[#15356d]">
+                                class="px-6 py-2 rounded-md font-semibold text-white bg-brand hover:bg-brand-dark">
                                 Marcar como Operando
                             </button>
                         </form>
@@ -97,7 +97,7 @@
                             @csrf
                             @method('PATCH')
                             <button type="submit"
-                                onclick="return confirm('¿Seguro que quieres marcar este activo como sin operación?');"
+                                data-confirm="¿Seguro que quieres marcar este activo como sin operación?" data-confirm-button="Sí, marcar"
                                 class="px-6 py-2 rounded-md font-semibold text-white bg-[#DB0000] hover:bg-red-700">
                                 Sin Operación
                             </button>
@@ -107,7 +107,7 @@
                             @csrf
                             @method('PATCH')
                             <button type="submit"
-                                onclick="return confirm('¿Seguro que quieres desactivar este activo?');"
+                                data-confirm="¿Seguro que quieres desactivar este activo?" data-confirm-danger data-confirm-button="Sí, desactivar"
                                 class="px-6 py-2 rounded-md font-semibold text-white bg-[#DB0000] hover:bg-red-700">
                                 Sin Operación
                             </button>
@@ -119,8 +119,17 @@
 
         {{-- ================= RESUMEN ================= --}}
         <div class="bg-gray-50 border rounded-xl px-6 py-5">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6 text-sm">
                 <div>
+                    <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Empresa
+                    </div>
+                    <div class="mt-1 text-base font-semibold text-gray-900">
+                        {{ $asset->company->name ?? '-' }}
+                    </div>
+                </div>
+
+                <div class="md:border-l md:border-gray-200 md:pl-6">
                     <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">
                         Tipo
                     </div>
@@ -160,7 +169,7 @@
         @if($hasParent || $isParentType)
             <div class="bg-white border rounded-xl p-6 space-y-4">
                 <div>
-                    <div class="font-semibold text-[#1A428A] text-lg">
+                    <div class="font-semibold text-brand text-lg">
                         Relación con otros activos
                     </div>
                     <div class="text-sm text-gray-500">
@@ -183,7 +192,7 @@
 
                                 <div class="mt-3 flex items-center gap-3 flex-wrap">
                                     <a href="{{ route('assets.show', $asset->parent) }}"
-                                    class="text-lg font-semibold text-[#1A428A] hover:underline">
+                                    class="text-lg font-semibold text-brand hover:underline">
                                         {{ $asset->parent->name }}
                                     </a>
 
@@ -198,7 +207,7 @@
 
                             <div>
                                 <a href="{{ route('assets.show', $asset->parent) }}"
-                                class="inline-flex items-center px-4 py-2 rounded-md border border-[#1A428A] text-[#1A428A] font-semibold hover:bg-blue-50 whitespace-nowrap">
+                                class="inline-flex items-center px-4 py-2 rounded-md border border-brand text-brand font-semibold hover:bg-brand-50 whitespace-nowrap">
                                     Abrir activo principal
                                 </a>
                             </div>
@@ -213,7 +222,7 @@
                                 Activos relacionados
                             </div>
 
-                            <div class="text-xs px-3 py-1 rounded border bg-blue-50 text-[#1A428A] border-blue-200">
+                            <div class="text-xs px-3 py-1 rounded border bg-blue-50 text-brand border-blue-200">
                                 {{ $childrenCount }} {{ \Illuminate\Support\Str::plural('activo', $childrenCount) }}
                             </div>
                         </div>
@@ -233,7 +242,7 @@
                                     <tbody class="divide-y divide-gray-200">
                                         @foreach($asset->children->take(10) as $child)
                                             <tr class="bg-gray-50 hover:bg-gray-100">
-                                                <td class="px-4 py-3 font-medium text-[#1A428A]">
+                                                <td class="px-4 py-3 font-medium text-brand">
                                                     {{ $child->name }}
                                                 </td>
                                                 <td class="px-4 py-3 text-gray-700 whitespace-nowrap">
@@ -279,7 +288,7 @@
                 <div class="p-6 border-b space-y-5">
                     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                         <div>
-                            <div class="font-semibold text-[#1A428A] text-lg">
+                            <div class="font-semibold text-brand text-lg">
                                 Cumplimiento normativo
                             </div>
                             <div class="text-sm text-gray-500">
@@ -293,8 +302,8 @@
                                     <a href="{{ route('assets.show', ['asset' => $asset, 'scope' => $key]) }}"
                                        class="px-4 py-2 rounded-md border font-semibold whitespace-nowrap
                                        {{ $scope === $key
-                                           ? 'bg-[#1A428A] text-white border-[#1A428A]'
-                                           : 'bg-white text-[#1A428A] border-[#1A428A] hover:bg-blue-50' }}">
+                                           ? 'bg-brand text-white border-brand'
+                                           : 'bg-white text-brand border-brand hover:bg-brand-50' }}">
                                         {{ $label }}
                                     </a>
                                 @endforeach
@@ -302,7 +311,7 @@
                         </div>
                     </div>
 
-                    <div class="font-semibold text-[#1A428A] text-base">
+                    <div class="font-semibold text-brand text-base">
                         {{ $scopeTitle }}
                     </div>
 
@@ -316,12 +325,12 @@
                                 name="search"
                                 value="{{ $activeSearch }}"
                                 placeholder="Buscar requerimiento..."
-                                class="w-72 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 placeholder-gray-400 focus:border-[#1A428A] focus:ring-[#1A428A]"
+                                class="w-72 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm text-gray-700 placeholder-gray-400 focus:border-brand focus:ring-brand"
                             >
 
                             <button
                                 type="submit"
-                                class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d] whitespace-nowrap"
+                                class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark whitespace-nowrap"
                             >
                                 Buscar
                             </button>
@@ -329,7 +338,7 @@
                             <button
                                 type="button"
                                 onclick="toggleRequirementFilters()"
-                                class="px-4 py-2 rounded-md border border-[#1A428A] bg-white text-[#1A428A] font-semibold hover:bg-blue-50 whitespace-nowrap"
+                                class="px-4 py-2 rounded-md border border-brand bg-white text-brand font-semibold hover:bg-brand-50 whitespace-nowrap"
                             >
                                 Filtros
                             </button>
@@ -358,7 +367,7 @@
                                         </span>
                                     @else
                                         <a href="{{ $requirements->previousPageUrl() }}"
-                                        class="px-3 py-2 rounded-md border border-[#1A428A] text-[#1A428A] bg-white hover:bg-blue-50 font-semibold">
+                                        class="px-3 py-2 rounded-md border border-brand text-brand bg-white hover:bg-brand-50 font-semibold">
                                             ←
                                         </a>
                                     @endif
@@ -372,7 +381,7 @@
 
                                     @if($start > 1)
                                         <a href="{{ $requirements->url(1) }}"
-                                        class="px-4 py-2 rounded-md border border-[#1A428A] text-[#1A428A] bg-white hover:bg-blue-50 font-semibold">
+                                        class="px-4 py-2 rounded-md border border-brand text-brand bg-white hover:bg-brand-50 font-semibold">
                                             1
                                         </a>
 
@@ -383,12 +392,12 @@
 
                                     @for($page = $start; $page <= $end; $page++)
                                         @if($page == $current)
-                                            <span class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold border border-[#1A428A]">
+                                            <span class="px-4 py-2 rounded-md bg-brand text-white font-semibold border border-brand">
                                                 {{ $page }}
                                             </span>
                                         @else
                                             <a href="{{ $requirements->url($page) }}"
-                                            class="px-4 py-2 rounded-md border border-[#1A428A] text-[#1A428A] bg-white hover:bg-blue-50 font-semibold">
+                                            class="px-4 py-2 rounded-md border border-brand text-brand bg-white hover:bg-brand-50 font-semibold">
                                                 {{ $page }}
                                             </a>
                                         @endif
@@ -400,14 +409,14 @@
                                         @endif
 
                                         <a href="{{ $requirements->url($last) }}"
-                                        class="px-4 py-2 rounded-md border border-[#1A428A] text-[#1A428A] bg-white hover:bg-blue-50 font-semibold">
+                                        class="px-4 py-2 rounded-md border border-brand text-brand bg-white hover:bg-brand-50 font-semibold">
                                             {{ $last }}
                                         </a>
                                     @endif
 
                                     @if($requirements->hasMorePages())
                                         <a href="{{ $requirements->nextPageUrl() }}"
-                                        class="px-3 py-2 rounded-md border border-[#1A428A] text-[#1A428A] bg-white hover:bg-blue-50 font-semibold">
+                                        class="px-3 py-2 rounded-md border border-brand text-brand bg-white hover:bg-brand-50 font-semibold">
                                             →
                                         </a>
                                     @else
@@ -432,7 +441,7 @@
 
                                 <select
                                     name="authority"
-                                    class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-[#1A428A] focus:ring-[#1A428A]"
+                                    class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-brand focus:ring-brand"
                                 >
                                     <option value="">Todas</option>
                                     @foreach($authorities as $item)
@@ -450,7 +459,7 @@
 
                                 <select
                                     name="risk"
-                                    class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-[#1A428A] focus:ring-[#1A428A]"
+                                    class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-brand focus:ring-brand"
                                 >
                                     <option value="">Todos</option>
                                     <option value="normal" {{ $activeRisk === 'normal' ? 'selected' : '' }}>Normal</option>
@@ -466,7 +475,7 @@
 
                                 <select
                                     name="status"
-                                    class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-[#1A428A] focus:ring-[#1A428A]"
+                                    class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-brand focus:ring-brand"
                                 >
                                     <option value="">Todos</option>
                                     <option value="missing_document" {{ $activeStatus === 'missing_document' ? 'selected' : '' }}>Falta documento oficial</option>
@@ -485,7 +494,7 @@
 
                                 <select
                                     name="responsible_area"
-                                    class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-[#1A428A] focus:ring-[#1A428A]"
+                                    class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-brand focus:ring-brand"
                                 >
                                     <option value="">Todas</option>
                                     @foreach($responsibleAreas as $item)
@@ -501,7 +510,7 @@
             </form>
 
             @if($hasActiveFilters)
-                <div class="px-6 py-3 bg-blue-50 border-t border-b text-sm text-[#1A428A]">
+                <div class="px-6 py-3 bg-blue-50 border-t border-b text-sm text-brand">
                     @if(filled($activeSearch))
                         <span>
                             Búsqueda: <span class="font-semibold">{{ $activeSearch }}</span>
@@ -550,15 +559,15 @@
                 <table class="min-w-full text-sm">
                     <thead class="bg-gray-50 text-gray-600">
                         <tr>
-                            <th class="text-left px-6 py-4 font-semibold">Carpeta</th>
-                            <th class="text-left px-6 py-4 font-semibold whitespace-nowrap">Entidad</th>
-                            <th class="text-left px-6 py-4 font-semibold whitespace-nowrap">Vence</th>
-                            <th class="text-left px-6 py-4 font-semibold whitespace-nowrap">Alerta</th>
-                            <th class="text-left px-6 py-4 font-semibold whitespace-nowrap">Riesgo</th>
-                            <th class="text-left px-6 py-4 font-semibold whitespace-nowrap">Estado</th>
-                            <th class="text-left px-6 py-4 font-semibold whitespace-nowrap">Progreso</th>
-                            <th class="text-left px-6 py-4 font-semibold whitespace-nowrap">Tareas</th>
-                            <th class="text-right px-6 py-4 font-semibold whitespace-nowrap">Acciones</th>
+                            <th class="text-left px-3 2xl:px-6 py-4 font-semibold min-w-[240px]">Carpeta</th>
+                            <th class="hidden 2xl:table-cell text-left px-3 2xl:px-6 py-4 font-semibold whitespace-nowrap">Entidad</th>
+                            <th class="text-left px-3 2xl:px-6 py-4 font-semibold whitespace-nowrap">Vence</th>
+                            <th class="text-left px-3 2xl:px-6 py-4 font-semibold whitespace-nowrap">Alerta</th>
+                            <th class="text-left px-3 2xl:px-6 py-4 font-semibold whitespace-nowrap">Riesgo</th>
+                            <th class="text-left px-3 2xl:px-6 py-4 font-semibold whitespace-nowrap">Estado</th>
+                            <th class="text-left px-3 2xl:px-6 py-4 font-semibold whitespace-nowrap">Progreso</th>
+                            <th class="text-left px-3 2xl:px-6 py-4 font-semibold whitespace-nowrap">Tareas</th>
+                            <th class="text-right px-3 2xl:px-6 py-4 font-semibold whitespace-nowrap">Acciones</th>
                         </tr>
                     </thead>
 
@@ -611,29 +620,32 @@
                             @if($authorityVal !== $lastAuthority)
                                 @php $lastAuthority = $authorityVal; @endphp
                                 <tr class="bg-gray-100">
-                                    <td colspan="9" class="px-6 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                                    <td colspan="9" class="px-3 2xl:px-6 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wide">
                                         {{ $authorityVal ?: 'Sin entidad asignada' }}
                                     </td>
                                 </tr>
                             @endif
 
                             <tr class="hover:bg-gray-50">
-                                <td class="px-6 py-4 font-semibold text-gray-800">
+                                <td class="px-3 2xl:px-6 py-4 font-semibold text-gray-800">
                                     {{ $title }}
                                     @if($responsibleArea)
                                         <div class="text-xs font-normal text-gray-400">{{ $responsibleArea }}</div>
                                     @endif
+                                    @if($req->bodega)
+                                        <div class="text-xs font-normal text-gray-500">Bodega: {{ $req->bodega }}</div>
+                                    @endif
                                 </td>
 
-                                <td class="px-6 py-4 whitespace-nowrap">
+                                <td class="hidden 2xl:table-cell px-3 2xl:px-6 py-4 whitespace-nowrap">
                                     {{ $authorityVal ?: '—' }}
                                 </td>
 
-                                <td class="px-6 py-4 whitespace-nowrap">
+                                <td class="px-3 2xl:px-6 py-4 whitespace-nowrap">
                                     {{ $due }}
                                 </td>
 
-                                <td class="px-6 py-4 whitespace-nowrap">
+                                <td class="px-3 2xl:px-6 py-4 whitespace-nowrap">
                                     @if($riskVal === 'danger')
                                         <span class="text-xs px-3 py-1 rounded border bg-red-50 text-red-700 border-red-200">PELIGRO</span>
                                     @elseif($riskVal === 'warning')
@@ -643,7 +655,7 @@
                                     @endif
                                 </td>
 
-                                <td class="px-6 py-4 whitespace-nowrap">
+                                <td class="px-3 2xl:px-6 py-4 whitespace-nowrap">
                                     @if($priorityVal === 'alta')
                                         <span class="text-xs px-3 py-1 rounded border bg-slate-800 text-white border-slate-800">ALTA</span>
                                     @elseif($priorityVal === 'media')
@@ -655,7 +667,7 @@
                                     @endif
                                 </td>
 
-                                <td class="px-6 py-4 whitespace-nowrap">
+                                <td class="px-3 2xl:px-6 py-4 whitespace-nowrap">
                                     @php
                                         $statusClasses = match ($statusVal) {
                                             'missing_document' => 'bg-red-50 text-red-700 border-red-200',
@@ -675,9 +687,9 @@
                                     </span>
                                 </td>
 
-                                <td class="px-6 py-4 whitespace-nowrap">
+                                <td class="px-3 2xl:px-6 py-4 whitespace-nowrap">
                                     <div class="flex items-center gap-3">
-                                        <div class="w-32 bg-gray-200 rounded-full h-2 overflow-hidden">
+                                        <div class="w-16 2xl:w-32 bg-gray-200 rounded-full h-2 overflow-hidden">
                                             <div class="h-2 bg-gray-800"
                                                 style="width: {{ $progress }}%">
                                             </div>
@@ -686,11 +698,11 @@
                                     </div>
                                 </td>
 
-                                <td class="px-6 py-4 whitespace-nowrap">
+                                <td class="px-3 2xl:px-6 py-4 whitespace-nowrap">
                                     {{ $tasksDone }}/{{ $tasksTotal }}
                                 </td>
 
-                                <td class="px-6 py-4 text-right whitespace-nowrap space-x-4">
+                                <td class="px-3 2xl:px-6 py-4 text-right whitespace-nowrap space-x-4">
                                     <a href="{{ route('assets.requirements.show', [$asset, $req]) }}"
                                     class="text-blue-600 hover:underline font-semibold">
                                         Abrir
@@ -704,7 +716,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="px-6 py-10 text-center text-gray-500">
+                                <td colspan="7" class="px-3 2xl:px-6 py-10 text-center text-gray-500">
                                     @if($hasActiveFilters)
                                         No se encontraron requerimientos con los filtros aplicados.
                                     @else

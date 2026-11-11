@@ -1,18 +1,36 @@
 <x-layouts.vigia title="Procesos">
 
-    @php $user = auth()->user(); @endphp
+    @php
+        $user = auth()->user();
+        $multiCompany = $user->picksProcessCompany();
+        // Liga a las carpetas de la empresa actual, conservando la pestaña Procesos/Anexos.
+        $foldersUrl = route('processes.index', array_filter([
+            'company_id' => $multiCompany ? $selectedCompanyId : null,
+            'anexos'     => $showAnnexes ? 1 : null,
+        ]));
+    @endphp
 
     <x-slot name="breadcrumb">
-        @if(! $cardView && $user->hasGroupScope())
+        @if(! $cardView && $multiCompany)
             <a href="{{ route('processes.index') }}" class="text-blue-600 hover:underline">Procesos</a>
             <span class="mx-2 text-gray-400">/</span>
             @if($globalSearch)
                 <span class="text-gray-700 font-medium">Búsqueda: "{{ request('q') }}"</span>
+            @elseif($selectedFolder)
+                <a href="{{ $foldersUrl }}" class="text-blue-600 hover:underline">
+                    {{ $companies->firstWhere('id', $selectedCompanyId)?->procesos_name ?? 'Empresa' }}
+                </a>
+                <span class="mx-2 text-gray-400">/</span>
+                <span class="text-gray-700 font-medium">{{ $selectedFolder['name'] }}</span>
             @else
                 <span class="text-gray-700 font-medium">
-                    {{ $companies->firstWhere('id', $selectedCompanyId)?->name ?? 'Empresa' }}
+                    {{ $companies->firstWhere('id', $selectedCompanyId)?->procesos_name ?? 'Empresa' }}
                 </span>
             @endif
+        @elseif($selectedFolder)
+            <a href="{{ $foldersUrl }}" class="text-blue-600 hover:underline">Procesos</a>
+            <span class="mx-2 text-gray-400">/</span>
+            <span class="text-gray-700 font-medium">{{ $selectedFolder['name'] }}</span>
         @else
             <span class="text-gray-700 font-medium">Procesos</span>
         @endif
@@ -28,25 +46,48 @@
 
     {{-- HEADER --}}
     <div class="flex items-center justify-between">
-        <h1 class="text-2xl font-semibold text-[#1A428A]">
-            {{ $cardView ? 'Procesos' : ($showAnnexes ? 'Anexos' : 'Procedimientos') }}
-        </h1>
+        <div class="min-w-0">
+            <h1 class="flex items-center gap-2 text-2xl font-semibold text-brand">
+                {{ $cardView ? 'Procesos' : ($showAnnexes ? 'Anexos' : 'Procedimientos') }}
+                @if(! $cardView && $companies->firstWhere('id', $selectedCompanyId)?->is_restricted)
+                    @include('processes.partials.restricted-badge')
+                @endif
+            </h1>
+            @if($selectedFolder)
+                <p class="mt-0.5 flex items-center gap-2 text-sm font-semibold text-gray-600">
+                    <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+                    </svg>
+                    {{ $selectedFolder['name'] }}
+                </p>
+            @endif
+        </div>
 
         <div class="flex items-center gap-2">
             @if($user->isAdmin())
-                <a href="{{ route('processes.obsoleto') }}"
+                <a href="{{ route('processes.obsoleto') }}" data-tour="btn-obsoleto"
                    class="flex items-center gap-1.5 px-4 py-2 rounded-md border border-gray-300 bg-white text-gray-600 font-semibold text-sm hover:bg-gray-50">
                     <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8l1 12a2 2 0 002 2h8a2 2 0 002-2L19 8M10 12v4M14 12v4"/>
                     </svg>
                     Obsoleto
                 </a>
+
+                <a href="{{ route('processes.trash.index') }}" data-tour="btn-papelera"
+                   class="flex items-center gap-1.5 px-4 py-2 rounded-md border border-gray-300 bg-white text-gray-600 font-semibold text-sm hover:bg-gray-50">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-400" fill="none"
+                         viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                    Papelera
+                </a>
             @endif
 
             @if($cardView)
                 {{-- Botón de reporte cross-empresa desde la vista de tarjetas --}}
                 <a href="{{ route('processes.index', ['report' => 1]) }}"
-                   class="flex items-center gap-2 px-4 py-2 rounded-md border border-[#1A428A] bg-white text-[#1A428A] font-semibold hover:bg-blue-50">
+                   class="flex items-center gap-2 px-4 py-2 rounded-md border border-brand bg-white text-brand font-semibold hover:bg-brand-50">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none"
                          viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round"
@@ -55,28 +96,34 @@
                     Generar reporte
                 </a>
             @else
-                @if($user->hasGroupScope())
+                {{-- Volver: de una carpeta a las carpetas de la empresa; de las carpetas a las empresas. --}}
+                @if($selectedFolder)
+                    <a href="{{ $foldersUrl }}"
+                       class="px-4 py-2 rounded-md border border-brand bg-white text-brand font-semibold hover:bg-brand-50">
+                        Volver
+                    </a>
+                @elseif($multiCompany)
                     <a href="{{ route('processes.index') }}"
-                       class="px-4 py-2 rounded-md border border-[#1A428A] bg-white text-[#1A428A] font-semibold hover:bg-blue-50">
+                       class="px-4 py-2 rounded-md border border-brand bg-white text-brand font-semibold hover:bg-brand-50">
                         Volver
                     </a>
                 @endif
 
-                {{-- Cargar documento por archivo — solo admins --}}
+                {{-- Cargar documento por archivo — solo admins. En la pestaña Anexos carga un anexo. --}}
                 @if($user->isAdmin())
-                    <a href="{{ route('processes.cargar', $selectedCompanyId ? ['company_id' => $selectedCompanyId] : []) }}"
-                       class="flex items-center gap-1.5 px-4 py-2 rounded-md border border-[#1A428A] bg-white text-[#1A428A] font-semibold text-sm hover:bg-blue-50">
+                    <a href="{{ route('processes.cargar', array_filter(['company_id' => $selectedCompanyId, 'anexo' => $showAnnexes ? 1 : null, 'process_type_id' => $selectedFolder['id'] ?? null])) }}" data-tour="btn-cargar"
+                       class="flex items-center gap-1.5 px-4 py-2 rounded-md border border-brand bg-white text-brand font-semibold text-sm hover:bg-brand-50">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none"
                              viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round"
                                   d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
                         </svg>
-                        Cargar proceso
+                        {{ $showAnnexes ? 'Cargar anexo' : 'Cargar proceso' }}
                     </a>
                 @endif
                 @if($user->isAdmin() || $user->isOperative())
-                    <a href="{{ route('processes.create', $selectedCompanyId ? ['company_id' => $selectedCompanyId] : []) }}"
-                       class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d]">
+                    <a href="{{ route('processes.create', array_filter(['company_id' => $selectedCompanyId, 'process_type_id' => $selectedFolder['id'] ?? null])) }}" data-tour="btn-nuevo-procedimiento"
+                       class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark">
                         Nuevo procedimiento
                     </a>
                 @endif
@@ -90,18 +137,19 @@
         <div class="mt-4 flex items-center gap-1 border-b border-gray-200">
             <a href="{{ route('processes.index', array_filter(['company_id' => $selectedCompanyId, 'process_type_id' => request('process_type_id')])) }}"
                class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition
-                      {{ ! $showAnnexes ? 'border-[#1A428A] text-[#1A428A]' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+                      {{ ! $showAnnexes ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
                 Procesos
             </a>
             <a href="{{ route('processes.index', array_filter(['company_id' => $selectedCompanyId, 'process_type_id' => request('process_type_id'), 'anexos' => 1])) }}"
                class="px-4 py-2 text-sm font-semibold border-b-2 -mb-px transition
-                      {{ $showAnnexes ? 'border-[#1A428A] text-[#1A428A]' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+                      {{ $showAnnexes ? 'border-brand text-brand' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
                 Anexos
             </a>
         </div>
     @endunless
 
-    {{-- FILTROS --}}
+    {{-- FILTROS — en las carpetas no hay: el tipo de documento y el buscador salen dentro de cada una. --}}
+    @unless($folderView)
     <form method="GET" action="{{ route('processes.index') }}"
           class="mt-4 flex flex-wrap items-end gap-3">
 
@@ -109,15 +157,15 @@
             <input type="hidden" name="anexos" value="1">
         @endif
 
-        @if($cardView || ($user->hasGroupScope() && !$selectedCompanyId))
+        @if($cardView || ($user->picksProcessCompany() && !$selectedCompanyId))
             <div class="min-w-[200px]">
                 <label class="block text-xs text-gray-500 mb-1">Empresa</label>
                 <select name="company_id"
-                        class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A]">
+                        class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand">
                     <option value="">Todas las empresas</option>
                     @foreach($companies as $c)
                         <option value="{{ $c->id }}" @selected(request('company_id') == $c->id)>
-                            {{ $c->name }}
+                            {{ $c->procesos_name }}
                         </option>
                     @endforeach
                 </select>
@@ -137,25 +185,16 @@
                            name="q"
                            value="{{ request('q') }}"
                            placeholder="Código, nombre… en cualquier empresa"
-                           class="w-full rounded-md border-gray-300 text-sm pl-9 focus:border-[#1A428A] focus:ring-[#1A428A]">
+                           class="w-full rounded-md border-gray-300 text-sm pl-9 focus:border-brand focus:ring-brand">
                 </div>
             </div>
         @else
-            @if($selectedCompanyId)
+            @if($selectedCompanyId && $multiCompany)
                 <input type="hidden" name="company_id" value="{{ $selectedCompanyId }}">
             @endif
-
-            <div class="min-w-[160px]">
-                <label class="block text-xs text-gray-500 mb-1">Tipo de proceso</label>
-                <select name="process_type_id" class="w-full rounded-md border-gray-300 text-sm">
-                    <option value="">Todos</option>
-                    @foreach($processTypes as $pt)
-                        <option value="{{ $pt->id }}" @selected(request('process_type_id') == $pt->id)>
-                            {{ $pt->name }}
-                        </option>
-                    @endforeach
-                </select>
-            </div>
+            @if($selectedFolder)
+                <input type="hidden" name="process_type_id" value="{{ $selectedFolder['id'] }}">
+            @endif
 
             <div class="min-w-[160px]">
                 <label class="block text-xs text-gray-500 mb-1">Tipo de documento</label>
@@ -189,20 +228,27 @@
         @endif
 
         <button type="submit"
-                class="px-5 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                class="px-5 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
             Buscar
         </button>
 
-        <a href="{{ route('processes.index') }}"
+        <a href="{{ $selectedFolder ? route('processes.index', array_filter(['company_id' => $multiCompany ? $selectedCompanyId : null, 'process_type_id' => $selectedFolder['id'], 'anexos' => $showAnnexes ? 1 : null])) : route('processes.index') }}"
            class="px-5 py-2 rounded-md border border-gray-300 bg-white text-sm text-gray-700 font-semibold hover:bg-gray-50">
             Limpiar
         </a>
     </form>
+    @endunless
 
     {{-- ALERTS --}}
     @if(session('success'))
         <div class="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-green-800 text-sm">
             {{ session('success') }}
+        </div>
+    @endif
+
+    @if(session('error'))
+        <div class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-red-800 text-sm">
+            {{ session('error') }}
         </div>
     @endif
 
@@ -225,12 +271,12 @@
                 @foreach($companiesWithCounts as $company)
                     <a href="{{ route('processes.index', ['company_id' => $company->id]) }}"
                        class="group flex flex-col rounded-xl border border-gray-200 bg-white p-5 shadow-sm
-                              transition hover:border-[#1A428A] hover:shadow-md">
+                              transition hover:border-brand hover:shadow-md">
 
                         <div class="flex items-start gap-3">
                             <div class="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center
                                         rounded-lg bg-blue-50 group-hover:bg-blue-100 transition">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-[#1A428A]"
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-brand"
                                      fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                           d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
@@ -238,9 +284,12 @@
                             </div>
 
                             <div class="flex-1 min-w-0">
-                                <p class="font-semibold text-gray-800 leading-snug group-hover:text-[#1A428A] transition">
-                                    {{ $company->name }}
+                                <p class="font-semibold text-gray-800 leading-snug group-hover:text-brand transition">
+                                    {{ $company->procesos_name }}
                                 </p>
+                                @if($company->is_restricted)
+                                    <div class="mt-1">@include('processes.partials.restricted-badge')</div>
+                                @endif
                             </div>
                         </div>
 
@@ -257,7 +306,7 @@
                             </span>
 
                             <svg xmlns="http://www.w3.org/2000/svg"
-                                 class="h-4 w-4 text-gray-400 group-hover:text-[#1A428A] transition"
+                                 class="h-4 w-4 text-gray-400 group-hover:text-brand transition"
                                  fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
                             </svg>
@@ -273,6 +322,57 @@
             </p>
         @endif
 
+    @elseif($folderView)
+
+        {{-- VISTA DE CARPETAS: una por tipo de proceso de la empresa --}}
+        <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-tour="processes-folders">
+            @foreach($folders as $folder)
+                <a href="{{ route('processes.index', array_filter([
+                        'company_id'      => $multiCompany ? $selectedCompanyId : null,
+                        'process_type_id' => $folder['id'],
+                        'anexos'          => $showAnnexes ? 1 : null,
+                    ])) }}"
+                   @class([
+                       'group flex flex-col rounded-xl border bg-white p-4 shadow-sm transition hover:border-brand hover:shadow-md',
+                       'border-gray-200' => $folder['count'] > 0,
+                       'border-dashed border-gray-200' => $folder['count'] === 0,
+                   ])>
+                    <div class="flex items-start gap-3">
+                        <div @class([
+                                'mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition',
+                                'bg-brand-50 group-hover:bg-brand-100' => $folder['count'] > 0,
+                                'bg-gray-50 group-hover:bg-brand-50' => $folder['count'] === 0,
+                             ])>
+                            <svg xmlns="http://www.w3.org/2000/svg" @class(['h-5 w-5', 'text-brand' => $folder['count'] > 0, 'text-gray-400' => $folder['count'] === 0])
+                                 fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round"
+                                      d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+                            </svg>
+                        </div>
+
+                        <div class="flex-1 min-w-0">
+                            @if($folder['number'])
+                                <p class="text-xs font-mono text-gray-400">{{ str_pad($folder['number'], 2, '0', STR_PAD_LEFT) }}</p>
+                            @endif
+                            <p class="font-semibold text-gray-800 leading-snug group-hover:text-brand transition">
+                                {{ $folder['name'] }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 flex items-center justify-between">
+                        <span class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-600">
+                            {{ $folder['count'] }} {{ \Illuminate\Support\Str::plural($showAnnexes ? 'anexo' : 'procedimiento', $folder['count']) }}
+                        </span>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-400 group-hover:text-brand transition"
+                             fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                        </svg>
+                    </div>
+                </a>
+            @endforeach
+        </div>
+
     @else
 
     <div x-data="reportTable({{ Js::from($regulations->pluck('id')->values()) }})">
@@ -282,14 +382,14 @@
              x-transition:enter="transition ease-out duration-150"
              x-transition:enter-start="opacity-0 -translate-y-1"
              x-transition:enter-end="opacity-100 translate-y-0"
-             class="mt-3 flex items-center gap-3 rounded-lg border border-[#1A428A] bg-blue-50 px-4 py-2.5"
+             class="mt-3 flex items-center gap-3 rounded-lg border border-brand bg-blue-50 px-4 py-2.5"
              style="display:none;">
-            <span class="text-sm font-semibold text-[#1A428A]">
+            <span class="text-sm font-semibold text-brand">
                 <span x-text="selected.length"></span> seleccionado<span x-show="selected.length !== 1">s</span>
             </span>
             <button type="button"
                     @click="submitReport()"
-                    class="ml-auto flex items-center gap-1.5 rounded-md bg-[#1A428A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#15356d]">
+                    class="ml-auto flex items-center gap-1.5 rounded-md bg-brand px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none"
                      viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                     <path stroke-linecap="round" stroke-linejoin="round"
@@ -297,6 +397,27 @@
                 </svg>
                 Descargar Excel
             </button>
+            @if($user->isAdmin())
+                <button type="button"
+                        @click="obsoleteConfirmOpen = true"
+                        title="Solo se envían los desactualizados de la selección"
+                        class="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50">
+                    <svg class="h-3.5 w-3.5 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8l1 12a2 2 0 002 2h8a2 2 0 002-2L19 8M10 12v4M14 12v4"/>
+                    </svg>
+                    Enviar a obsoleto
+                </button>
+                <button type="button"
+                        @click="trashConfirmOpen = true"
+                        class="flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none"
+                         viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                    Enviar a papelera
+                </button>
+            @endif
             <button type="button"
                     @click="selected = []"
                     class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50">
@@ -312,17 +433,96 @@
             </template>
         </form>
 
+        {{-- Formulario oculto para enviar a la papelera --}}
+        @if($user->isAdmin())
+            <form x-ref="trashForm" method="POST" action="{{ route('processes.trash.move') }}" class="hidden">
+                @csrf
+                <template x-for="id in selected" :key="id">
+                    <input type="hidden" name="regulation_ids[]" :value="id">
+                </template>
+            </form>
+
+            {{-- Formulario oculto para enviar a obsoleto --}}
+            <form x-ref="obsoleteForm" method="POST" action="{{ route('processes.obsoleto.move') }}" class="hidden">
+                @csrf
+                <template x-for="id in selected" :key="id">
+                    <input type="hidden" name="regulation_ids[]" :value="id">
+                </template>
+            </form>
+
+            {{-- Modal: confirmar envío a obsoleto --}}
+            <div x-show="obsoleteConfirmOpen"
+                 x-transition.opacity
+                 class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+                 style="display:none;">
+                <div @click.outside="obsoleteConfirmOpen = false"
+                     class="w-full max-w-md rounded-xl bg-white shadow-2xl">
+                    <div class="p-6 border-b">
+                        <h3 class="text-lg font-bold text-gray-900">Enviar a obsoleto</h3>
+                        <p class="mt-2 text-sm text-gray-600">
+                            Los desactualizados de la selección salen de esta lista y quedan en
+                            <span class="font-semibold">Obsoleto</span>, de donde puedes regresarlos cuando quieras.
+                            Los que no estén desactualizados se quedan como están.
+                        </p>
+                    </div>
+                    <div class="p-6 pt-4 flex items-center justify-end gap-3">
+                        <button type="button"
+                                @click="obsoleteConfirmOpen = false"
+                                class="px-4 py-2 rounded-md border border-gray-300 bg-white text-gray-700 font-semibold text-sm hover:bg-gray-50">
+                            Cancelar
+                        </button>
+                        <button type="button"
+                                @click="$refs.obsoleteForm.submit()"
+                                class="px-4 py-2 rounded-md bg-brand text-white font-semibold text-sm hover:bg-brand-dark">
+                            Sí, enviar a obsoleto
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Modal: confirmar envío a la papelera --}}
+            <div x-show="trashConfirmOpen"
+                 x-transition.opacity
+                 class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+                 style="display:none;">
+                <div @click.outside="trashConfirmOpen = false"
+                     class="w-full max-w-md rounded-xl bg-white shadow-2xl">
+                    <div class="p-6 border-b">
+                        <h3 class="text-lg font-bold text-gray-900">Enviar a la papelera</h3>
+                        <p class="mt-2 text-sm text-gray-600">
+                            ¿Seguro que quieres enviar
+                            <span class="font-semibold" x-text="selected.length"></span>
+                            <span x-text="selected.length === 1 ? 'procedimiento' : 'procedimientos'"></span>
+                            a la papelera? Podrás restaurarlo<span x-show="selected.length !== 1">s</span> desde ahí cuando quieras.
+                        </p>
+                    </div>
+                    <div class="p-6 pt-4 flex items-center justify-end gap-3">
+                        <button type="button"
+                                @click="trashConfirmOpen = false"
+                                class="px-4 py-2 rounded-md border border-gray-300 bg-white text-gray-700 font-semibold text-sm hover:bg-gray-50">
+                            Cancelar
+                        </button>
+                        <button type="button"
+                                @click="confirmTrash()"
+                                class="px-4 py-2 rounded-md bg-[#DB0000] text-white font-semibold text-sm hover:bg-red-700">
+                            Sí, enviar a papelera
+                        </button>
+                    </div>
+                </div>
+            </div>
+        @endif
+
         @if($globalSearch)
             <div class="mt-4 flex items-center gap-2 text-sm text-gray-500">
                 @if(request()->boolean('report'))
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-[#1A428A] shrink-0" fill="none"
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-brand shrink-0" fill="none"
                          viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round"
                               d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
                     </svg>
                     <span>Modo reporte — mostrando procedimientos de <strong class="text-gray-700">todas las empresas</strong>. Selecciona los que quieres incluir y descarga el Excel.</span>
                 @else
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-[#1A428A] shrink-0" fill="none"
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-brand shrink-0" fill="none"
                          viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                         <path stroke-linecap="round" stroke-linejoin="round"
                               d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/>
@@ -334,14 +534,14 @@
         @endif
 
         {{-- VISTA DE TABLA --}}
-        <div class="mt-3 bg-white border rounded-lg shadow-sm overflow-hidden">
+        <div class="mt-3 bg-white border rounded-lg shadow-sm overflow-hidden" data-tour="processes-table">
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead class="bg-gray-50 text-gray-600">
                         <tr>
                             <th class="px-3 py-3 w-10">
                                 <input type="checkbox"
-                                       class="rounded border-gray-300 text-[#1A428A] focus:ring-[#1A428A] cursor-pointer"
+                                       class="rounded border-gray-300 text-brand focus:ring-brand cursor-pointer"
                                        :checked="allSelected"
                                        :indeterminate.prop="selected.length > 0 && !allSelected"
                                        @change="toggleAll()"
@@ -352,12 +552,15 @@
                             @endif
                             <th class="text-left px-4 py-3 font-semibold">Código</th>
                             <th class="text-left px-4 py-3 font-semibold">Nombre</th>
+                            @unless($selectedFolder)
                             <th class="text-left px-4 py-3 font-semibold">Proceso</th>
+                            @endunless
                             <th class="text-left px-4 py-3 font-semibold">Tipo</th>
                             @if(! $globalSearch)
                             <th class="text-left px-4 py-3 font-semibold">Anexos</th>
                             @endif
                             <th class="text-left px-4 py-3 font-semibold">Vigencia</th>
+                            <th class="text-left px-4 py-3 font-semibold" title="Servirá para definir la periodicidad de evaluación del proceso">Impacto</th>
                             <th class="text-left px-4 py-3 font-semibold">Flujo</th>
                             <th class="text-right px-4 py-3 font-semibold">Acciones</th>
                         </tr>
@@ -377,14 +580,14 @@
                                 ondblclick="window.location.href='{{ route('processes.show', $regulation) }}'">
                                 <td class="px-3 py-3">
                                     <input type="checkbox"
-                                           class="rounded border-gray-300 text-[#1A428A] focus:ring-[#1A428A] cursor-pointer"
+                                           class="rounded border-gray-300 text-brand focus:ring-brand cursor-pointer"
                                            :checked="selected.includes({{ $regulation->id }})"
                                            @change="toggle({{ $regulation->id }})">
                                 </td>
 
                                 @if($globalSearch)
                                     <td class="px-4 py-3 text-gray-600 whitespace-nowrap text-xs">
-                                        {{ $regulation->company->name ?? '—' }}
+                                        {{ $regulation->company->procesos_name ?? '—' }}
                                     </td>
                                 @endif
 
@@ -401,9 +604,12 @@
                                     @endif
                                 </td>
 
+                                @unless($selectedFolder)
                                 <td class="px-4 py-3 text-gray-600 whitespace-nowrap">
                                     {{ $regulation->processType->name ?? '—' }}
+
                                 </td>
+                                @endunless
 
                                 <td class="px-4 py-3 text-gray-600 whitespace-nowrap">
                                     {{ $regulation->document_type ?? '—' }}
@@ -424,7 +630,7 @@
                                             x-ref="trigger"
                                             @click="toggleOpen()"
                                             class="flex items-center gap-1 text-xs px-2 py-1 rounded border transition"
-                                            :class="open ? 'border-[#1A428A] text-[#1A428A] bg-blue-50' : 'border-gray-200 text-gray-600 hover:border-[#1A428A] hover:text-[#1A428A]'">
+                                            :class="open ? 'border-brand text-brand bg-blue-50' : 'border-gray-200 text-gray-600 hover:border-brand hover:text-brand'">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                             <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 010 5.656l-4 4a4 4 0 01-5.656-5.656l1.5-1.5m4.828-4.828a4 4 0 015.656 0l4 4a4 4 0 01-5.656 5.656l-1.5-1.5"/>
                                         </svg>
@@ -487,7 +693,7 @@
                                                     @input="onSearchInput()"
                                                     @focus="search.trim() && fetchResults()"
                                                     placeholder="Buscar código para agregar…"
-                                                    class="w-full rounded border border-gray-300 text-xs px-2 py-1.5 focus:outline-none focus:border-[#1A428A] focus:ring-1 focus:ring-[#1A428A]"
+                                                    class="w-full rounded border border-gray-300 text-xs px-2 py-1.5 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand"
                                                 >
                                                 <div x-show="showDropdown"
                                                      @click.outside="showDropdown = false"
@@ -495,7 +701,7 @@
                                                     <template x-for="r in results" :key="r.id">
                                                         <button type="button"
                                                                 @click="selectAnnex(r)"
-                                                                class="w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 flex items-baseline gap-1.5">
+                                                                class="w-full text-left px-2 py-1.5 text-xs hover:bg-brand-50 flex items-baseline gap-1.5">
                                                             <span class="font-mono font-semibold text-gray-800 shrink-0" x-text="r.code || '—'"></span>
                                                             <span class="text-gray-500 truncate" x-text="r.name"></span>
                                                         </button>
@@ -508,7 +714,7 @@
                                                 <button type="button"
                                                         @click="save()"
                                                         :disabled="saving"
-                                                        class="px-2.5 py-1 rounded bg-[#1A428A] text-white text-xs font-semibold hover:bg-[#15356d] disabled:opacity-50">
+                                                        class="px-2.5 py-1 rounded bg-brand text-white text-xs font-semibold hover:bg-brand-dark disabled:opacity-50">
                                                     <span x-text="saving ? 'Guardando…' : 'Guardar'"></span>
                                                 </button>
                                                 <button type="button"
@@ -537,10 +743,11 @@
                                                     {{ $color === 'green'  ? 'bg-green-500' : '' }}
                                                     {{ $color === 'yellow' ? 'bg-yellow-400' : '' }}
                                                     {{ $color === 'red'    ? 'bg-red-500'   : '' }}
-                                                    {{ $color === 'blue'   ? 'bg-[#1A428A]' : '' }}">
+                                                    {{ $color === 'blue'   ? 'bg-brand' : '' }}
+                                                    {{ $color === 'gray'   ? 'bg-gray-400'  : '' }}">
                                                 </span>
                                                 <span class="text-xs {{ $color === 'red' ? 'text-red-600 font-medium' : ($color === 'yellow' ? 'text-yellow-600 font-medium' : 'text-gray-600') }}">
-                                                    {{ $version->valid_until->format('d/m/Y') }}
+                                                    {{ $color === 'gray' ? 'Desactualizado' : $version->valid_until->format('d/m/Y') }}
                                                 </span>
                                             </button>
                                             <div x-show="open"
@@ -552,6 +759,9 @@
                                                 @elseif($color === 'yellow')
                                                     <p class="font-semibold text-yellow-600">Por vencer</p>
                                                     @if($daysLeft !== null)<p class="mt-1">Vence en {{ $daysLeft }} día(s).</p>@endif
+                                                @elseif($color === 'gray')
+                                                    <p class="font-semibold text-gray-600">Desactualizado</p>
+                                                    <p class="mt-1">Documento antiguo, pendiente de reemplazo — no requiere aprobación.</p>
                                                 @else
                                                     <p class="font-semibold text-green-600">Vigente</p>
                                                     @if($daysLeft !== null)<p class="mt-1">Vence en {{ $daysLeft }} día(s).</p>@endif
@@ -567,9 +777,51 @@
                                     @else
                                         <span class="inline-flex items-center gap-1.5 text-xs text-gray-400">
                                             <span class="inline-block h-2 w-2 rounded-full shrink-0
-                                                {{ $color === 'blue' ? 'bg-[#1A428A]' : 'bg-yellow-400' }}">
+                                                {{ $color === 'blue' ? 'bg-brand' : ($color === 'gray' ? 'bg-gray-400' : 'bg-yellow-400') }}">
                                             </span>
-                                            {{ $color === 'blue' ? 'Sin archivo' : 'Sin vigencia' }}
+                                            {{ $color === 'blue' ? 'Sin archivo' : ($color === 'gray' ? 'Desactualizado' : 'Sin vigencia') }}
+                                        </span>
+                                    @endif
+                                </td>
+
+                                {{-- Impacto para evaluación (bajo/medio/alto) — se guarda al cambiarlo --}}
+                                <td class="px-4 py-3 min-w-[100px]">
+                                    @if($user->isAdmin())
+                                        <div x-data="{
+                                                value: @js($regulation->evaluation_impact ?? ''),
+                                                status: '',
+                                                async save() {
+                                                    this.status = 'saving';
+                                                    try {
+                                                        const res = await fetch(@js(route('processes.setEvaluationImpact', $regulation)), {
+                                                            method: 'PATCH',
+                                                            headers: {
+                                                                'Content-Type': 'application/json',
+                                                                'Accept': 'application/json',
+                                                                'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content,
+                                                            },
+                                                            body: JSON.stringify({ evaluation_impact: this.value }),
+                                                        });
+                                                        this.status = res.ok ? 'saved' : 'error';
+                                                    } catch (e) {
+                                                        this.status = 'error';
+                                                    }
+                                                    if (this.status === 'saved') setTimeout(() => this.status = '', 1500);
+                                                },
+                                             }">
+                                            <select x-model="value" @change="save()"
+                                                    class="text-xs border border-gray-200 rounded px-1.5 py-1 bg-white text-gray-700 focus:outline-none focus:border-blue-400 w-full">
+                                                <option value="">—</option>
+                                                @foreach(\App\Models\Regulation::EVALUATION_IMPACTS as $val => $lbl)
+                                                    <option value="{{ $val }}">{{ $lbl }}</option>
+                                                @endforeach
+                                            </select>
+                                            <p x-show="status === 'saved'" x-cloak class="text-[11px] text-green-600 mt-0.5">Guardado</p>
+                                            <p x-show="status === 'error'" x-cloak class="text-[11px] text-red-600 mt-0.5">No se pudo guardar</p>
+                                        </div>
+                                    @else
+                                        <span class="text-xs text-gray-600">
+                                            {{ \App\Models\Regulation::EVALUATION_IMPACTS[$regulation->evaluation_impact] ?? '—' }}
                                         </span>
                                     @endif
                                 </td>
@@ -593,6 +845,12 @@
                                                 </svg>
                                                 <span>Aprobado</span>
                                             </div>
+                                        @elseif($regulation->approval_status === 'outdated')
+                                            {{-- Desactualizado: no se manda a flujo, se reemplaza o se envía a obsoleto --}}
+                                            <div class="text-xs border border-gray-200 rounded px-2 py-1 bg-gray-50 text-gray-600 w-full mb-1.5 flex items-center gap-1.5">
+                                                <span class="h-2 w-2 rounded-full bg-gray-400 shrink-0"></span>
+                                                <span>Desactualizado</span>
+                                            </div>
                                         @else
                                             {{-- Sin flujo aún: selector para configurarlo --}}
                                             <select
@@ -601,6 +859,8 @@
                                                     regulationName: @js($regulation->name),
                                                     impactLevel: $event.target.value,
                                                     levelLabel: $event.target.options[$event.target.selectedIndex].text,
+                                                    restricted: @js((bool) $regulation->company?->is_restricted),
+                                                    evidences: @js($regulation->changeEvidences->map(fn ($e) => ['id' => $e->id, 'name' => $e->original_name])),
                                                     formAction: '{{ route('processes.setFlow', $regulation) }}'
                                                 }); $event.target.value = ''"
                                                 class="text-xs border border-gray-200 rounded px-1.5 py-1 bg-white text-gray-700 focus:outline-none focus:border-blue-400 w-full mb-1.5">
@@ -608,6 +868,7 @@
                                                 @foreach(\App\Models\Regulation::IMPACT_LEVELS as $val => $lbl)
                                                     <option value="{{ $val }}">{{ $lbl }}</option>
                                                 @endforeach
+                                                <option value="__approved">Aprobado (sin flujo)</option>
                                             </select>
                                         @endif
                                     @endif
@@ -638,8 +899,8 @@
                                                     <form method="POST" action="{{ route('processes.approve', $regulation) }}">
                                                         @csrf
                                                         <button type="submit"
-                                                                onclick="return confirm('¿Aprobar «{{ addslashes($regulation->name) }}»?')"
-                                                                class="px-2 py-1 rounded bg-[#1A428A] text-white text-xs font-semibold hover:bg-[#15356d]">
+                                                                data-confirm="¿Aprobar «{{ $regulation->name }}»?" data-confirm-button="Sí, aprobar"
+                                                                class="px-2 py-1 rounded bg-brand text-white text-xs font-semibold hover:bg-brand-dark">
                                                             Aprobar
                                                         </button>
                                                     </form>
@@ -656,6 +917,11 @@
                                                 <span class="h-2 w-2 rounded-full bg-green-500 shrink-0"></span>
                                                 Aprobado
                                             </span>
+                                        @elseif($regulation->approval_status === 'outdated')
+                                            <span class="inline-flex items-center gap-1 text-xs text-gray-500">
+                                                <span class="h-2 w-2 rounded-full bg-gray-400 shrink-0"></span>
+                                                Desactualizado
+                                            </span>
                                         @else
                                             <span class="text-xs text-gray-400">Sin flujo</span>
                                         @endif
@@ -664,16 +930,30 @@
 
                                 <td class="px-4 py-3 text-right">
                                     <div class="flex items-center justify-end gap-2">
-                                        <a href="{{ route('processes.print', $regulation) }}"
-                                           target="_blank"
-                                           class="px-3 py-1.5 rounded-md border border-gray-300 text-gray-600 text-xs font-semibold hover:bg-gray-50 flex items-center gap-1">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
-                                            </svg>
-                                            Descargar
-                                        </a>
+                                        @if($regulation->allowsDownload())
+                                            <a href="{{ route('processes.print', $regulation) }}"
+                                               target="_blank"
+                                               class="px-3 py-1.5 rounded-md border border-gray-300 text-gray-600 text-xs font-semibold hover:bg-gray-50 flex items-center gap-1">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                                                </svg>
+                                                Descargar
+                                            </a>
+                                        @elseif($version)
+                                            {{-- Desactualizado: solo se puede ver, no descargar --}}
+                                            <a href="{{ route('regulation-versions.preview', $version) }}"
+                                               target="_blank"
+                                               title="Documento desactualizado — solo se puede ver hasta que se actualice"
+                                               class="px-3 py-1.5 rounded-md border border-gray-300 text-gray-600 text-xs font-semibold hover:bg-gray-50 flex items-center gap-1">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                                                </svg>
+                                                Ver
+                                            </a>
+                                        @endif
                                         <a href="{{ route('processes.show', $regulation) }}"
-                                           class="px-3 py-1.5 rounded-md bg-[#1A428A] text-white text-xs font-semibold hover:bg-[#15356d]">
+                                           class="px-3 py-1.5 rounded-md bg-brand text-white text-xs font-semibold hover:bg-brand-dark">
                                             Gestionar
                                         </a>
                                     </div>
@@ -682,7 +962,7 @@
                             </tr>
                         @empty
                             <tr class="border-t">
-                                <td colspan="9"
+                                <td colspan="10"
                                     class="px-6 py-8 text-center text-gray-500">
                                     No hay {{ $showAnnexes ? 'anexos' : 'procedimientos' }} para los filtros seleccionados.
                                 </td>
@@ -702,7 +982,7 @@
             @else
                 {{ $regulations->total() }} {{ \Illuminate\Support\Str::plural($itemLabel, $regulations->total()) }} encontrados
             @endif
-            <span x-show="selected.length > 0" class="ml-2 font-medium text-[#1A428A]">
+            <span x-show="selected.length > 0" class="ml-2 font-medium text-brand">
                 · <span x-text="selected.length"></span> seleccionado<span x-show="selected.length !== 1">s</span>
             </span>
         </p>
@@ -717,6 +997,8 @@
 
     @endif
 
+    @include('processes.partials.change-evidence-script')
+
     {{-- =====================================================================
          MODAL: Asignación de flujo de aprobación
          ===================================================================== --}}
@@ -726,10 +1008,17 @@
          style="display:none;">
 
         {{-- Hidden form submitted on confirm --}}
-        <form x-ref="flowForm" method="POST" :action="formAction">
+        <form x-ref="flowForm" id="flowForm" method="POST" :action="formAction" enctype="multipart/form-data">
             @csrf
             @method('PATCH')
-            <input type="hidden" name="impact_level" :value="impactLevel">
+            <input type="hidden" name="impact_level" :value="directApproval ? '' : impactLevel">
+            <input type="hidden" name="direct_approval" :value="directApproval ? 1 : 0">
+            {{-- @click.stop: este input vive fuera de la tarjeta del modal, y la tarjeta se cierra con
+                 @click.outside — sin esto, abrir el selector de archivo cerraba el modal. --}}
+            <input type="file" name="change_summary" x-ref="summaryInput" class="hidden"
+                   accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
+                   @click.stop
+                   @change="pickSummary($event)">
             <template x-for="pos in positions" :key="pos.slug">
                 <template x-for="u in (selected[pos.slug] || [])" :key="u.id">
                     <input type="hidden"
@@ -744,7 +1033,7 @@
              class="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-auto overflow-hidden">
 
             {{-- Header --}}
-            <div class="bg-[#1A428A] px-6 py-4 flex items-center justify-between">
+            <div class="bg-brand px-6 py-4 flex items-center justify-between">
                 <div>
                     <h3 class="text-white font-semibold text-base">Confirmar flujo de aprobación</h3>
                     <p class="text-blue-200 text-xs mt-0.5" x-text="regulationName"></p>
@@ -762,23 +1051,34 @@
             <div class="px-6 py-5">
 
                 {{-- Removing flow --}}
-                <template x-if="removing">
+                <template x-if="removing && !directApproval">
                     <div class="text-sm text-gray-700">
                         <p>¿Confirmas que deseas <strong>eliminar el flujo de aprobación</strong> de este documento?</p>
                         <p class="mt-2 text-gray-500 text-xs">El flujo no se ha confirmado aún, por lo que puede eliminarse.</p>
                     </div>
                 </template>
 
+                {{-- Aprobado directo, sin pasar por el flujo --}}
+                <template x-if="directApproval">
+                    <div class="text-sm text-gray-700">
+                        <p>¿Marcar este documento como <strong>aprobado</strong> sin pasar por el flujo de aprobación?</p>
+                        <p class="mt-2 text-gray-500 text-xs">No se enviarán correos a aprobadores. Queda registrado quién lo aprobó.</p>
+                    </div>
+                </template>
+
                 {{-- Assigning flow --}}
-                <template x-if="!removing">
+                <template x-if="!removing && !directApproval">
                     <div>
                         <p class="text-sm text-gray-700 mb-1">
                             Nivel seleccionado:
-                            <span class="font-semibold text-[#1A428A]" x-text="levelLabel"></span>
+                            <span class="font-semibold text-brand" x-text="levelLabel"></span>
                         </p>
                         <p class="text-xs text-gray-500 mb-4">
-                            Asigna un responsable por cada puesto. Una vez confirmado, el flujo no podrá modificarse.
+                            Asignar personas es opcional. Si eliges a alguien, los pasos que dejes sin nadie se saltan y el flujo sigue con el siguiente que sí tenga personas (por ejemplo, solo Gerente y Dirección). Si no eliges a nadie, aprueba cualquiera de cada puesto. Una vez confirmado, el flujo no podrá modificarse.
                         </p>
+
+                        @include('processes.partials.flow-change-summary')
+                        @include('processes.partials.flow-change-evidences', ['formId' => 'flowForm', 'existing' => 'evidences'])
 
                         <div class="space-y-5">
                             <template x-for="pos in positions" :key="pos.slug">
@@ -789,7 +1089,7 @@
                                               class="text-xs text-gray-400 font-normal">(cualquiera basta)</span>
                                         <span class="ml-auto text-xs"
                                               :class="(selected[pos.slug]||[]).length > 0 ? 'text-green-600' : 'text-gray-400'"
-                                              x-text="(selected[pos.slug]||[]).length + ' asignado(s)'"></span>
+                                              x-text="(selected[pos.slug]||[]).length > 0 ? (selected[pos.slug]||[]).length + ' asignado(s)' : 'Opcional'"></span>
                                     </div>
 
                                     {{-- Chips de usuarios seleccionados --}}
@@ -819,7 +1119,7 @@
                                             @focus="open[pos.slug] = true"
                                             @input="open[pos.slug] = true"
                                             @keydown.escape="open[pos.slug] = false; search[pos.slug] = ''"
-                                            class="w-full rounded-lg border border-gray-300 text-sm px-3 py-2 pr-8 focus:outline-none focus:border-[#1A428A] focus:ring-1 focus:ring-[#1A428A]"
+                                            class="w-full rounded-lg border border-gray-300 text-sm px-3 py-2 pr-8 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand"
                                         >
                                         <button type="button"
                                                 x-show="search[pos.slug]"
@@ -838,8 +1138,8 @@
                                             <template x-for="u in filtered(pos.slug)" :key="u.id">
                                                 <button type="button"
                                                         @click="selectUser(pos.slug, u)"
-                                                        class="w-full text-left px-3 py-2 text-sm hover:bg-blue-50 flex items-center gap-2">
-                                                    <span class="h-6 w-6 rounded-full bg-[#1A428A] text-white text-xs flex items-center justify-center shrink-0"
+                                                        class="w-full text-left px-3 py-2 text-sm hover:bg-brand-50 flex items-center gap-2">
+                                                    <span class="h-6 w-6 rounded-full bg-brand text-white text-xs flex items-center justify-center shrink-0"
                                                           x-text="u.name.charAt(0).toUpperCase()"></span>
                                                     <div>
                                                         <div class="font-medium text-gray-800" x-text="u.name"></div>
@@ -871,10 +1171,10 @@
                         @click="confirmFlow()"
                         :disabled="!canConfirm"
                         :class="canConfirm
-                            ? 'bg-[#1A428A] hover:bg-[#15356d] text-white cursor-pointer'
+                            ? 'bg-brand hover:bg-brand-dark text-white cursor-pointer'
                             : 'bg-gray-200 text-gray-400 cursor-not-allowed'"
                         class="px-4 py-2 rounded-lg text-sm font-semibold transition">
-                    <span x-text="removing ? 'Sí, eliminar flujo' : 'Confirmar flujo'"></span>
+                    <span x-text="directApproval ? 'Sí, marcar como aprobado' : (removing ? 'Sí, eliminar flujo' : 'Confirmar flujo')"></span>
                 </button>
             </div>
         </div>
@@ -889,6 +1189,8 @@ function reportTable(allIds) {
     return {
         selected: [],
         allIds: allIds,
+        trashConfirmOpen: false,
+        obsoleteConfirmOpen: false,
 
         get allSelected() {
             return this.allIds.length > 0 &&
@@ -907,6 +1209,11 @@ function reportTable(allIds) {
 
         submitReport() {
             this.$refs.reportForm.submit();
+        },
+
+        confirmTrash() {
+            this.trashConfirmOpen = false;
+            this.$refs.trashForm.submit();
         },
     };
 }
@@ -1024,6 +1331,7 @@ function flowModal(usersByPosition, flowDefs, positionLabels, positionSortOrders
     return {
         show: false,
         removing: false,
+        directApproval: false,
         formAction: '',
         regulationName: '',
         impactLevel: '',
@@ -1032,11 +1340,30 @@ function flowModal(usersByPosition, flowDefs, positionLabels, positionSortOrders
         selected: {},
         search: {},
         open: {},
+        summaryName: '',
+        summaryError: '',
+        evidences: [],
 
+        // Las personas por puesto son opcionales — basta con haber elegido un nivel.
         get canConfirm() {
-            if (this.removing) return true;
-            return this.positions.length > 0 &&
-                   this.positions.every(p => (this.selected[p.slug] || []).length > 0);
+            if (this.removing || this.directApproval) return true;
+            return this.positions.length > 0;
+        },
+
+        pickSummary(event) {
+            const file = event.target.files[0];
+            this.summaryError = '';
+            if (file && file.size > 20 * 1024 * 1024) {
+                this.summaryError = 'El documento no puede pesar más de 20 MB.';
+                this.clearSummary();
+                return;
+            }
+            this.summaryName = file ? file.name : '';
+        },
+
+        clearSummary() {
+            this.$refs.summaryInput.value = '';
+            this.summaryName = '';
         },
 
         filtered(slug) {
@@ -1055,15 +1382,20 @@ function flowModal(usersByPosition, flowDefs, positionLabels, positionSortOrders
             this.regulationName = detail.regulationName;
             this.impactLevel  = detail.impactLevel;
             this.levelLabel   = detail.levelLabel;
+            this.evidences    = detail.evidences || [];
+            this.directApproval = detail.impactLevel === '__approved';
             this.removing     = !detail.impactLevel;
 
             this.positions = [];
             this.selected  = {};
             this.search    = {};
             this.open      = {};
+            this.summaryError = '';
+            this.clearSummary();
 
             if (detail.impactLevel && flowDefs[detail.impactLevel]) {
-                const steps = flowDefs[detail.impactLevel];
+                // Proceso confidencial: sin importar el nivel, solo aprueba Consejo.
+                const steps = detail.restricted ? flowDefs.__restricted : flowDefs[detail.impactLevel];
                 const seen  = new Set();
 
                 Object.entries(steps).forEach(([step, stepDef]) => {

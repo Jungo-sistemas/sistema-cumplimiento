@@ -11,15 +11,36 @@ use Illuminate\Support\Facades\DB;
 
 class ProcessesDashboardController extends Controller
 {
+    // Prefijo del caché de este tablero — RegulationObserver lo reusa para poder invalidarlo
+    // al guardar/archivar/restaurar/eliminar un Regulation. Si se vuelve a subir la versión
+    // (v5 -> v6, por el motivo que sea), basta con cambiar esta constante: el observer
+    // automáticamente apunta a la misma clave, sin quedar desincronizado otra vez.
+    public const CACHE_PREFIX = 'dashboard:processes:v5:';
+
     public function index(Request $request)
     {
         $user = $request->user();
 
-        $scopeKey = $user->hasCompanyScope() ? "c{$user->company_id}" : "g{$user->group_id}";
+        // Este tablero es "Indicadores de procesos", solo para admins: quien solo es auditado va a
+        // Mi espacio y los demás (operativos, auditores) al Inicio de Gestión.
+        if ($user->isAuditeeOnly()) {
+            return redirect()->route('mi-espacio.home');
+        }
+        if (! $user->isAdmin()) {
+            return redirect()->route('gestion.home');
+        }
 
-        // v5 — excluye anexos de los conteos y gráficas
+        $scopeKey = match (true) {
+            $user->hasCompanyScope() => "c{$user->company_id}",
+            $user->hasMultipleCompanies() => 'm' . implode('-', $user->accessibleCompanyIds()),
+            default => "g{$user->group_id}",
+        };
+        // Quien ve procesos confidenciales tiene su propia caché: si no, sus números se le
+        // mostrarían a quien no los puede ver (o al revés).
+        $scopeKey .= $user->canSeeRestrictedProcesses() ? ':r' : '';
+
         [$stats, $recent, $chartData] = Cache::remember(
-            "dashboard:processes:v5:{$scopeKey}",
+            self::CACHE_PREFIX . $scopeKey,
             now()->addMinutes(15),
             function () use ($user) {
                 $query = Regulation::query()
@@ -29,6 +50,8 @@ class ProcessesDashboardController extends Controller
 
                 if ($user->hasCompanyScope()) {
                     $query->where('company_id', $user->company_id);
+                } elseif ($user->hasMultipleCompanies()) {
+                    $query->whereIn('company_id', $user->accessibleCompanyIds());
                 }
 
                 $stats = [
@@ -194,6 +217,7 @@ class ProcessesDashboardController extends Controller
             now()->addMinutes(2),
             fn () => RegulationApproval::where('user_id', $user->id)
                 ->where('status', 'pending')
+                ->whereHas('regulation')
                 ->with(['regulation.company', 'regulation.processType'])
                 ->get()
         );

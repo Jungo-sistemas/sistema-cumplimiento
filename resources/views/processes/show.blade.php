@@ -19,7 +19,7 @@
         <div class="flex items-start justify-between gap-6 flex-wrap">
             <div class="space-y-1 min-w-0 flex-1">
                 <div class="flex items-center gap-3 flex-wrap">
-                    <h1 class="text-2xl font-bold text-[#1A428A]">{{ $regulation->name }}</h1>
+                    <h1 class="text-2xl font-bold text-brand">{{ $regulation->name }}</h1>
 
                     @if($regulation->is_legacy)
                         <span class="inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded border bg-gray-100 text-gray-600 border-gray-300"
@@ -52,24 +52,38 @@
                     @if($regulation->code)
                         <span>Código: <span class="font-mono font-semibold text-gray-700">{{ $regulation->code }}</span></span>
                     @endif
-                    <span>Proceso: <span class="font-semibold text-gray-700">{{ $regulation->processType->name ?? '—' }}</span></span>
+                    <span>Proceso: <span class="font-semibold text-gray-700">{{ $regulation->processType->name ?? '—' }}</span>
+                        @if($regulation->company?->is_restricted)
+                            @include('processes.partials.restricted-badge')
+                        @endif
+                    </span>
                     @if($regulation->document_type)
                         <span>Tipo: <span class="font-semibold text-gray-700">{{ $regulation->document_type }}</span></span>
                     @endif
-                    @if(auth()->user()->hasGroupScope() && $regulation->company)
-                        <span>Empresa: <span class="font-semibold text-gray-700">{{ $regulation->company->name }}</span></span>
+                    @if((auth()->user()->picksProcessCompany()) && $regulation->company)
+                        <span>Empresa: <span class="font-semibold text-gray-700">{{ $regulation->company->procesos_name }}</span></span>
                     @endif
                 </div>
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
-                @if($regulation->isEditableBy(auth()->user()))
+                @if($regulation->isEditableBy(auth()->user()) && $regulation->onlyWizardEditFor(auth()->user()))
+                    {{-- Desactualizado + operativo: solo se actualiza contestando las preguntas (wizard) --}}
+                    <a href="{{ route('processes.edit', $regulation) }}"
+                       title="Documento desactualizado — actualízalo contestando las preguntas"
+                       class="px-4 py-2 rounded-md border border-brand bg-white text-brand font-semibold hover:bg-brand-50 text-sm flex items-center gap-1.5">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+                        </svg>
+                        Editar
+                    </a>
+                @elseif($regulation->isEditableBy(auth()->user()))
                     {{-- Dropdown Editar --}}
                     <div class="relative" x-data="{ open: false }">
                         <button type="button"
                                 @click="open = !open"
                                 @click.outside="open = false"
-                                class="px-4 py-2 rounded-md border border-[#1A428A] bg-white text-[#1A428A] font-semibold hover:bg-blue-50 text-sm flex items-center gap-1.5">
+                                class="px-4 py-2 rounded-md border border-brand bg-white text-brand font-semibold hover:bg-brand-50 text-sm flex items-center gap-1.5">
                             Editar
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 transition-transform duration-150" :class="open ? 'rotate-180' : ''" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
@@ -91,7 +105,7 @@
                                 </span>
                             @else
                                 <a href="{{ route('processes.editBasic', $regulation) }}"
-                                   class="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-[#1A428A]">
+                                   class="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-brand-50 hover:text-brand">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                         <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
                                     </svg>
@@ -99,7 +113,7 @@
                                 </a>
                             @endif
                             <a href="{{ route('processes.edit', $regulation) }}"
-                               class="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-[#1A428A] border-t border-gray-100">
+                               class="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-brand-50 hover:text-brand border-t border-gray-100">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
                                 </svg>
@@ -114,7 +128,7 @@
                     </span>
                 @elseif($regulation->canRequestAccessFrom(auth()->user()))
                     <form method="POST" action="{{ route('processes.requestAccess', $regulation) }}"
-                          onsubmit="return confirm('¿Enviar solicitud de acceso a los administradores de Procesos?');">
+                          data-confirm="¿Enviar solicitud de acceso a los administradores de Procesos?" data-confirm-button="Sí, enviar">
                         @csrf
                         <button type="submit"
                                 title="No eres responsable de este reglamento — pide que te agreguen para poder editarlo"
@@ -138,7 +152,7 @@
                     </button>
                 @endif
                 <a href="{{ route('processes.index', ['company_id' => $regulation->company_id]) }}"
-                   class="px-4 py-2 rounded-md border border-[#1A428A] bg-white text-[#1A428A] font-semibold hover:bg-blue-50 text-sm">
+                   class="px-4 py-2 rounded-md border border-brand bg-white text-brand font-semibold hover:bg-brand-50 text-sm">
                     Volver
                 </a>
             </div>
@@ -316,7 +330,7 @@
                         </td>
                         <td class="border border-gray-400 p-3 text-center w-[120px] align-middle">
                             <div class="text-xs font-bold text-gray-500 uppercase">CÓDIGO</div>
-                            <div class="font-mono font-bold text-[#1A428A] text-sm mt-0.5">{{ $regulation->code ?? '—' }}</div>
+                            <div class="font-mono font-bold text-brand text-sm mt-0.5">{{ $regulation->code ?? '—' }}</div>
                         </td>
                         <td class="border border-gray-400 p-3 text-center w-[80px] align-middle">
                             <div class="text-xs font-bold text-gray-500 uppercase">VERSIÓN</div>
@@ -347,13 +361,13 @@
 
                     {{-- OBJETIVO --}}
                     <div>
-                        <h3 class="font-bold text-[#1A428A] uppercase text-sm border-b-2 border-[#1A428A] pb-0.5 mb-2">OBJETIVO</h3>
+                        <h3 class="font-bold text-brand uppercase text-sm border-b-2 border-brand pb-0.5 mb-2">OBJETIVO</h3>
                         <div class="bg-gray-50 border border-gray-200 rounded p-3 text-sm text-gray-700 leading-relaxed whitespace-pre-line">{{ $d['resultado_esperado'] ?? '' }}</div>
                     </div>
 
                     {{-- ALCANCE --}}
                     <div>
-                        <h3 class="font-bold text-[#1A428A] uppercase text-sm border-b-2 border-[#1A428A] pb-0.5 mb-2">ALCANCE</h3>
+                        <h3 class="font-bold text-brand uppercase text-sm border-b-2 border-brand pb-0.5 mb-2">ALCANCE</h3>
                         @if(!empty($d['problema_resuelve']))
                             <div class="bg-gray-50 border border-gray-200 rounded p-3 text-sm text-gray-700 mb-3 leading-relaxed whitespace-pre-line">{{ $d['problema_resuelve'] }}</div>
                         @endif
@@ -380,7 +394,7 @@
                     {{-- TÓPICOS --}}
                     @if(!empty($d['requerimientos_normativos']))
                     <div>
-                        <h3 class="font-bold text-[#1A428A] uppercase text-sm border-b-2 border-[#1A428A] pb-0.5 mb-2">TÓPICOS</h3>
+                        <h3 class="font-bold text-brand uppercase text-sm border-b-2 border-brand pb-0.5 mb-2">TÓPICOS</h3>
                         <ul class="list-disc list-inside space-y-0.5 text-sm text-gray-700 ml-2">
                             @foreach($parseLines($d['requerimientos_normativos']) as $line)
                                 <li>{{ $line }}</li>
@@ -392,7 +406,7 @@
                     {{-- INDICADORES --}}
                     @if(!empty($d['indicador_proceso']) || !empty($d['indicador_resultado']))
                     <div>
-                        <h3 class="font-bold text-[#1A428A] uppercase text-sm border-b-2 border-[#1A428A] pb-0.5 mb-2">INDICADORES</h3>
+                        <h3 class="font-bold text-brand uppercase text-sm border-b-2 border-brand pb-0.5 mb-2">INDICADORES</h3>
                         <ul class="list-disc list-inside space-y-1 text-sm text-gray-700 ml-2">
                             @if(!empty($d['indicador_proceso']))
                                 <li><span class="font-medium">Proceso:</span> {{ $d['indicador_proceso'] }}</li>
@@ -413,11 +427,11 @@
                     {{-- DEFINICIONES Y ABREVIATURAS --}}
                     @if(!empty($d['terminos_abreviaturas']))
                     <div>
-                        <h3 class="font-bold text-[#1A428A] uppercase text-sm border-b-2 border-[#1A428A] pb-0.5 mb-2">DEFINICIONES Y ABREVIATURAS</h3>
+                        <h3 class="font-bold text-brand uppercase text-sm border-b-2 border-brand pb-0.5 mb-2">DEFINICIONES Y ABREVIATURAS</h3>
                         @php $terms = $parseTerms($d['terminos_abreviaturas']); @endphp
                         <table class="w-full border-collapse text-sm">
                             <thead>
-                                <tr class="bg-[#e8eef8]">
+                                <tr class="bg-brand-50">
                                     <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800 w-1/3">Término / Abreviatura</th>
                                     <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800">Definición</th>
                                 </tr>
@@ -441,7 +455,7 @@
                 </div>
 
                 {{-- ── Segunda "página": encabezado + descripción + historial + anexos ── --}}
-                <div class="border-t-4 border-[#1A428A]">
+                <div class="border-t-4 border-brand">
                     {{-- Repetir encabezado --}}
                     <table class="w-full border-collapse text-xs">
                         <tr>
@@ -455,7 +469,7 @@
                             </td>
                             <td class="border border-gray-400 p-3 text-center w-[120px] align-middle">
                                 <div class="text-xs font-bold text-gray-500 uppercase">CÓDIGO</div>
-                                <div class="font-mono font-bold text-[#1A428A] text-sm mt-0.5">{{ $regulation->code ?? '—' }}</div>
+                                <div class="font-mono font-bold text-brand text-sm mt-0.5">{{ $regulation->code ?? '—' }}</div>
                             </td>
                             <td class="border border-gray-400 p-3 text-center w-[80px] align-middle">
                                 <div class="text-xs font-bold text-gray-500 uppercase">VERSIÓN</div>
@@ -487,7 +501,7 @@
                         {{-- DESCRIPCIÓN DEL PROCESO / ACTIVIDADES --}}
                         @if(!empty($d['lista_actividades']) || !empty($d['que_detona']))
                         <div>
-                            <h3 class="font-bold text-[#1A428A] uppercase text-sm border-b-2 border-[#1A428A] pb-0.5 mb-2">DESCRIPCIÓN DEL PROCESO / ACTIVIDADES</h3>
+                            <h3 class="font-bold text-brand uppercase text-sm border-b-2 border-brand pb-0.5 mb-2">DESCRIPCIÓN DEL PROCESO / ACTIVIDADES</h3>
                             @if(!empty($d['que_detona']))
                                 <p class="font-medium text-gray-700 text-sm mb-1">Detonante:</p>
                                 <div class="bg-gray-50 border border-gray-200 rounded p-3 text-sm text-gray-700 mb-3 whitespace-pre-line">{{ $d['que_detona'] }}</div>
@@ -508,10 +522,10 @@
 
                         {{-- HISTORIAL DE REVISIONES Y CAMBIOS --}}
                         <div>
-                            <h3 class="font-bold text-[#1A428A] uppercase text-sm border-b-2 border-[#1A428A] pb-0.5 mb-2">HISTORIAL DE REVISIONES Y CAMBIOS</h3>
+                            <h3 class="font-bold text-brand uppercase text-sm border-b-2 border-brand pb-0.5 mb-2">HISTORIAL DE REVISIONES Y CAMBIOS</h3>
                             <table class="w-full border-collapse text-sm">
                                 <thead>
-                                    <tr class="bg-[#e8eef8]">
+                                    <tr class="bg-brand-50">
                                         <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800 w-16">Versión</th>
                                         <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800 w-24">Fecha</th>
                                         <th class="border border-gray-300 px-3 py-2 text-left font-semibold text-gray-800">Elaboró</th>
@@ -542,7 +556,7 @@
                         {{-- ANEXOS --}}
                         @if(!empty($d['procedimientos_relacionados']) || !empty($d['documentos_usados']))
                         <div>
-                            <h3 class="font-bold text-[#1A428A] uppercase text-sm border-b-2 border-[#1A428A] pb-0.5 mb-2">ANEXOS</h3>
+                            <h3 class="font-bold text-brand uppercase text-sm border-b-2 border-brand pb-0.5 mb-2">ANEXOS</h3>
                             <ol class="list-decimal list-inside space-y-1 text-sm text-gray-700 ml-2">
                                 @foreach($parseLines($d['procedimientos_relacionados'] ?? '') as $line)
                                     <li>{{ $line }}</li>
@@ -557,7 +571,7 @@
                         {{-- AVISO DE CONTROL --}}
                         @if(!empty($d['riesgos_errores']))
                         <div class="border-t border-gray-300 pt-3">
-                            <p class="text-sm text-gray-700"><span class="font-bold text-[#1A428A]">AVISO DE CONTROL:</span> {{ $d['riesgos_errores'] }}</p>
+                            <p class="text-sm text-gray-700"><span class="font-bold text-brand">AVISO DE CONTROL:</span> {{ $d['riesgos_errores'] }}</p>
                         </div>
                         @endif
 
@@ -594,19 +608,21 @@
                         {{ $apColor === 'green'  ? 'bg-green-50 text-green-700 border-green-200' : '' }}
                         {{ $apColor === 'yellow' ? 'bg-yellow-50 text-yellow-700 border-yellow-200' : '' }}
                         {{ $apColor === 'red'    ? 'bg-red-50 text-red-700 border-red-200' : '' }}
-                        {{ $apColor === 'blue'   ? 'bg-blue-50 text-blue-700 border-blue-200' : '' }}">
+                        {{ $apColor === 'blue'   ? 'bg-blue-50 text-blue-700 border-blue-200' : '' }}
+                        {{ $apColor === 'gray'   ? 'bg-gray-50 text-gray-600 border-gray-200' : '' }}">
                         <span class="h-2 w-2 rounded-full
                             {{ $apColor === 'green'  ? 'bg-green-500' : '' }}
                             {{ $apColor === 'yellow' ? 'bg-yellow-400' : '' }}
                             {{ $apColor === 'red'    ? 'bg-red-500' : '' }}
-                            {{ $apColor === 'blue'   ? 'bg-blue-500' : '' }}">
+                            {{ $apColor === 'blue'   ? 'bg-blue-500' : '' }}
+                            {{ $apColor === 'gray'   ? 'bg-gray-400' : '' }}">
                         </span>
                         {{ $regulation->approvalStatusLabel() }}
                     </span>
                     <span class="text-xs text-gray-400">Impacto: {{ $regulation->impactLevelLabel() }}</span>
                 </div>
                 <a href="{{ route('processes.flow', $regulation) }}"
-                   class="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                   class="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                     {{ $pendingApprovalForUser ? 'Ir al flujo' : 'Ver flujo' }}
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none"
                          viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -614,6 +630,12 @@
                     </svg>
                 </a>
             </div>
+
+            @if($regulation->approval_status === 'outdated')
+                <p class="mt-2 text-xs text-gray-400">
+                    Documento antiguo cargado de referencia — se reemplazará con una versión nueva más adelante. No tiene flujo de aprobación activo ni genera recordatorios.
+                </p>
+            @endif
         @elseif($regulation->approval_status === 'approved' && !$regulation->flow_locked)
             {{-- Documento cargado y aprobado externamente (sin flujo interno) --}}
             <div class="mt-8 flex items-start gap-4 rounded-xl border border-green-200 bg-green-50 px-5 py-4">
@@ -641,7 +663,7 @@
             @if(auth()->user()->isAdmin())
                 <div class="bg-white border rounded-xl overflow-hidden">
                     <div class="p-5 border-b">
-                        <div class="font-semibold text-[#1A428A]">
+                        <div class="font-semibold text-brand">
                             {{ $currentVersion ? 'Subir nueva versión' : 'Subir documento' }}
                         </div>
                         <div class="text-sm text-gray-500">
@@ -672,7 +694,7 @@
 
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-1">
-                                    Cambio / Modificación
+                                    Objetivo
                                 </label>
                                 <textarea name="change_description"
                                           rows="2"
@@ -689,14 +711,14 @@
                                     @foreach($users as $u)
                                         <option value="{{ $u->name }}"
                                                 @selected(old('responsible_name') === $u->name)>
-                                            {{ $u->name }}
+                                            {{ $u->name }}{{ $u->role ? ' — ' . $u->role->name : '' }}
                                         </option>
                                     @endforeach
                                 </select>
                             </div>
 
                             <button type="submit"
-                                    class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d]">
+                                    class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark">
                                 {{ $currentVersion ? 'Subir nueva versión' : 'Subir documento' }}
                             </button>
                         </form>
@@ -707,7 +729,7 @@
             {{-- Versión actual --}}
             <div class="bg-white border rounded-xl overflow-hidden">
                 <div class="p-5 border-b">
-                    <div class="font-semibold text-[#1A428A]">Versión actual</div>
+                    <div class="font-semibold text-brand">Versión actual</div>
                     <div class="text-sm text-gray-500">
                         La versión vigente. Las anteriores permanecen en el historial.
                     </div>
@@ -748,15 +770,19 @@
                             <div class="flex items-center gap-2 shrink-0">
                                 <a href="{{ route('regulation-versions.preview', $currentVersion) }}"
                                    target="_blank"
-                                   class="px-3 py-2 rounded-md border font-semibold text-sm bg-white text-[#1A428A] border-[#1A428A] hover:bg-blue-50">
+                                   class="px-3 py-2 rounded-md border font-semibold text-sm bg-white text-brand border-brand hover:bg-brand-50">
                                     Ver
                                 </a>
-                                <a href="{{ route('regulation-versions.download', $currentVersion) }}"
-                                   class="px-3 py-2 rounded-md border font-semibold text-sm bg-white text-[#1A428A] border-[#1A428A] hover:bg-blue-50">
-                                    Descargar
-                                </a>
+                                @if($regulation->allowsDownload())
+                                    <a href="{{ route('regulation-versions.download', $currentVersion) }}"
+                                       class="px-3 py-2 rounded-md border font-semibold text-sm bg-white text-brand border-brand hover:bg-brand-50">
+                                        Descargar
+                                    </a>
+                                @endif
                                 @if(auth()->user()->isAdmin() || auth()->user()->isOperative())
                                     @include('processes.partials.edit-version-button', ['regulation' => $regulation, 'currentVersion' => $currentVersion, 'editLock' => $editLock])
+                                @endif
+                                @if(auth()->user()->isAdmin())
                                     <button type="button"
                                             onclick="openDeleteModal(
                                                 '{{ route('regulation-versions.destroy', [$regulation, $currentVersion]) }}',
@@ -781,7 +807,7 @@
         {{-- Historial de versiones --}}
         <div class="mt-8 bg-white border rounded-xl overflow-hidden">
             <div class="p-5 border-b">
-                <div class="font-semibold text-[#1A428A]">Histórico de versiones</div>
+                <div class="font-semibold text-brand">Histórico de versiones</div>
                 <div class="text-sm text-gray-500">
                     Se conservan todas las versiones registradas del documento.
                 </div>
@@ -797,9 +823,10 @@
                         <div class="w-36 shrink-0 text-xs font-semibold text-gray-400 uppercase tracking-wide px-4">Acciones</div>
                     </div>
 
-                    <div class="space-y-3">
+                    <div class="space-y-3" x-data="{ page: 1, perPage: 5, total: {{ $versionHistory->count() }} }">
                         @foreach($versionHistory as $v)
-                            <div class="border rounded-xl overflow-hidden flex items-stretch">
+                            <div x-show="page === Math.ceil(({{ $loop->index }} + 1) / perPage)"
+                                 class="border rounded-xl overflow-hidden flex items-stretch">
 
                                 {{-- Info principal del documento --}}
                                 <div class="flex-1 p-4 min-w-0">
@@ -846,14 +873,16 @@
                                 <div class="w-36 shrink-0 border-l flex flex-col items-stretch justify-center gap-2 px-4 py-4">
                                     <a href="{{ route('regulation-versions.preview', $v) }}"
                                        target="_blank"
-                                       class="px-3 py-1.5 rounded-md border text-xs font-semibold text-center text-[#1A428A] border-[#1A428A] hover:bg-blue-50">
+                                       class="px-3 py-1.5 rounded-md border text-xs font-semibold text-center text-brand border-brand hover:bg-brand-50">
                                         Ver
                                     </a>
-                                    <a href="{{ route('regulation-versions.download', $v) }}"
-                                       class="px-3 py-1.5 rounded-md border text-xs font-semibold text-center text-[#1A428A] border-[#1A428A] hover:bg-blue-50">
-                                        Descargar
-                                    </a>
-                                    @if(auth()->user()->isAdmin() || auth()->user()->isOperative())
+                                    @if($regulation->allowsDownload())
+                                        <a href="{{ route('regulation-versions.download', $v) }}"
+                                           class="px-3 py-1.5 rounded-md border text-xs font-semibold text-center text-brand border-brand hover:bg-brand-50">
+                                            Descargar
+                                        </a>
+                                    @endif
+                                    @if(auth()->user()->isAdmin())
                                         <button type="button"
                                                 onclick="openDeleteModal(
                                                     '{{ route('regulation-versions.destroy', [$regulation, $v]) }}',
@@ -867,6 +896,28 @@
                                 </div>
                             </div>
                         @endforeach
+
+                        @if($versionHistory->count() > 5)
+                            <div class="flex items-center justify-between pt-3 mt-1 border-t border-gray-100">
+                                <button type="button"
+                                        @click="page = Math.max(1, page - 1)"
+                                        :disabled="page === 1"
+                                        :class="page === 1 ? 'opacity-40 cursor-not-allowed' : 'hover:bg-gray-50'"
+                                        class="px-3 py-1.5 rounded-md border border-gray-300 text-xs font-semibold text-gray-600">
+                                    Anterior
+                                </button>
+                                <span class="text-xs text-gray-500">
+                                    Página <span x-text="page"></span> de <span x-text="Math.ceil(total / perPage)"></span>
+                                </span>
+                                <button type="button"
+                                        @click="page = Math.min(Math.ceil(total / perPage), page + 1)"
+                                        :disabled="page >= Math.ceil(total / perPage)"
+                                        :class="page >= Math.ceil(total / perPage) ? 'opacity-40 cursor-not-allowed' : 'hover:bg-gray-50'"
+                                        class="px-3 py-1.5 rounded-md border border-gray-300 text-xs font-semibold text-gray-600">
+                                    Siguiente
+                                </button>
+                            </div>
+                        @endif
                     </div>
                 @else
                     <div class="rounded-lg border border-gray-200 bg-gray-50 p-4 text-gray-700 text-sm">
@@ -905,25 +956,28 @@
             <div class="flex border-b shrink-0">
                 <button type="button"
                         @click="tab = 'send'"
-                        :class="tab === 'send' ? 'border-b-2 border-[#1A428A] text-[#1A428A] font-semibold' : 'text-gray-500 hover:text-gray-700'"
+                        :class="tab === 'send' ? 'border-b-2 border-brand text-brand font-semibold' : 'text-gray-500 hover:text-gray-700'"
                         class="px-5 py-2.5 text-sm transition">
                     Enviar notificación
                 </button>
                 <button type="button"
                         @click="tab = 'track'"
-                        :class="tab === 'track' ? 'border-b-2 border-[#1A428A] text-[#1A428A] font-semibold' : 'text-gray-500 hover:text-gray-700'"
+                        :class="tab === 'track' ? 'border-b-2 border-brand text-brand font-semibold' : 'text-gray-500 hover:text-gray-700'"
                         class="px-5 py-2.5 text-sm transition flex items-center gap-1.5">
                     Quién lo vio
                     <span class="text-xs rounded-full px-1.5 py-0.5 font-medium"
                           :class="viewedCount > 0 ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'"
                           x-text="`${viewedCount}/${recipients.length}`"></span>
                 </button>
+                {{-- El QR abre el documento sin sesión: no aplica a procesos confidenciales. --}}
+                @unless($regulation->company?->is_restricted)
                 <button type="button"
                         @click="tab = 'qr'"
-                        :class="tab === 'qr' ? 'border-b-2 border-[#1A428A] text-[#1A428A] font-semibold' : 'text-gray-500 hover:text-gray-700'"
+                        :class="tab === 'qr' ? 'border-b-2 border-brand text-brand font-semibold' : 'text-gray-500 hover:text-gray-700'"
                         class="px-5 py-2.5 text-sm transition">
                     Código QR
                 </button>
+                @endunless
             </div>
 
             {{-- Pestaña: Enviar --}}
@@ -938,7 +992,7 @@
                             <input type="text"
                                    x-model="search"
                                    placeholder="Nombre o correo…"
-                                   class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A]">
+                                   class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand">
                         </div>
 
                         <div class="border rounded-lg divide-y">
@@ -948,7 +1002,7 @@
                                            name="user_ids[]"
                                            :value="u.id"
                                            x-model="selected"
-                                           class="rounded border-gray-300 text-[#1A428A] focus:ring-[#1A428A]">
+                                           class="rounded border-gray-300 text-brand focus:ring-brand">
                                     <div>
                                         <div class="text-sm font-medium text-gray-800" x-text="u.name"></div>
                                         <div class="text-xs text-gray-400" x-text="u.email"></div>
@@ -973,7 +1027,7 @@
                         </button>
                         <button type="submit"
                                 :disabled="selected.length === 0"
-                                :class="selected.length > 0 ? 'bg-[#1A428A] hover:bg-[#15356d] text-white' : 'bg-gray-200 text-gray-400 cursor-not-allowed'"
+                                :class="selected.length > 0 ? 'bg-brand hover:bg-brand-dark text-white' : 'bg-gray-200 text-gray-400 cursor-not-allowed'"
                                 class="px-5 py-2 rounded-md text-sm font-semibold transition">
                             Enviar notificación
                         </button>
@@ -1048,7 +1102,7 @@
                     </button>
                     <a href="{{ route('processes.qr', $regulation) }}"
                        target="_blank"
-                       class="px-5 py-2 rounded-md bg-[#1A428A] hover:bg-[#15356d] text-white text-sm font-semibold transition">
+                       class="px-5 py-2 rounded-md bg-brand hover:bg-brand-dark text-white text-sm font-semibold transition">
                         Generar / imprimir QR
                     </a>
                 </div>
@@ -1134,7 +1188,7 @@
                     <button id="deleteSubmitButton"
                             type="submit"
                             disabled
-                            class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold opacity-50 cursor-not-allowed">
+                            class="px-4 py-2 rounded-md bg-brand text-white font-semibold opacity-50 cursor-not-allowed">
                         Confirmar eliminación
                     </button>
                 </form>
@@ -1142,7 +1196,12 @@
         </div>
     </div>
 
-    @if(auth()->user()->isAdmin() && request('review_flow') && $regulation->flow_locked)
+    {{-- También para los que estaban aprobados sin flujo (cargados ya aprobados): al editarlos
+         (p. ej. solo para etiquetar personas/documentos) quedan en revisión sin aprobadores, y
+         aquí se decide si siguen aprobados o se les asigna flujo. --}}
+    @php $reviewHasFlow = (bool) $regulation->flow_locked; @endphp
+    @if(auth()->user()->isAdmin() && request('review_flow') && $regulation->approval_status === 'pending_review'
+        && ($reviewHasFlow || ! $regulation->impact_level))
     {{-- Datos PHP → JS sin tocar atributos HTML (evita que @json rompa x-data="") --}}
     <script>
     window.__rfData = {
@@ -1154,19 +1213,30 @@
     };
     </script>
 
+    @include('processes.partials.change-evidence-script')
+
     {{-- Modal unificado: detectar cambios → ¿mantener o cambiar flujo? → nivel + personas --}}
     <div x-data="reviewFlowModal('{{ $regulation->impact_level }}')">
 
         {{-- Formulario oculto para enviar a setFlow --}}
-        <form x-ref="flowForm" method="POST" action="{{ route('processes.setFlow', $regulation) }}">
+        <form x-ref="flowForm" id="reviewFlowForm" method="POST" action="{{ route('processes.setFlow', $regulation) }}" enctype="multipart/form-data">
             @csrf
             @method('PATCH')
             <input type="hidden" name="impact_level" :value="selectedLevel">
+            <input type="hidden" name="direct_approval" :value="directApproval ? 1 : 0">
+            <input type="file" name="change_summary" x-ref="summaryInput" class="hidden"
+                   accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
+                   @change="pickSummary($event)">
             <template x-for="pos in positions" :key="pos.slug">
                 <template x-for="u in (selected[pos.slug] || [])" :key="u.id">
                     <input type="hidden" :name="`users[${pos.slug}][]`" :value="u.id">
                 </template>
             </template>
+        </form>
+
+        {{-- Mantener el flujo: avisa a los aprobadores del paso 1 (el reinicio se hizo sin avisar) --}}
+        <form x-ref="keepForm" method="POST" action="{{ route('processes.keepFlow', $regulation) }}">
+            @csrf
         </form>
 
         {{-- Backdrop --}}
@@ -1180,37 +1250,53 @@
              class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
              style="display:none;">
 
-            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-auto overflow-hidden">
+            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl mx-auto overflow-hidden">
 
                 {{-- Header --}}
-                <div class="bg-[#1A428A] px-6 py-4 flex items-center justify-between">
+                <div class="bg-brand px-6 py-4 flex items-center justify-between">
                     <div>
                         <h3 class="text-white font-semibold text-base">Flujo de aprobación</h3>
                         <p class="text-blue-200 text-xs mt-0.5">Se detectaron cambios en el documento</p>
                     </div>
-                    <a href="{{ route('processes.show', $regulation) }}"
-                       class="text-blue-200 hover:text-white transition"
-                       title="Cerrar y mantener flujo">
+                    {{-- Sin flujo, cerrar no tiene a quién avisar: el documento queda en revisión y se
+                         decide después desde el listado (Asignar flujo / Aprobado sin flujo). --}}
+                    <button type="button" @click="$refs.keepForm.submit()"
+                            class="text-blue-200 hover:text-white transition"
+                            title="Cerrar y mantener flujo">
                         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                         </svg>
-                    </a>
+                    </button>
                 </div>
 
                 {{-- Etapa 1: ¿Mantener o cambiar? --}}
                 <div x-show="stage === 1" class="px-6 py-6">
                     <p class="text-sm text-gray-700 leading-relaxed">
-                        El flujo de aprobación fue configurado antes de esta edición.
-                        ¿Deseas mantenerlo igual o reconfigurarlo para reflejar los cambios?
+                        @if($reviewHasFlow)
+                            El flujo de aprobación fue configurado antes de esta edición.
+                            ¿Deseas mantenerlo igual o reconfigurarlo para reflejar los cambios?
+                            Si es un cambio menor, puedes marcarlo como aprobado sin pasar por el flujo.
+                        @else
+                            Este documento no tiene flujo de aprobación asignado.
+                            Si el cambio fue menor (por ejemplo, etiquetar personas o documentos), déjalo aprobado;
+                            si no, asígnale un flujo.
+                        @endif
                     </p>
-                    <div class="mt-6 flex justify-end gap-3">
-                        <a href="{{ route('processes.show', $regulation) }}"
-                           class="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700 font-medium hover:bg-gray-100 transition">
-                            Mantener flujo actual
-                        </a>
+                    {{-- Todas las opciones en una sola fila, del mismo ancho --}}
+                    <div class="mt-6 grid gap-2 {{ $reviewHasFlow ? 'sm:grid-cols-3' : 'sm:grid-cols-2' }}">
+                        <button type="button" @click="approveDirectly()"
+                                class="px-3 py-2 rounded-lg border border-green-300 text-sm text-green-700 font-medium hover:bg-green-50 transition whitespace-nowrap">
+                            {{ $reviewHasFlow ? 'Aprobado (sin flujo)' : 'Mantener aprobado' }}
+                        </button>
+                        @if($reviewHasFlow)
+                            <button type="button" @click="$refs.keepForm.submit()"
+                                    class="px-3 py-2 rounded-lg border border-gray-300 text-sm text-gray-700 font-medium hover:bg-gray-100 transition whitespace-nowrap">
+                                Mantener flujo actual
+                            </button>
+                        @endif
                         <button type="button" @click="goStage2()"
-                                class="px-4 py-2 rounded-lg bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d] transition">
-                            Cambiar flujo
+                                class="px-3 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition whitespace-nowrap">
+                            {{ $reviewHasFlow ? 'Cambiar flujo' : 'Asignar flujo' }}
                         </button>
                     </div>
                 </div>
@@ -1223,12 +1309,23 @@
                         <div>
                             <label class="block text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1.5">Nivel de impacto</label>
                             <select x-model="selectedLevel" @change="buildPositions()"
-                                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:border-[#1A428A] focus:ring-1 focus:ring-[#1A428A]">
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand">
+                                <option value="" disabled>— Selecciona un nivel —</option>
                                 @foreach(\App\Models\Regulation::IMPACT_LEVELS as $lvlKey => $lvlLabel)
                                     <option value="{{ $lvlKey }}">{{ $lvlLabel }}</option>
                                 @endforeach
                             </select>
                         </div>
+
+                        @include('processes.partials.flow-change-summary')
+                        @include('processes.partials.flow-change-evidences', [
+                            'formId'   => 'reviewFlowForm',
+                            'existing' => \Illuminate\Support\Js::from($regulation->changeEvidences->map(fn ($e) => ['id' => $e->id, 'name' => $e->original_name])),
+                        ])
+
+                        <p class="text-xs text-gray-500">
+                            Asignar personas es opcional. Si eliges a alguien, los pasos que dejes sin nadie se saltan y el flujo sigue con el siguiente que sí tenga personas (por ejemplo, solo Gerente y Dirección). Si no eliges a nadie, aprueba cualquiera de cada puesto.
+                        </p>
 
                         {{-- Personas por puesto --}}
                         <template x-for="pos in positions" :key="pos.slug">
@@ -1237,8 +1334,8 @@
                                     <label class="text-xs font-semibold text-gray-700" x-text="pos.label"></label>
                                     <span x-show="!pos.requiresAll" class="text-xs text-gray-400 font-normal">(cualquiera basta)</span>
                                     <span class="ml-auto text-xs"
-                                          :class="(selected[pos.slug]||[]).length > 0 ? 'text-green-600' : 'text-red-400'"
-                                          x-text="(selected[pos.slug]||[]).length > 0 ? (selected[pos.slug]||[]).length + ' asignado(s)' : 'Requerido'"></span>
+                                          :class="(selected[pos.slug]||[]).length > 0 ? 'text-green-600' : 'text-gray-400'"
+                                          x-text="(selected[pos.slug]||[]).length > 0 ? (selected[pos.slug]||[]).length + ' asignado(s)' : 'Opcional'"></span>
                                 </div>
                                 <div x-show="(selected[pos.slug]||[]).length > 0" class="flex flex-wrap gap-1.5 mb-2">
                                     <template x-for="u in (selected[pos.slug]||[])" :key="u.id">
@@ -1259,14 +1356,14 @@
                                            @focus="open[pos.slug] = true"
                                            @input="open[pos.slug] = true"
                                            @keydown.escape="open[pos.slug] = false; search[pos.slug] = ''"
-                                           class="w-full rounded-lg border border-gray-300 text-sm px-3 py-2 focus:outline-none focus:border-[#1A428A] focus:ring-1 focus:ring-[#1A428A]">
+                                           class="w-full rounded-lg border border-gray-300 text-sm px-3 py-2 focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand">
                                     <div x-show="open[pos.slug] && filtered(pos.slug).length > 0"
                                          @click.outside="open[pos.slug] = false"
                                          class="absolute z-30 mt-1 w-full bg-white border border-gray-200 rounded-lg shadow-lg max-h-40 overflow-y-auto">
                                         <template x-for="u in filtered(pos.slug)" :key="u.id">
                                             <button type="button" @click="selectUser(pos.slug, u)"
-                                                    class="w-full text-left px-3 py-2 text-sm hover:bg-blue-50 flex items-center gap-2">
-                                                <span class="h-6 w-6 rounded-full bg-[#1A428A] text-white text-xs flex items-center justify-center shrink-0"
+                                                    class="w-full text-left px-3 py-2 text-sm hover:bg-brand-50 flex items-center gap-2">
+                                                <span class="h-6 w-6 rounded-full bg-brand text-white text-xs flex items-center justify-center shrink-0"
                                                       x-text="u.name.charAt(0).toUpperCase()"></span>
                                                 <div>
                                                     <div class="font-medium text-gray-800" x-text="u.name"></div>
@@ -1292,13 +1389,14 @@
                             Atrás
                         </button>
                         <div class="flex gap-3">
-                            <a href="{{ route('processes.show', $regulation) }}"
-                               class="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700 font-medium hover:bg-gray-100 transition">
+                            <button type="button" @click="$refs.keepForm.submit()"
+                                    title="Cancelar y mantener el flujo actual"
+                                    class="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700 font-medium hover:bg-gray-100 transition">
                                 Cancelar
-                            </a>
+                            </button>
                             <button type="button" @click="confirmFlow()"
                                     :disabled="!canConfirm"
-                                    :class="canConfirm ? 'bg-[#1A428A] hover:bg-[#15356d] text-white' : 'bg-gray-200 text-gray-400 cursor-not-allowed'"
+                                    :class="canConfirm ? 'bg-brand hover:bg-brand-dark text-white' : 'bg-gray-200 text-gray-400 cursor-not-allowed'"
                                     class="px-4 py-2 rounded-lg text-sm font-semibold transition">
                                 Confirmar flujo
                             </button>
@@ -1318,14 +1416,16 @@
          JS para mostrarse, aparece desde el primer render, tapando la ficha de inmediato. --}}
     @if(request('open_pdf') && $currentVersion)
     <div id="pdfOverlay" class="fixed inset-0 z-[60] flex flex-col bg-gray-900">
-        <div class="flex items-center justify-between px-4 py-2 bg-[#1A428A] text-white shrink-0">
+        <div class="flex items-center justify-between px-4 py-2 bg-brand text-white shrink-0">
             <span class="font-semibold text-sm truncate">
                 {{ $currentVersion->original_name ?? basename($currentVersion->file_path) }}
                 <span class="ml-2 text-blue-200 text-xs font-normal">v{{ $currentVersion->version_number }}</span>
             </span>
             <div class="flex items-center gap-3 shrink-0 ml-4">
-                <a href="{{ route('regulation-versions.download', $currentVersion) }}"
-                   class="text-blue-200 hover:text-white text-sm">Descargar</a>
+                @if($regulation->allowsDownload())
+                    <a href="{{ route('regulation-versions.download', $currentVersion) }}"
+                       class="text-blue-200 hover:text-white text-sm">Descargar</a>
+                @endif
                 <button type="button" onclick="closePdfOverlay()"
                         class="text-blue-200 hover:text-white" title="Cerrar">
                     <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -1399,10 +1499,39 @@
             selected:  {},
             search:    {},
             open:      {},
+            summaryName:  '',
+            summaryError: '',
+            directApproval: false,
 
+            // Las personas por puesto son opcionales — basta con haber elegido un nivel.
             get canConfirm() {
-                return this.positions.length > 0 &&
-                       this.positions.every(p => (this.selected[p.slug] || []).length > 0);
+                return this.positions.length > 0;
+            },
+
+            async approveDirectly() {
+                const ok = await window.vigiaConfirm(
+                    'El documento quedará aprobado sin pasar por el flujo. No se enviarán correos a los aprobadores.',
+                    { title: 'Marcar como aprobado', confirmText: 'Sí, aprobar' }
+                );
+                if (!ok) return;
+                this.directApproval = true;
+                this.$nextTick(() => this.$refs.flowForm.submit());
+            },
+
+            pickSummary(event) {
+                const file = event.target.files[0];
+                this.summaryError = '';
+                if (file && file.size > 20 * 1024 * 1024) {
+                    this.summaryError = 'El documento no puede pesar más de 20 MB.';
+                    this.clearSummary();
+                    return;
+                }
+                this.summaryName = file ? file.name : '';
+            },
+
+            clearSummary() {
+                this.$refs.summaryInput.value = '';
+                this.summaryName = '';
             },
 
             buildPositions() {

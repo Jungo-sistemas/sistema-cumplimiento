@@ -8,17 +8,17 @@
 
     {{-- HEADER --}}
     <div class="flex items-center justify-between">
-        <h1 class="text-2xl font-semibold text-[#1A428A]">Documentos</h1>
+        <h1 class="text-2xl font-semibold text-brand">Documentos</h1>
         <div class="flex items-center gap-3">
             @if($user->isAdmin() || $user->isOperative())
                 <button type="button"
                         x-data
                         @click="$dispatch('open-modal', 'create-document')"
-                        class="px-4 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                        class="px-4 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                     + Nuevo documento
                 </button>
                 <a href="{{ route('documents.report.weekly') }}"
-                   class="flex items-center gap-2 px-5 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                   class="flex items-center gap-2 px-5 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none"
                          viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round"
@@ -29,7 +29,7 @@
             @endif
             @if($user->isAdmin())
                 <a href="{{ route('documents.trash.index') }}"
-                   class="flex items-center gap-2 px-5 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                   class="flex items-center gap-2 px-5 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none"
                          viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
                         <path stroke-linecap="round" stroke-linejoin="round"
@@ -45,7 +45,7 @@
     <form method="GET" action="{{ route('documents.index') }}"
           class="mt-4 flex flex-wrap items-end gap-3">
 
-        @if($user->hasGroupScope())
+        @if(($user->hasGroupScope() || $user->hasMultipleCompanies()))
             <div class="min-w-[180px]">
                 <label class="block text-xs text-gray-500 mb-1">Empresa</label>
                 <select name="company_id" class="w-full rounded-md border-gray-300 text-sm">
@@ -56,6 +56,16 @@
                             {{ $company->name }}
                         </option>
                     @endforeach
+                    @if($otrasCompanies->isNotEmpty())
+                        <optgroup label="Otras empresas">
+                            @foreach($otrasCompanies as $company)
+                                <option value="{{ $company->id }}"
+                                    @selected((string) request('company_id', $selectedCompanyId) === (string) $company->id)>
+                                    {{ $company->name }}
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @endif
                 </select>
             </div>
         @endif
@@ -70,17 +80,6 @@
             </select>
         </div>
 
-        <div class="min-w-[180px]">
-            <label class="block text-xs text-gray-500 mb-1">Vigencia</label>
-            <select name="vigencia" class="w-full rounded-md border-gray-300 text-sm">
-                <option value="">Todas</option>
-                <option value="vigente" @selected($selectedVigencia === 'vigente')>Vigente</option>
-                <option value="por_vencer" @selected($selectedVigencia === 'por_vencer')>Por vencer</option>
-                <option value="vencido" @selected($selectedVigencia === 'vencido')>Vencido</option>
-                <option value="sin_vencimiento" @selected($selectedVigencia === 'sin_vencimiento')>Sin vencimiento</option>
-            </select>
-        </div>
-
         <div class="flex-1 min-w-[200px] max-w-sm">
             <label class="block text-xs text-gray-500 mb-1">Buscar</label>
             <input type="text"
@@ -91,7 +90,7 @@
         </div>
 
         <button type="submit"
-                class="px-5 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                class="px-5 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
             Filtrar
         </button>
 
@@ -115,24 +114,28 @@
 
                 <thead class="bg-gray-50 border-b border-gray-200">
                     <tr class="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                        <th class="text-left px-4 py-3">Nombre del Documento</th>
-                        @if($user->hasGroupScope())
-                            <th class="text-left px-4 py-3">Empresa</th>
+                        <th class="text-left px-3 2xl:px-4 py-3 min-w-[240px]">Nombre del Documento</th>
+                        @if(($user->hasGroupScope() || $user->hasMultipleCompanies()))
+                            <th class="text-left px-3 2xl:px-4 py-3">Empresa</th>
                         @endif
-                        <th class="text-left px-4 py-3">Referencia / Oficio</th>
-                        <th class="text-left px-4 py-3">Fecha</th>
-                        <th class="text-left px-4 py-3">Vencimiento</th>
-                        <th class="text-left px-4 py-3">Tipo</th>
-                        <th class="text-left px-4 py-3">Responsable</th>
-                        <th class="text-left px-4 py-3">Archivo</th>
-                        <th class="px-4 py-3"></th>
+                        <th class="text-left px-3 2xl:px-4 py-3">Referencia / Oficio</th>
+                        <th class="text-left px-3 2xl:px-4 py-3">Fecha</th>
+                        <th class="text-left px-3 2xl:px-4 py-3">Vencimiento</th>
+                        <th class="text-left px-3 2xl:px-4 py-3">Tipo</th>
+                        <th class="text-left px-3 2xl:px-4 py-3">Responsables</th>
+                        <th class="hidden 2xl:table-cell text-left px-3 2xl:px-4 py-3">Archivo</th>
+                        <th class="px-3 2xl:px-4 py-3"></th>
                     </tr>
                 </thead>
 
                 <tbody>
                     @forelse($documents as $document)
                         @php
-                            $version = $document->currentVersion;
+                            // Un documento puede tener varios archivos vigentes a la vez; la fila
+                            // muestra el más reciente como referencia y el badge de Archivo avisa
+                            // si hay más de uno.
+                            $currentVersions = $document->currentVersions;
+                            $version = $currentVersions->first();
                             $isExpired = $document->isExpired();
                             $isNearExpiration = !$isExpired && $document->isNearExpiration();
                         @endphp
@@ -141,29 +144,29 @@
                             ondblclick="window.location.href='{{ route('documents.show', $document) }}'">
 
                             {{-- Nombre --}}
-                            <td class="px-4 py-3">
+                            <td class="px-3 2xl:px-4 py-3">
                                 <div class="font-medium text-gray-900">{{ $document->name }}</div>
                             </td>
 
                             {{-- Empresa --}}
-                            @if($user->hasGroupScope())
-                                <td class="px-4 py-3">
+                            @if(($user->hasGroupScope() || $user->hasMultipleCompanies()))
+                                <td class="px-3 2xl:px-4 py-3">
                                     {{ $document->company?->name ?? '—' }}
                                 </td>
                             @endif
 
                             {{-- Referencia / Oficio --}}
-                            <td class="px-4 py-3">
+                            <td class="px-3 2xl:px-4 py-3">
                                 {{ $document->reference ?? '—' }}
                             </td>
 
                             {{-- Fecha (issued_at de la versión actual) --}}
-                            <td class="px-4 py-3 whitespace-nowrap">
+                            <td class="px-3 2xl:px-4 py-3 whitespace-nowrap">
                                 {{ $version?->issued_at?->format('d/m/Y') ?? '—' }}
                             </td>
 
                             {{-- Vencimiento --}}
-                            <td class="px-4 py-3 whitespace-nowrap">
+                            <td class="px-3 2xl:px-4 py-3 whitespace-nowrap">
                                 @if($version?->valid_until)
                                     <span class="font-medium
                                         @if($isExpired) text-red-600
@@ -183,20 +186,24 @@
                             </td>
 
                             {{-- Tipo de Documento --}}
-                            <td class="px-4 py-3">
+                            <td class="px-3 2xl:px-4 py-3">
                                 {{ $document->document_type ?? '—' }}
                             </td>
 
-                            {{-- Responsable --}}
-                            <td class="px-4 py-3">
-                                {{ $document->responsible_name ?? '—' }}
+                            {{-- Responsables --}}
+                            <td class="px-3 2xl:px-4 py-3">
+                                @forelse($document->responsibleNames() as $responsible)
+                                    <div class="whitespace-nowrap">{{ $responsible }}</div>
+                                @empty
+                                    —
+                                @endforelse
                             </td>
 
                             {{-- Archivo --}}
-                            <td class="px-4 py-3">
-                                @if($version && $version->file_path)
+                            <td class="hidden 2xl:table-cell px-3 2xl:px-4 py-3">
+                                @if($currentVersions->isNotEmpty())
                                     <span class="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-700">
-                                        ✓ Disponible
+                                        Disponible{{ $currentVersions->count() > 1 ? ' (' . $currentVersions->count() . ')' : '' }}
                                     </span>
                                 @else
                                     <span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-500">
@@ -206,7 +213,7 @@
                             </td>
 
                             {{-- Acción --}}
-                            <td class="px-4 py-3 text-right" ondblclick="event.stopPropagation()">
+                            <td class="px-3 2xl:px-4 py-3 text-right" ondblclick="event.stopPropagation()">
                                 <div class="flex items-center justify-end gap-4">
                                     <a href="{{ route('documents.show', $document) }}"
                                        class="font-semibold text-blue-600 hover:underline whitespace-nowrap">
@@ -219,7 +226,7 @@
                                             @method('DELETE')
                                             <button type="submit"
                                                     class="font-semibold text-red-500 hover:text-red-700"
-                                                    onclick="return confirm('¿Mover «{{ addslashes($document->name) }}» a la papelera? Podrás restaurarlo en los próximos 2 meses.')">
+                                                    data-confirm="¿Mover «{{ $document->name }}» a la papelera? Podrás restaurarlo en los próximos 2 meses." data-confirm-danger data-confirm-button="Sí, mover">
                                                 Eliminar
                                             </button>
                                         </form>
@@ -230,7 +237,7 @@
                         </tr>
                     @empty
                         <tr class="border-t">
-                            <td colspan="{{ $user->hasGroupScope() ? 9 : 8 }}"
+                            <td colspan="{{ ($user->hasGroupScope() || $user->hasMultipleCompanies()) ? 9 : 8 }}"
                                 class="px-6 py-6 text-center text-gray-500">
                                 No se encontraron documentos con los filtros seleccionados.
                             </td>
@@ -255,18 +262,18 @@
                   action="{{ route('documents.store') }}"
                   x-data
                   x-init="$nextTick(() => {
-                      initPersonPicker($refs.responsibleUser, { multiple: false });
+                      initPersonPicker($refs.responsibleUser);
                       initPersonPicker($refs.authorizedUsers);
                   })"
                   class="p-6">
                 @csrf
 
-                <h2 class="text-lg font-semibold text-[#1A428A] mb-4">Nuevo documento</h2>
+                <h2 class="text-lg font-semibold text-brand mb-4">Nuevo documento</h2>
 
                 <div class="space-y-4">
 
                     {{-- Empresa --}}
-                    @if($user->hasGroupScope() && $companies->isNotEmpty())
+                    @if(($user->hasGroupScope() || $user->hasMultipleCompanies()) && ($companies->isNotEmpty() || $otrasCompanies->isNotEmpty()))
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">
                                 Empresa <span class="text-red-500">*</span>
@@ -280,6 +287,16 @@
                                         {{ $company->name }}
                                     </option>
                                 @endforeach
+                                @if($otrasCompanies->isNotEmpty())
+                                    <optgroup label="Otras empresas">
+                                        @foreach($otrasCompanies as $company)
+                                            <option value="{{ $company->id }}"
+                                                @selected(old('company_id', $selectedCompanyId) == $company->id)>
+                                                {{ $company->name }}
+                                            </option>
+                                        @endforeach
+                                    </optgroup>
+                                @endif
                             </select>
                             @if($errors->createDocument->has('company_id'))
                                 <p class="text-sm text-red-600 mt-1">{{ $errors->createDocument->first('company_id') }}</p>
@@ -299,6 +316,20 @@
                                class="w-full rounded-md border-gray-300 text-sm focus:border-blue-600 focus:ring-blue-600">
                         @if($errors->createDocument->has('name'))
                             <p class="text-sm text-red-600 mt-1">{{ $errors->createDocument->first('name') }}</p>
+                        @endif
+                    </div>
+
+                    {{-- Descripción --}}
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            Descripción
+                        </label>
+                        <textarea name="description"
+                                  rows="2"
+                                  placeholder="Detalle o texto largo del documento (opcional)"
+                                  class="w-full rounded-md border-gray-300 text-sm focus:border-blue-600 focus:ring-blue-600">{{ old('description') }}</textarea>
+                        @if($errors->createDocument->has('description'))
+                            <p class="text-sm text-red-600 mt-1">{{ $errors->createDocument->first('description') }}</p>
                         @endif
                     </div>
 
@@ -345,17 +376,16 @@
                         @endif
                     </div>
 
-                    {{-- Responsable --}}
+                    {{-- Responsables (uno o varios) --}}
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">
-                            Responsable
+                            Responsables
                         </label>
-                        <select name="responsible_name" x-ref="responsibleUser">
-                            <option value="">— Seleccionar usuario —</option>
+                        <select name="responsible_names[]" multiple x-ref="responsibleUser">
                             @foreach($users as $u)
                                 <option value="{{ $u->name }}"
-                                        @selected(old('responsible_name') === $u->name)>
-                                    {{ $u->name }}
+                                        @selected(in_array($u->name, old('responsible_names', []), true))>
+                                    {{ $u->name }}{{ $u->role ? ' — ' . $u->role->name : '' }}
                                 </option>
                             @endforeach
                         </select>
@@ -367,13 +397,13 @@
                             Accesos Autorizados
                         </label>
                         <p class="text-xs text-gray-500 mb-2">
-                            Busca y agrega las personas que tienen acceso autorizado a este documento.
+                            Busca y agrega las personas que tienen acceso autorizado a este documento. También puedes buscar por tipo de rol.
                         </p>
                         <select name="authorized_user_ids[]" multiple x-ref="authorizedUsers">
                             @foreach($groupUsers as $u)
                                 <option value="{{ $u->id }}"
                                     @selected(in_array($u->id, old('authorized_user_ids', [])))>
-                                    {{ $u->name }}
+                                    {{ $u->name }}{{ $u->role ? ' — ' . $u->role->name : '' }}
                                 </option>
                             @endforeach
                         </select>
@@ -388,7 +418,7 @@
                         Cancelar
                     </button>
                     <button type="submit"
-                            class="px-4 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                            class="px-4 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                         Guardar
                     </button>
                 </div>

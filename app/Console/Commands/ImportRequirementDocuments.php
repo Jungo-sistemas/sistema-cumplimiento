@@ -30,6 +30,14 @@ class ImportRequirementDocuments extends Command
 
     private const YEAR_PATTERN = '/\s+((?:19|20)\d{2})\s*$/u';
 
+    // Año seguido de un número de entrega dentro del mismo año (p. ej. "2024-1"/"2024-2" cuando
+    // hay más de un dictamen/documento del mismo tipo entregado el mismo año — construcción por
+    // etapas, revisiones semestrales sin la palabra "sem.", etc.). El número de entrega no se usa
+    // para ordenar (no hay forma confiable de saber cuál es más reciente solo por el dígito), así
+    // que ambas quedan con el mismo año y se desempatan por fecha de modificación del archivo,
+    // igual que ya pasa entre archivos sin período detectado.
+    private const YEAR_SEQUENCE_PATTERN = '/\s+((?:19|20)\d{2})-\d{1,2}\s*$/u';
+
     private const PAREN_SUFFIX_PATTERN = '/\s*\([^)]*\)\s*$/u';
 
     public function handle(): int
@@ -342,6 +350,14 @@ class ImportRequirementDocuments extends Command
             }
         }
 
+        if (preg_match(self::YEAR_SEQUENCE_PATTERN, $baseName, $m)) {
+            $stripped = trim(preg_replace(self::YEAR_SEQUENCE_PATTERN, '', $baseName, 1));
+            $normalizedStripped = $this->normalize($stripped);
+            if (isset($catalog[$normalizedStripped])) {
+                return ['template' => $catalog[$normalizedStripped], 'year' => (int) $m[1], 'semester' => null];
+            }
+        }
+
         if (preg_match(self::YEAR_PATTERN, $baseName, $m)) {
             $stripped = trim(preg_replace(self::YEAR_PATTERN, '', $baseName, 1));
             $normalizedStripped = $this->normalize($stripped);
@@ -608,10 +624,17 @@ class ImportRequirementDocuments extends Command
         try {
             return Carbon::createFromFormat('d-m-Y', $value)->startOfDay();
         } catch (\Exception) {
+            // Mismo criterio día/mes/año que el formato con guiones, pero con "/" — el proveedor
+            // a veces mezcla ambos separadores en el mismo CSV. Sin esto, Carbon::parse() de abajo
+            // interpreta "08/09/2026" al estilo estadounidense (mes/día) en vez de día/mes.
             try {
-                return Carbon::parse($value)->startOfDay();
+                return Carbon::createFromFormat('d/m/Y', $value)->startOfDay();
             } catch (\Exception) {
-                return null;
+                try {
+                    return Carbon::parse($value)->startOfDay();
+                } catch (\Exception) {
+                    return null;
+                }
             }
         }
     }

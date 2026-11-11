@@ -23,11 +23,13 @@ class ProcessReportController extends Controller
 
         if ($user->hasCompanyScope()) {
             $query->where('company_id', $user->company_id);
+        } elseif ($user->hasMultipleCompanies()) {
+            $query->whereIn('company_id', $user->accessibleCompanyIds());
         }
 
         $regulations = $query
             ->with([
-                'company:id,name',
+                'company:id,name,process_name',
                 'processType:id,name',
                 'creator:id,name',
                 'currentVersion',
@@ -82,7 +84,7 @@ class ProcessReportController extends Controller
                 fputcsv($handle, [
                     $r->code                        ?? '—',
                     $r->name,
-                    $r->company?->name              ?? '—',
+                    $r->company?->procesos_name     ?? '—',
                     $r->processType?->name          ?? '—',
                     $r->document_type               ?? '—',
                     $r->impactLevelLabel()           ?: '—',

@@ -28,6 +28,17 @@ class RegulationDocxBodyBuilder
 {
     private const IMG_PATTERN = '/<img\b[^>]*\bsrc="data:image\/(\w+);base64,([^"]+)"[^>]*\/?>/i';
 
+    // Área útil de la hoja (carta, márgenes de 1in a los lados; arriba va el encabezado): una
+    // imagen más grande se reduce a esto conservando su proporción.
+    private const MAX_WIDTH_PT = 468;
+    private const MAX_HEIGHT_PT = 600;
+
+    /**
+     * Cada imagen del cuerpo se inserta aparte (ver comentario de la clase). Los .docx subidos a mano
+     * y reconstruidos en el editor pueden traer varias, con el tamaño en style="width:…px;height:…px"
+     * en vez de atributos — antes solo se tomaba la primera y solo de los atributos, y el resto pasaba
+     * por addHtml() a su tamaño original, más ancho que la hoja, y LibreOffice lo aplastaba.
+     */
     public function apply(Section $section, string $html): void
     {
         if (! preg_match(self::IMG_PATTERN, $html, $match, PREG_OFFSET_CAPTURE)) {
@@ -44,15 +55,63 @@ class RegulationDocxBodyBuilder
         $before = substr($html, 0, $offset);
         $after = substr($html, $offset + strlen($tag));
 
-        if ($before !== '') {
+        [$before, $after] = $this->balanceAroundImage($before, $after);
+
+        if (trim($before) !== '') {
             WordHtml::addHtml($section, $before, false, false);
         }
 
         $this->addImageInPt($section, $tag, $base64, $extension);
 
-        if ($after !== '') {
-            WordHtml::addHtml($section, $after, false, false);
+        if (trim($after) !== '') {
+            $this->apply($section, $after);
         }
+    }
+
+    /**
+     * Al cortar el HTML en el <img>, cada mitad debe ser XML válido para addHtml(). El editor deja
+     * el diagrama dentro de un párrafo (<p style="text-align:center"><img></p>), y cortar ahí
+     * dejaba un <p> sin cerrar en una mitad y un </p> suelto en la otra (error 500 al guardar).
+     * Primero se quitan los envoltorios que solo contienen la imagen; si alguno trae más texto,
+     * se cierra antes de la imagen y se vuelve a abrir después.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function balanceAroundImage(string $before, string $after): array
+    {
+        while (preg_match('/<([a-z][a-z0-9]*)\b[^>]*>\s*$/i', $before, $open)
+            && preg_match('/^\s*<\/' . preg_quote($open[1], '/') . '\s*>/i', $after, $close)
+        ) {
+            $before = substr($before, 0, -strlen($open[0]));
+            $after = substr($after, strlen($close[0]));
+        }
+
+        $stack = [];
+        preg_match_all('/<(\/?)([a-z][a-z0-9]*)\b[^>]*?(\/?)>/i', $before, $tags, PREG_SET_ORDER);
+        foreach ($tags as $t) {
+            $name = strtolower($t[2]);
+            if ($t[3] === '/' || in_array($name, ['br', 'hr', 'img', 'col', 'input', 'meta'], true)) {
+                continue;
+            }
+            if ($t[1] === '/') {
+                // Cierra la última apertura con ese nombre (HTML del editor, bien anidado).
+                for ($i = count($stack) - 1; $i >= 0; $i--) {
+                    if ($stack[$i]['name'] === $name) {
+                        array_splice($stack, $i);
+                        break;
+                    }
+                }
+            } else {
+                $stack[] = ['name' => $name, 'open' => $t[0]];
+            }
+        }
+
+        foreach (array_reverse($stack) as $t) {
+            $before .= '</' . $t['name'] . '>';
+        }
+        $after = implode('', array_column($stack, 'open')) . $after;
+
+        return [$before, $after];
     }
 
     private function addImageInPt(Section $section, string $tag, string $base64, string $extension): void
@@ -61,10 +120,9 @@ class RegulationDocxBodyBuilder
         file_put_contents($tmpPath, base64_decode($base64));
 
         $style = ['unit' => 'pt'];
-        $dimensions = $this->extractPtDimensions($tag);
+        $dimensions = $this->extractPtDimensions($tag) ?? $this->nativePtDimensions($tmpPath);
         if ($dimensions !== null) {
-            $style['width'] = $dimensions['width'];
-            $style['height'] = $dimensions['height'];
+            $style += $this->fitToPage($dimensions['width'], $dimensions['height']);
         }
 
         $section->addImage($tmpPath, $style);
@@ -77,18 +135,55 @@ class RegulationDocxBodyBuilder
         register_shutdown_function(static fn () => @unlink($tmpPath));
     }
 
-    /** @return array{width: float, height: float}|null */
+    /**
+     * Tamaño en pt desde los atributos width/height (px, los del diagrama generado) o, si no
+     * vienen, desde el style en línea (px o pt, los de un .docx subido reconstruido por PhpWord).
+     *
+     * @return array{width: float, height: float}|null
+     */
     private function extractPtDimensions(string $tag): ?array
     {
-        if (! preg_match('/\bwidth="(\d+(?:\.\d+)?)"/', $tag, $w)
-            || ! preg_match('/\bheight="(\d+(?:\.\d+)?)"/', $tag, $h)
+        if (preg_match('/\bwidth="(\d+(?:\.\d+)?)"/', $tag, $w)
+            && preg_match('/\bheight="(\d+(?:\.\d+)?)"/', $tag, $h)
         ) {
+            return ['width' => ((float) $w[1]) * 72 / 96, 'height' => ((float) $h[1]) * 72 / 96];
+        }
+
+        if (preg_match('/\bstyle="([^"]*)"/i', $tag, $s)) {
+            $width = $this->cssLengthToPt($s[1], 'width');
+            $height = $this->cssLengthToPt($s[1], 'height');
+            if ($width && $height) {
+                return ['width' => $width, 'height' => $height];
+            }
+        }
+
+        return null;
+    }
+
+    private function cssLengthToPt(string $css, string $property): ?float
+    {
+        if (! preg_match('/(?:^|;)\s*' . $property . '\s*:\s*(\d+(?:\.\d+)?)\s*(px|pt)?\s*(?:;|$)/i', $css, $m)) {
             return null;
         }
 
-        return [
-            'width' => ((float) $w[1]) * 72 / 96,
-            'height' => ((float) $h[1]) * 72 / 96,
-        ];
+        $value = (float) $m[1];
+
+        return strtolower($m[2] ?? 'px') === 'pt' ? $value : $value * 72 / 96;
+    }
+
+    /** @return array{width: float, height: float}|null */
+    private function nativePtDimensions(string $path): ?array
+    {
+        $size = @getimagesize($path);
+
+        return $size ? ['width' => $size[0] * 72 / 96, 'height' => $size[1] * 72 / 96] : null;
+    }
+
+    /** @return array{width: float, height: float} */
+    private function fitToPage(float $width, float $height): array
+    {
+        $scale = min(1, self::MAX_WIDTH_PT / $width, self::MAX_HEIGHT_PT / $height);
+
+        return ['width' => round($width * $scale, 2), 'height' => round($height * $scale, 2)];
     }
 }

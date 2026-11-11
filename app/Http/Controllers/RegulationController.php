@@ -28,27 +28,41 @@ class RegulationController extends Controller
     {
         $user = auth()->user();
 
-        $selectedCompanyId = $user->hasGroupScope()
+        $selectedCompanyId = $user->picksProcessCompany()
             ? ($request->filled('company_id') ? (int) $request->company_id : null)
             : (int) $user->company_id;
 
-        $companies = $user->hasGroupScope()
-            ? Company::where('group_id', $user->group_id)->where('show_in_processes', true)->where('otras', false)->orderBy('name')->get()
-            : collect();
+        // Con una lista de empresas, solo puede abrir las suyas (más DIRECCIÓN si es Consejo).
+        abort_if($selectedCompanyId && $user->hasProcessCompanyList()
+            && ! in_array($selectedCompanyId, $user->accessibleCompanyIds(), true), 403);
 
-        // Group user with no company selected AND no search AND not in report mode → company card grid
-        if ($user->hasGroupScope() && ! $selectedCompanyId && ! $request->filled('q') && ! $request->boolean('report')) {
-            $companiesQuery = Company::where('group_id', $user->group_id)
+        $companies = $user->hasGroupScope()
+            ? Company::where('group_id', $user->group_id)->where('show_in_processes', true)->where('otras', false)->orderByRaw(Company::PROCESOS_NAME_SQL)->get()
+            : ($user->hasProcessCompanyList()
+                ? Company::whereIn('id', $user->accessibleCompanyIds())->where('show_in_processes', true)->where('otras', false)->orderByRaw(Company::PROCESOS_NAME_SQL)->get()
+                : collect());
+
+        // Group/multi-company user with no company selected AND no search AND not in report mode
+        // → company card grid
+        if ($user->picksProcessCompany() && ! $selectedCompanyId && ! $request->filled('q') && ! $request->boolean('report')) {
+            $companiesQuery = Company::query()
+                ->when($user->hasGroupScope(), fn ($q) => $q->where('group_id', $user->group_id))
+                ->when($user->hasProcessCompanyList(), fn ($q) => $q->whereIn('id', $user->accessibleCompanyIds()))
                 ->where('show_in_processes', true)
                 ->where('otras', false)
-                ->withCount(['regulations' => fn ($q) => $q->where('is_active', true)->where('is_annex', false)]);
+                ->withCount(['regulations' => fn ($q) => $q->where('is_active', true)->where('is_annex', false)->whereNull('obsoleted_at')]);
+
+            // La carpeta confidencial DIRECCIÓN va primero, antes de las empresas.
+            $companiesQuery->orderByDesc('is_restricted');
 
             return view('processes.index', [
                 'cardView'            => true,
                 'showAnnexes'         => false,
-                'companiesWithCounts' => $companiesQuery->orderBy('name')->get(),
+                'companiesWithCounts' => $companiesQuery->orderByRaw(Company::PROCESOS_NAME_SQL)->get(),
                 'companies'           => $companies,
                 'selectedCompanyId'   => null,
+                'folderView'          => false,
+                'selectedFolder'      => null,
                 'processTypes'        => collect(),
                 'documentTypes'       => Regulation::DOCUMENT_TYPES,
                 'regulations'         => collect(),
@@ -73,19 +87,36 @@ class RegulationController extends Controller
         // en sí) se ven aparte con ?anexos=1, para no mezclarlos en el listado principal.
         $showAnnexes = $request->boolean('anexos');
 
-        $query = Regulation::with(['processType', 'company', 'currentVersion', 'annexes'])
+        $query = Regulation::with(['processType', 'company', 'currentVersion', 'annexes', 'changeEvidences'])
             ->where('group_id', $user->group_id)
             ->where('is_active', true)
-            ->where('is_annex', $showAnnexes);
+            ->where('is_annex', $showAnnexes)
+            // Los enviados a obsoleto solo se ven en la pantalla de Obsoleto.
+            ->whereNull('obsoleted_at');
 
         if ($selectedCompanyId) {
             $query->where('company_id', $selectedCompanyId);
+        } elseif ($user->hasProcessCompanyList()) {
+            $query->whereIn('company_id', $user->accessibleCompanyIds());
         } elseif (! $user->hasGroupScope()) {
             $query->where('company_id', $user->company_id);
         }
 
-        if ($request->filled('process_type_id')) {
-            $query->where('process_type_id', $request->process_type_id);
+        // Búsqueda global: sin empresa seleccionada + búsqueda, o modo reporte (todas las empresas
+        // del grupo, o todas las del usuario si tiene varias empresas específicas)
+        $globalSearch = $user->picksProcessCompany() && ! $selectedCompanyId
+            && ($request->filled('q') || $request->boolean('report'));
+
+        // Dentro de una empresa los procesos se ven por carpetas, una por tipo de proceso. El filtro
+        // de tipo de documento y el buscador salen ya dentro de la carpeta.
+        $selectedFolder = $request->input('process_type_id');
+
+        if (! $globalSearch && ($selectedFolder === null || $selectedFolder === '')) {
+            return view('processes.index', $this->folderViewData($user, $query, $processTypes, $companies, $selectedCompanyId, $showAnnexes));
+        }
+
+        if ($selectedFolder !== null && $selectedFolder !== '') {
+            $query->where('process_type_id', (int) $selectedFolder);
         }
 
         if ($request->filled('document_type')) {
@@ -99,10 +130,6 @@ class RegulationController extends Controller
                   ->orWhere('code', 'like', $search);
             });
         }
-
-        // Búsqueda global: sin empresa seleccionada + búsqueda, o modo reporte (todas las empresas)
-        $globalSearch = $user->hasGroupScope() && ! $selectedCompanyId
-            && ($request->filled('q') || $request->boolean('report'));
 
         $query->orderBy('code')->orderBy('name');
 
@@ -139,6 +166,8 @@ class RegulationController extends Controller
 
         return view('processes.index', [
             'cardView'            => false,
+            'folderView'          => false,
+            'selectedFolder'      => $globalSearch ? null : $this->folderInfo($selectedFolder, $processTypes),
             'showAnnexes'         => $showAnnexes,
             'companiesWithCounts' => collect(),
             'regulations'         => $regulations,
@@ -155,6 +184,54 @@ class RegulationController extends Controller
         ]);
     }
 
+    /** Datos de la vista de carpetas: una por tipo de proceso, con cuántos procesos (o anexos) tiene. */
+    private function folderViewData($user, $query, $processTypes, $companies, ?int $selectedCompanyId, bool $showAnnexes): array
+    {
+        $counts = (clone $query)
+            ->reorder()
+            ->selectRaw('process_type_id, count(*) as total')
+            ->groupBy('process_type_id')
+            ->pluck('total', 'process_type_id');
+
+        $folders = $processTypes->map(fn ($type) => [
+            'id'         => $type->id,
+            'number'     => $type->sort_order,
+            'name'       => $type->name,
+            'count'      => (int) ($counts[$type->id] ?? 0),
+        ]);
+
+        return [
+            'cardView'            => false,
+            'folderView'          => true,
+            'folders'             => $folders,
+            'selectedFolder'      => null,
+            'showAnnexes'         => $showAnnexes,
+            'companiesWithCounts' => collect(),
+            'regulations'         => collect(),
+            'processTypes'        => $processTypes,
+            'companies'           => $companies,
+            'selectedCompanyId'   => $selectedCompanyId,
+            'documentTypes'       => Regulation::DOCUMENT_TYPES,
+            'pendingApprovalIds'  => collect(),
+            'globalSearch'        => false,
+            'usersByPosition'     => collect(),
+            'positionLabels'      => collect(),
+            'positionSortOrders'  => collect(),
+            'flowDefinitions'     => ApprovalFlowService::getAllFlows(),
+        ];
+    }
+
+    /** La carpeta abierta, para el encabezado y la ruta de navegación. */
+    private function folderInfo($selectedFolder, $processTypes): ?array
+    {
+        $type = $processTypes->firstWhere('id', (int) $selectedFolder);
+
+        // Un tipo que no existe u oculto: se muestra la carpeta vacía.
+        return $type
+            ? ['id' => $type->id, 'number' => $type->sort_order, 'name' => $type->name]
+            : ['id' => (int) $selectedFolder, 'number' => null, 'name' => 'Carpeta'];
+    }
+
     public function create(Request $request)
     {
         $user = auth()->user();
@@ -162,13 +239,19 @@ class RegulationController extends Controller
 
         session()->forget(self::AI_DRAFT_SESSION_KEY); // empezar limpio; evita confusión con una vista previa abandonada
 
-        $selectedCompanyId = $user->hasGroupScope()
+        $selectedCompanyId = $user->picksProcessCompany()
             ? ($request->filled('company_id') ? (int) $request->company_id : null)
             : (int) $user->company_id;
 
+        // Con una lista de empresas, solo puede abrir las suyas (más DIRECCIÓN si es Consejo).
+        abort_if($selectedCompanyId && $user->hasProcessCompanyList()
+            && ! in_array($selectedCompanyId, $user->accessibleCompanyIds(), true), 403);
+
         $companies = $user->hasGroupScope()
-            ? Company::where('group_id', $user->group_id)->where('show_in_processes', true)->where('otras', false)->orderBy('name')->get()
-            : collect();
+            ? Company::where('group_id', $user->group_id)->where('show_in_processes', true)->where('otras', false)->orderByRaw(Company::PROCESOS_NAME_SQL)->get()
+            : ($user->hasProcessCompanyList()
+                ? Company::whereIn('id', $user->accessibleCompanyIds())->where('show_in_processes', true)->where('otras', false)->orderByRaw(Company::PROCESOS_NAME_SQL)->get()
+                : collect());
 
         $processTypes = ProcessType::where('group_id', $user->group_id)
             ->where('is_active', true)
@@ -192,8 +275,10 @@ class RegulationController extends Controller
         $hasShare = RegulationShare::where('regulation_id', $regulation->id)
             ->where('user_id', $user->id)
             ->exists();
+        // También quien está mencionado (@persona) en la versión vigente: le sale en Mis documentos.
         abort_unless(
-            $user->canAccessCompany($regulation->company) || $pendingApprovalForUser !== null || $hasShare,
+            $user->canAccessCompany($regulation->company) || $pendingApprovalForUser !== null || $hasShare
+                || (bool) $regulation->currentVersion?->mentionsUser($user),
             403
         );
 
@@ -203,10 +288,16 @@ class RegulationController extends Controller
 
         $currentVersion = $versionHistory->firstWhere('is_current', true);
 
+        // Proceso confidencial: solo se puede asignar o compartir a quien lo puede ver.
+        $restricted = $regulation->isRestricted();
+        $canSee = fn (User $u) => ! $restricted || $u->canSeeRestrictedProcesses();
+
         $users = User::where('group_id', $regulation->group_id)
             ->whereHas('role', fn ($q) => $q->whereIn('slug', ['admin', 'operative']))
             ->orderBy('name')
-            ->get(['id', 'name']);
+            ->get(['id', 'name', 'role_id', 'module_access'])
+            ->filter($canSee)
+            ->values();
 
         $positions = JobPosition::where('group_id', $regulation->group_id)
             ->where('is_active', true)
@@ -235,7 +326,10 @@ class RegulationController extends Controller
             ? User::where('group_id', $regulation->group_id)
                 ->where('id', '!=', $user->id)
                 ->orderBy('name')
-                ->get(['id', 'name', 'email'])
+                ->get(['id', 'name', 'email', 'role_id', 'module_access'])
+                ->filter($canSee)
+                ->map(fn (User $u) => $u->only(['id', 'name', 'email']))
+                ->values()
             : collect();
 
         // Lock info for the edit button
@@ -251,7 +345,7 @@ class RegulationController extends Controller
             'usersByPosition'        => $usersByPosition,
             'positionLabels'         => $positionLabels,
             'positionSortOrders'     => $positionSortOrders,
-            'flowDefinitions'        => ApprovalFlowService::getAllFlows(),
+            'flowDefinitions'        => ApprovalFlowService::getAllFlows($regulation->isRestricted()),
             'shareRecipients'        => $shareRecipients,
             'shareableUsers'         => $shareableUsers,
             'editLock'               => $editLock,
@@ -269,7 +363,7 @@ class RegulationController extends Controller
         );
         abort_unless($regulation->impact_level, 404);
 
-        $regulation->load(['processType', 'company']);
+        $regulation->load(['processType', 'company', 'changeEvidences.uploader']);
 
         $approvals = $regulation->approvals()
             ->with(['user', 'jobPosition'])
@@ -315,6 +409,7 @@ class RegulationController extends Controller
             'document_type'               => ['required', 'string', 'in:' . implode(',', Regulation::DOCUMENT_TYPES)],
             'is_annex'                    => ['sometimes', 'boolean'],
             'impact_level'                => ['nullable', 'string', 'in:' . implode(',', array_keys(Regulation::IMPACT_LEVELS))],
+            'evaluation_impact'           => ['nullable', 'string', 'in:' . implode(',', array_keys(Regulation::EVALUATION_IMPACTS))],
             'nombre'                      => ['required', 'string', 'max:255'],
             'codigo'                      => ['nullable', 'string', 'max:50'],
             'quien_elabora'               => ['required', 'string', 'max:255'],
@@ -359,14 +454,14 @@ class RegulationController extends Controller
         abort_unless($user->canAccessCompany($company), 403);
 
         $wizardDetails = collect($data)
-            ->except(['company_id', 'process_type_id', 'document_type', 'is_annex', 'nombre', 'codigo', 'impact_level'])
+            ->except(['company_id', 'process_type_id', 'document_type', 'is_annex', 'nombre', 'codigo', 'impact_level', 'evaluation_impact'])
             ->toArray();
 
         try {
             set_time_limit(240); // la generación con IA puede tardar 1-3 minutos según el modelo
             $ai = app(AiProcedureGenerationService::class)->generate(
                 $wizardDetails,
-                companyName: $company->name,
+                companyName: $company->procesos_name,
                 documentName: Str::upper($data['nombre']),
                 documentCode: $data['codigo'] ? Str::upper($data['codigo']) : ''
             );
@@ -385,7 +480,7 @@ class RegulationController extends Controller
             'wizard'        => $wizardDetails,
             'ai'            => $ai,
             'revisions'     => 0,
-            'company_name'  => $company->name,
+            'company_name'  => $company->procesos_name,
         ]]);
 
         return redirect()->route('processes.preview.show');
@@ -520,6 +615,8 @@ class RegulationController extends Controller
                 'is_active'       => true,
                 'created_by'      => $user->id,
                 'impact_level'    => null,
+                // Igual que en el listado: solo un admin define el impacto para evaluación.
+                'evaluation_impact' => $user->isAdmin() ? ($data['evaluation_impact'] ?? null) : null,
                 'approval_status' => null,
             ]);
 
@@ -537,7 +634,7 @@ class RegulationController extends Controller
                 'quien_elabora'  => $data['quien_elabora'],
                 'quien_aprueba'  => $data['quien_aprueba'],
                 'fecha_vigencia' => $data['fecha_vigencia'],
-            ]);
+            ], $data['is_annex'] ?? false);
             $storagePath = "regulations/{$company->id}/{$regulation->id}/versions/procedimiento_v1.docx";
             Storage::disk('private')->put($storagePath, file_get_contents($tmpDocx));
             @unlink($tmpDocx);
@@ -573,24 +670,15 @@ class RegulationController extends Controller
     {
         $regulation = Regulation::findOrFail($draft['regulation_id']);
         abort_unless($regulation->isEditableBy($user), 403);
-        $wasApproved = $regulation->approval_status === 'approved';
+        // "outdated" cuenta igual que "approved" aquí: el wizard es justo la forma de reemplazar un
+        // documento viejo de referencia por contenido real — en cuanto eso pasa, ya no tiene caso
+        // seguir sin flujo, necesita su primera revisión de verdad.
+        $wasApproved = in_array($regulation->approval_status, ['approved', 'outdated'], true);
 
         $data = $draft['meta'];
         $ai = $draft['ai'];
         $oldDetails = $draft['old_details'] ?? [];
         $newDetails = $this->mergeWizardMetaIntoDetails($ai['details'], $data);
-
-        // Detectar cambios en cualquier campo (details O columnas directas) — igual que el update() anterior.
-        $sortedOld = $oldDetails;
-        ksort($sortedOld);
-        $sortedNew = $newDetails;
-        ksort($sortedNew);
-
-        $detailsChanged = $sortedOld !== $sortedNew
-            || ($draft['old_process_type_id'] ?? null) !== (int) $data['process_type_id']
-            || ($draft['old_document_type'] ?? '') !== ($data['document_type'] ?? '')
-            || ($draft['old_name'] ?? '') !== Str::upper($data['nombre'])
-            || ($draft['old_code'] ?? '') !== ($data['codigo'] ? Str::upper($data['codigo']) : '');
 
         // Se vuelve a sanear aunque generate() ya lo haga: protege borradores que quedaron en
         // sesión desde antes de un ajuste al saneador (como este documento pendiente de confirmar).
@@ -631,7 +719,7 @@ class RegulationController extends Controller
                 'quien_elabora'  => $data['quien_elabora'],
                 'quien_aprueba'  => $data['quien_aprueba'],
                 'fecha_vigencia' => $data['fecha_vigencia'],
-            ]);
+            ], $data['is_annex'] ?? false);
             $storagePath = "regulations/{$regulation->company_id}/{$regulation->id}/versions/procedimiento_v{$next}.docx";
             Storage::disk('private')->put($storagePath, file_get_contents($tmpDocx));
             @unlink($tmpDocx);
@@ -660,14 +748,21 @@ class RegulationController extends Controller
 
         // Si en cambio ya estaba aprobado, el contenido acaba de cambiar bajo un documento que se
         // consideraba definitivo — no puede seguir "aprobado" sin que alguien lo revise de nuevo.
+        // Si el admin va a ver el modal de revisión, el aviso a aprobadores espera a su decisión
+        // (mantener flujo / cambiarlo / aprobar sin flujo).
         if ($wasApproved) {
-            $this->flowService->resubmit($regulation);
+            $this->flowService->resubmit($regulation, notify: ! ($user->isAdmin() && $regulation->flow_locked));
         }
 
-        if ($detailsChanged && ($draft['old_flow_locked'] ?? false) && $user->isAdmin()) {
+        // Antes esto solo se activaba si $detailsChanged (comparaba nada más los campos de
+        // metadatos del wizard) — una reescritura completa del contenido por la IA podía no tocar
+        // ninguno de esos campos y el admin nunca se enteraba de que el flujo se había reiniciado.
+        // Ahora se activa exactamente cuando sí se reinició el flujo (ver resubmit() arriba), igual
+        // que saveEdit() y store() — mismo criterio en los tres caminos de edición.
+        if ($wasApproved && $user->isAdmin()) {
             return redirect()
                 ->route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1])
-                ->with('success', 'Documento actualizado y redactado con IA. Los cambios están resaltados en la vista de impresión.');
+                ->with('success', 'Documento actualizado y redactado con IA. El documento vuelve a estar en revisión.');
         }
 
         return redirect()
@@ -693,7 +788,7 @@ class RegulationController extends Controller
     /**
      * @param  array{nombre: string, codigo: ?string, version: int|string, quien_elabora: ?string, quien_aprueba: ?string, fecha_vigencia: ?string}  $headerMeta
      */
-    private function renderHtmlToDocx(string $html, array $headerMeta): string
+    private function renderHtmlToDocx(string $html, array $headerMeta, bool $isAnnex = false): string
     {
         // Fijo en código, igual que el encabezado: la tipografía base del documento no debe
         // depender de que la IA la respete siempre — el estilo inline que sí ponga la IA
@@ -710,7 +805,11 @@ class RegulationController extends Controller
             'marginRight'  => 1440,
             'headerHeight' => 1300,
         ]);
-        app(RegulationDocxHeaderBuilder::class)->apply($section, $headerMeta);
+        // Un anexo no es un procedimiento en sí — no lleva la tabla de encabezado formal
+        // "PROCEDIMIENTO / CÓDIGO / VERSIÓN", que es para reglamentos/procesos reales.
+        if (! $isAnnex) {
+            app(RegulationDocxHeaderBuilder::class)->apply($section, $headerMeta);
+        }
         app(RegulationDocxBodyBuilder::class)->apply($section, $html);
 
         $tmp = tempnam(sys_get_temp_dir(), 'ai_procedure_docx_');
@@ -725,19 +824,28 @@ class RegulationController extends Controller
         // Cargar un documento por archivo — solo admins; crear vía wizard de IA sigue abierto a operativos.
         abort_unless($user->isAdmin(), 403);
 
-        $selectedCompanyId = $user->hasGroupScope()
+        $selectedCompanyId = $user->picksProcessCompany()
             ? ($request->filled('company_id') ? (int) $request->company_id : null)
             : (int) $user->company_id;
 
+        // Con una lista de empresas, solo puede abrir las suyas (más DIRECCIÓN si es Consejo).
+        abort_if($selectedCompanyId && $user->hasProcessCompanyList()
+            && ! in_array($selectedCompanyId, $user->accessibleCompanyIds(), true), 403);
+
         $companies = $user->hasGroupScope()
-            ? Company::where('group_id', $user->group_id)->where('show_in_processes', true)->where('otras', false)->orderBy('name')->get()
-            : collect();
+            ? Company::where('group_id', $user->group_id)->where('show_in_processes', true)->where('otras', false)->orderByRaw(Company::PROCESOS_NAME_SQL)->get()
+            : ($user->hasProcessCompanyList()
+                ? Company::whereIn('id', $user->accessibleCompanyIds())->where('show_in_processes', true)->where('otras', false)->orderByRaw(Company::PROCESOS_NAME_SQL)->get()
+                : collect());
 
         $processTypes = ProcessType::where('group_id', $user->group_id)
             ->where('is_active', true)
             ->orderBy('sort_order')->orderBy('name')->get();
 
         return view('processes.cargar', [
+            // Desde la pestaña Anexos se carga un anexo; desde Procesos, un proceso. Ya no se
+            // pregunta en el formulario.
+            'isAnnex'           => $request->boolean('anexo'),
             'companies'         => $companies,
             'selectedCompanyId' => $selectedCompanyId,
             'processTypes'      => $processTypes,
@@ -755,6 +863,7 @@ class RegulationController extends Controller
             'process_type_id'  => ['required', 'exists:process_types,id'],
             'document_type'    => ['required', 'string', 'in:' . implode(',', Regulation::DOCUMENT_TYPES)],
             'is_annex'         => ['sometimes', 'boolean'],
+            'evaluation_impact' => ['nullable', 'string', 'in:' . implode(',', array_keys(Regulation::EVALUATION_IMPACTS))],
             'nombre'           => ['required', 'string', 'max:255'],
             'codigo'           => ['required', 'string', 'max:50'],
             'quien_elabora'    => ['required', 'string', 'max:255'],
@@ -767,11 +876,17 @@ class RegulationController extends Controller
             // "extensions" valida solo la extensión del archivo, que es justo lo que el usuario ve.
             'file'             => ['required', 'file', 'max:10240', 'extensions:pdf,doc,docx,xls,xlsx,ppt,pptx'],
             'issued_at'        => ['nullable', 'date'],
-            'valid_until'      => ['required', 'date', 'after_or_equal:issued_at'],
+            // Un documento que entra a flujo de aprobación todavía no tiene vigencia real — se le
+            // asigna hasta que se apruebe (ver ApprovalFlowService::processApproval()), igual que
+            // cualquier otro reglamento nuevo. Solo es obligatoria si ya viene aprobado.
+            'approval_mode'    => ['required', 'in:approved,flow'],
+            'valid_until'      => ['required_if:approval_mode,approved', 'nullable', 'date', 'after_or_equal:issued_at'],
         ]);
 
         $company = Company::findOrFail($data['company_id']);
         abort_unless($user->canAccessCompany($company), 403);
+
+        $sendToFlow = $data['approval_mode'] === 'flow';
 
         $regulation = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $request, $company, $user) {
             $details = [
@@ -780,6 +895,10 @@ class RegulationController extends Controller
                 'fecha_vigencia' => $data['valid_until'] ?? null,
             ];
 
+            // Mismo estado "sin flujo" con el que confirmCreateDraft() crea cualquier reglamento
+            // nuevo del wizard: sin elegir nivel de impacto aquí (para no agregarle un paso extra
+            // a la carga), queda pendiente de asignar flujo desde la tabla de procedimientos —
+            // mismo botón "Asignar flujo" que ya usan los reglamentos creados con IA.
             $regulation = Regulation::create([
                 'group_id'        => $user->group_id,
                 'company_id'      => $company->id,
@@ -792,8 +911,8 @@ class RegulationController extends Controller
                 'is_active'       => true,
                 'created_by'      => $user->id,
                 'impact_level'    => null,
-                'approval_status' => 'approved',
-                'flow_locked'     => false,
+                'evaluation_impact' => $data['evaluation_impact'] ?? null,
+                'approval_status' => $data['approval_mode'] === 'approved' ? 'approved' : null,
             ]);
 
             $regulation->responsables()->attach($user->id);
@@ -826,7 +945,9 @@ class RegulationController extends Controller
 
         return redirect()
             ->route('processes.show', $regulation)
-            ->with('success', 'Reglamento cargado correctamente y marcado como aprobado.');
+            ->with('success', $sendToFlow
+                ? ($regulation->is_annex ? 'Anexo' : 'Reglamento') . ' cargado correctamente. Asigna el flujo de aprobación desde la tabla de documentos.'
+                : ($regulation->is_annex ? 'Anexo' : 'Reglamento') . ' cargado correctamente y marcado como aprobado.');
     }
 
     public function edit(Regulation $regulation)
@@ -902,7 +1023,7 @@ class RegulationController extends Controller
             set_time_limit(240); // la generación con IA puede tardar 1-3 minutos según el modelo
             $ai = app(AiProcedureGenerationService::class)->generate(
                 $wizardDetails,
-                companyName: $regulation->company->name,
+                companyName: $regulation->company->procesos_name,
                 documentName: Str::upper($data['nombre']),
                 documentCode: $data['codigo'] ? Str::upper($data['codigo']) : ''
             );
@@ -921,7 +1042,7 @@ class RegulationController extends Controller
             'wizard'              => $wizardDetails,
             'ai'                  => $ai,
             'revisions'           => 0,
-            'company_name'        => $regulation->company->name,
+            'company_name'        => $regulation->company->procesos_name,
             'old_details'         => $regulation->details ?? [],
             'old_flow_locked'     => $regulation->flow_locked,
             'old_process_type_id' => (int) $regulation->process_type_id,
@@ -939,14 +1060,55 @@ class RegulationController extends Controller
         abort_unless($user->isAdmin(), 403);
         abort_unless($user->canAccessCompany($regulation->company), 403);
 
-        $data = $request->validate([
-            'impact_level'    => ['nullable', 'string', 'in:' . implode(',', array_keys(Regulation::IMPACT_LEVELS))],
+        // Un desactualizado no entra a flujo: se reemplaza con una versión nueva o se envía a obsoleto.
+        if ($regulation->approval_status === 'outdated') {
+            return back()->with('error', 'Los documentos desactualizados no se envían a flujo de aprobación.');
+        }
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'impact_level'    =>['nullable', 'string', 'in:' . implode(',', array_keys(Regulation::IMPACT_LEVELS))],
+            // Las personas por puesto son opcionales: un puesto sin nadie asignado toma a todos
+            // los usuarios de ese puesto (ver ApprovalFlowService::resolveStepUsers()).
             'users'           => ['nullable', 'array'],
             'users.*'         => ['nullable', 'array'],
             'users.*.*'       => ['nullable', 'integer', 'exists:users,id'],
-        ]);
+            'change_summary'  => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:20480'],
+        ] + Regulation::changeEvidenceRules(), [
+            'change_summary.mimes' => 'La síntesis de cambios debe ser PDF, Word, Excel o imagen (JPG/PNG).',
+            'change_summary.max'   => 'La síntesis de cambios no puede pesar más de 20 MB.',
+        ] + Regulation::changeEvidenceMessages());
+
+        // Los modales del flujo no muestran errores por campo — se avisa con el mensaje general
+        // de la página, sin tocar el flujo.
+        if ($validator->fails()) {
+            return back()->with('error', $validator->errors()->first());
+        }
+
+        $data = $validator->validated();
+
+        // "Aprobado (sin flujo)": solo admins (ya verificado arriba), sin correos a aprobadores.
+        if ($request->boolean('direct_approval')) {
+            $this->flowService->approveDirectly($regulation, $user);
+
+            $message = 'Documento marcado como aprobado sin pasar por el flujo.';
+            if (str_contains($request->headers->get('referer', ''), 'review_flow')) {
+                return redirect()->route('processes.show', $regulation)->with('success', $message);
+            }
+
+            return back()->with('success', $message);
+        }
 
         $newLevel = $data['impact_level'] ?: null;
+
+        // Evidencias de apoyo de la síntesis: se validan contra el máximo antes de tocar el flujo.
+        if ($newLevel) {
+            $evidenceError = $regulation->syncChangeEvidences(
+                $request->file('change_evidences', []), $data['remove_evidences'] ?? [], $user
+            );
+            if ($evidenceError) {
+                return back()->with('error', $evidenceError);
+            }
+        }
 
         // Build userMap: slug → [id, id, ...], skip empty slots
         $userMap = [];
@@ -963,7 +1125,15 @@ class RegulationController extends Controller
             'approval_status' => $newLevel ? 'pending_review' : null,
             'flow_locked'     => (bool) $newLevel,
             'flow_user_map'   => $newLevel && count($userMap) ? $userMap : null,
+            'direct_approved_by' => null,
+            'direct_approved_at' => null,
         ]);
+
+        // La síntesis se guarda antes de iniciar el flujo para que ya esté disponible cuando le
+        // llegue la notificación al primer aprobador.
+        if ($newLevel && $request->hasFile('change_summary')) {
+            $regulation->replaceChangeSummary($request->file('change_summary'), $user);
+        }
 
         if ($newLevel) {
             $this->flowService->initFlow($regulation, $userMap);
@@ -980,59 +1150,218 @@ class RegulationController extends Controller
         return back()->with('success', $message);
     }
 
+    public function archive(Request $request)
+    {
+        $user = auth()->user();
+        abort_unless($user->isAdmin(), 403);
+
+        $ids = array_filter(array_map('intval', $request->input('regulation_ids', [])));
+        abort_if(empty($ids), 422, 'Selecciona al menos un procedimiento.');
+
+        $query = Regulation::whereIn('id', $ids)
+            ->where('group_id', $user->group_id)
+            ->where('is_active', true);
+
+        if ($user->hasProcessCompanyList() || $user->hasCompanyScope()) {
+            $query->whereIn('company_id', $user->accessibleCompanyIds());
+        }
+
+        $regulations = $query->get();
+
+        foreach ($regulations as $regulation) {
+            $this->flowService->cancelOpenApprovals($regulation);
+            $regulation->update([
+                'deleted_by'            => $user->id,
+                'permanently_delete_at' => now()->addMonths(2),
+            ]);
+            $regulation->delete();
+        }
+
+        $count = $regulations->count();
+
+        return back()->with('success', $count . ' ' . \Illuminate\Support\Str::plural('procedimiento', $count) . ' enviado' . ($count === 1 ? '' : 's') . ' a la papelera.');
+    }
+
+    /**
+     * "Mantener flujo actual" en el modal que aparece tras editar un aprobado: el flujo ya se
+     * reinició sin avisar (para dar oportunidad de aprobarlo sin flujo); aquí se avisa al paso 1.
+     */
+    public function keepFlow(Regulation $regulation)
+    {
+        $user = auth()->user();
+        abort_unless($user->isAdmin(), 403);
+        abort_unless($user->canAccessCompany($regulation->company), 403);
+
+        $this->flowService->notifyRestartedFlow($regulation);
+
+        return redirect()->route('processes.show', $regulation)
+            ->with('success', 'Se mantuvo el flujo actual y se avisó a los aprobadores.');
+    }
+
+    /**
+     * Guarda el impacto para evaluación (bajo/medio/alto) desde el listado. Por ahora solo se
+     * registra; más adelante definirá la periodicidad con la que se evalúa el proceso.
+     */
+    public function setEvaluationImpact(Request $request, Regulation $regulation)
+    {
+        $user = auth()->user();
+        abort_unless($user->isAdmin(), 403);
+        abort_unless($user->canAccessCompany($regulation->company), 403);
+
+        $data = $request->validate([
+            'evaluation_impact' => ['nullable', 'string', 'in:' . implode(',', array_keys(Regulation::EVALUATION_IMPACTS))],
+        ]);
+
+        $regulation->update(['evaluation_impact' => $data['evaluation_impact'] ?: null]);
+
+        return response()->json(['evaluation_impact' => $regulation->evaluation_impact]);
+    }
+
+    /**
+     * Envía a Obsoleto los desactualizados seleccionados en el listado. Solo aplica a los
+     * desactualizados; los demás de la selección se dejan como están.
+     */
+    public function markObsolete(Request $request)
+    {
+        $user = auth()->user();
+        abort_unless($user->isAdmin(), 403);
+
+        $ids = array_filter(array_map('intval', $request->input('regulation_ids', [])));
+        abort_if(empty($ids), 422, 'Selecciona al menos un procedimiento.');
+
+        $regulations = $this->manageableRegulations($user, $ids)->whereNull('obsoleted_at')->get();
+        $outdated    = $regulations->where('approval_status', 'outdated');
+
+        foreach ($outdated as $regulation) {
+            $regulation->update(['obsoleted_at' => now(), 'obsoleted_by' => $user->id]);
+        }
+
+        $count   = $outdated->count();
+        $skipped = $regulations->count() - $count;
+
+        $message = $count === 1
+            ? '1 procedimiento desactualizado enviado a Obsoleto.'
+            : "{$count} procedimientos desactualizados enviados a Obsoleto.";
+
+        if ($skipped > 0) {
+            $message .= " {$skipped} no " . ($skipped === 1 ? 'se envió porque no está desactualizado' : 'se enviaron porque no están desactualizados') . '.';
+        }
+
+        return back()->with($count > 0 ? 'success' : 'error', $count > 0 ? $message : 'Solo se pueden enviar a Obsoleto los procedimientos desactualizados.');
+    }
+
+    /** Regresa a Procedimientos un desactualizado que se había enviado a Obsoleto. */
+    public function restoreObsolete(Regulation $regulation)
+    {
+        $user = auth()->user();
+        abort_unless($user->isAdmin(), 403);
+        abort_unless($this->manageableRegulations($user, [$regulation->id])->exists(), 403);
+
+        $regulation->update(['obsoleted_at' => null, 'obsoleted_by' => null]);
+
+        return back()->with('success', "«{$regulation->name}» regresó a Procedimientos.");
+    }
+
+    /** Mismo alcance que archive(): procesos activos del grupo y de las empresas del admin. */
+    private function manageableRegulations(User $user, array $ids)
+    {
+        $query = Regulation::whereIn('id', $ids)
+            ->where('group_id', $user->group_id)
+            ->where('is_active', true);
+
+        if ($user->hasProcessCompanyList() || $user->hasCompanyScope()) {
+            $query->whereIn('company_id', $user->accessibleCompanyIds());
+        }
+
+        return $query;
+    }
+
     public function obsoleto(Request $request)
     {
         $user = auth()->user();
         abort_unless($user->isAdmin(), 403);
 
-        $selectedCompanyId = $user->hasGroupScope()
+        $selectedCompanyId = $user->picksProcessCompany()
             ? ($request->filled('company_id') ? (int) $request->company_id : null)
             : (int) $user->company_id;
+
+        // Con una lista de empresas, solo puede abrir las suyas (más DIRECCIÓN si es Consejo).
+        abort_if($selectedCompanyId && $user->hasProcessCompanyList()
+            && ! in_array($selectedCompanyId, $user->accessibleCompanyIds(), true), 403);
 
         $companies = $user->hasGroupScope()
             ? Company::where('group_id', $user->group_id)
                 ->where('show_in_processes', true)
                 ->where('otras', false)
-                ->orderBy('name')
+                ->orderByRaw(Company::PROCESOS_NAME_SQL)
                 ->get()
-            : collect();
+            : ($user->hasProcessCompanyList()
+                ? Company::whereIn('id', $user->accessibleCompanyIds())
+                    ->where('show_in_processes', true)
+                    ->where('otras', false)
+                    ->orderByRaw(Company::PROCESOS_NAME_SQL)
+                    ->get()
+                : collect());
+
+        $processTypes = ProcessType::where('group_id', $user->group_id)
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        $search = trim((string) $request->q);
+        $selectedProcessTypeId = $request->filled('process_type_id') ? (int) $request->process_type_id : null;
+
+        // Mismos filtros para las dos secciones: vencidas y desactualizados enviados a obsoleto.
+        $filtered = function () use ($user, $selectedCompanyId, $selectedProcessTypeId, $search) {
+            $query = Regulation::with(['currentVersion', 'company:id,name,process_name', 'processType:id,name'])
+                ->where('group_id', $user->group_id)
+                ->where('is_active', true);
+
+            if ($selectedCompanyId) {
+                $query->where('company_id', $selectedCompanyId);
+            } elseif ($user->hasProcessCompanyList()) {
+                $query->whereIn('company_id', $user->accessibleCompanyIds());
+            } elseif (! $user->hasGroupScope() && $user->company_id) {
+                $query->where('company_id', $user->company_id);
+            }
+
+            if ($selectedProcessTypeId) {
+                $query->where('process_type_id', $selectedProcessTypeId);
+            }
+
+            if ($search !== '') {
+                $like = '%' . Str::upper($search) . '%';
+                $query->where(function ($q) use ($like) {
+                    $q->where('name', 'like', $like)
+                      ->orWhere('code', 'like', $like);
+                });
+            }
+
+            return $query;
+        };
 
         // Regulaciones vencidas: versión actual con valid_until en el pasado
-        $expiredQuery = Regulation::with(['currentVersion', 'company:id,name', 'processType:id,name'])
-            ->where('group_id', $user->group_id)
-            ->where('is_active', true)
-            ->whereHas('currentVersion', fn ($q) => $q->where('valid_until', '<', now()));
+        $expiredRegulations = $filtered()
+            ->whereNull('obsoleted_at')
+            ->whereHas('currentVersion', fn ($q) => $q->where('valid_until', '<', now()))
+            ->orderBy('name')
+            ->get();
 
-        if ($selectedCompanyId) {
-            $expiredQuery->where('company_id', $selectedCompanyId);
-        } elseif (! $user->hasGroupScope() && $user->company_id) {
-            $expiredQuery->where('company_id', $user->company_id);
-        }
-
-        $expiredRegulations = $expiredQuery->orderBy('name')->get();
-
-        // Versiones anteriores reemplazadas (is_current = false)
-        $oldVersionsQuery = \App\Models\RegulationVersion::with([
-                'regulation.company:id,name',
-                'regulation.processType:id,name',
-                'uploader:id,name',
-            ])
-            ->where('is_current', false)
-            ->whereHas('regulation', fn ($q) => $q->where('group_id', $user->group_id)->where('is_active', true));
-
-        if ($selectedCompanyId) {
-            $oldVersionsQuery->whereHas('regulation', fn ($q) => $q->where('company_id', $selectedCompanyId));
-        } elseif (! $user->hasGroupScope() && $user->company_id) {
-            $oldVersionsQuery->whereHas('regulation', fn ($q) => $q->where('company_id', $user->company_id));
-        }
-
-        $oldVersions = $oldVersionsQuery->orderBy('created_at', 'desc')->get();
+        $obsoletedRegulations = $filtered()
+            ->with('obsoletedBy:id,name')
+            ->whereNotNull('obsoleted_at')
+            ->orderByDesc('obsoleted_at')
+            ->get();
 
         return view('processes.obsoleto', [
-            'companies'          => $companies,
-            'selectedCompanyId'  => $selectedCompanyId,
-            'expiredRegulations' => $expiredRegulations,
-            'oldVersions'        => $oldVersions,
+            'companies'             => $companies,
+            'processTypes'          => $processTypes,
+            'selectedCompanyId'     => $selectedCompanyId,
+            'selectedProcessTypeId' => $selectedProcessTypeId,
+            'search'                => $search,
+            'expiredRegulations'    => $expiredRegulations,
+            'obsoletedRegulations'  => $obsoletedRegulations,
         ]);
     }
 
@@ -1057,6 +1386,7 @@ class RegulationController extends Controller
         // Igual que el editor en línea: bloqueado aparte de isEditableBy() para no tocar el
         // wizard, que sigue siendo una forma válida de actualizar un documento antiguo.
         abort_if($regulation->is_legacy, 403, 'Este es un documento antiguo — actualízalo con el wizard o subiendo una nueva versión.');
+        abort_if($regulation->onlyWizardEditFor($user), 403, 'Este documento está desactualizado — actualízalo con "Editar" contestando las preguntas.');
 
         $regulation->load(['processType', 'company', 'currentVersion', 'responsables']);
 
@@ -1087,6 +1417,7 @@ class RegulationController extends Controller
         $user = auth()->user();
         abort_unless($regulation->isEditableBy($user), 403);
         abort_if($regulation->is_legacy, 403, 'Este es un documento antiguo — actualízalo con el wizard o subiendo una nueva versión.');
+        abort_if($regulation->onlyWizardEditFor($user), 403);
 
         $data = $request->validate([
             'process_type_id' => ['required', 'exists:process_types,id'],
@@ -1200,6 +1531,8 @@ class RegulationController extends Controller
         $user = auth()->user();
 
         abort_unless($user->canAccessCompany($regulation->company), 403);
+        // Esta vista es para imprimir / guardar PDF — un desactualizado solo se puede ver.
+        abort_unless($regulation->allowsDownload(), 403, 'Este documento está desactualizado — solo se puede ver hasta que se actualice.');
 
         $regulation->load(['processType', 'company', 'currentVersion']);
 

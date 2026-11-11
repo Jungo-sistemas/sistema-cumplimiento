@@ -15,26 +15,37 @@ class DocumentController extends Controller
     {
         $user = auth()->user();
 
-        $selectedCompanyId = $user->hasGroupScope()
+        $selectedCompanyId = ($user->hasGroupScope() || $user->hasMultipleCompanies())
             ? ($request->filled('company_id') ? (int) $request->company_id : null)
             : (int) $user->company_id;
 
-        // Excluir empresas "otras" del filtro de documentos
-        $companies = $user->hasGroupScope()
+        $allCompanies = $user->hasGroupScope()
             ? Company::query()
                 ->where('group_id', $user->group_id)
-                ->where('otras', false)
                 ->orderBy('name')
                 ->get()
-            : collect();
+            : ($user->hasMultipleCompanies()
+                ? Company::query()
+                    ->whereIn('id', $user->accessibleCompanyIds())
+                    ->orderBy('name')
+                    ->get()
+                : collect());
+
+        // Las empresas "otras" se muestran aparte (bajo "Otras empresas") en vez de excluirse del
+        // todo — existen y se les puede asignar un documento, solo no se mezclan con la lista
+        // principal para no saturarla.
+        $companies      = $allCompanies->where('otras', false)->values();
+        $otrasCompanies = $allCompanies->where('otras', true)->values();
 
         $documentsQuery = Document::query()
-            ->with(['currentVersion', 'company:id,name'])
+            ->with(['currentVersions', 'company:id,name'])
             ->where('group_id', $user->group_id)
             ->where('is_active', true);
 
         if ($selectedCompanyId) {
             $documentsQuery->where('company_id', $selectedCompanyId);
+        } elseif ($user->hasMultipleCompanies()) {
+            $documentsQuery->whereIn('company_id', $user->accessibleCompanyIds());
         } elseif (! $user->hasGroupScope() && $user->company_id) {
             $documentsQuery->where('company_id', $user->company_id);
         }
@@ -55,50 +66,26 @@ class DocumentController extends Controller
             $documentsQuery->where('document_type', $documentType);
         }
 
-        $vigencia = in_array($request->vigencia, ['vigente', 'por_vencer', 'vencido', 'sin_vencimiento'], true)
-            ? $request->vigencia
-            : null;
-
-        $today        = now()->toDateString();
-        $nearHorizon  = now()->addDays(60)->toDateString();
-
-        match ($vigencia) {
-            'vencido' => $documentsQuery->whereHas(
-                'currentVersion',
-                fn ($q) => $q->whereNotNull('valid_until')->where('valid_until', '<', $today)
-            ),
-            'por_vencer' => $documentsQuery->whereHas(
-                'currentVersion',
-                fn ($q) => $q->whereNotNull('valid_until')->whereBetween('valid_until', [$today, $nearHorizon])
-            ),
-            'vigente' => $documentsQuery->whereHas(
-                'currentVersion',
-                fn ($q) => $q->whereNotNull('valid_until')->where('valid_until', '>', $nearHorizon)
-            ),
-            'sin_vencimiento' => $documentsQuery->where(function ($query) {
-                $query->whereDoesntHave('currentVersion')
-                    ->orWhereHas('currentVersion', fn ($q) => $q->whereNull('valid_until'));
-            }),
-            default => null,
-        };
-
         $documents = $documentsQuery
             ->orderBy('name')
-            ->paginate(20)
+            ->paginate(15)
             ->withQueryString();
+
+        // "Volver" desde el detalle regresa a la lista tal como se dejó (página, empresa, tipo, búsqueda).
+        session(['documents.index_url' => $request->fullUrl()]);
 
         return view('documents.index', [
             'documents'          => $documents,
             'companies'          => $companies,
+            'otrasCompanies'     => $otrasCompanies,
             'selectedCompanyId'  => $selectedCompanyId,
             'documentTypes'      => Document::DOCUMENT_TYPES,
             'selectedType'       => $documentType,
-            'selectedVigencia'   => $vigencia,
             'users'              => User::query()
                 ->where('group_id', $user->group_id)
                 ->whereHas('role', fn ($q) => $q->whereIn('slug', ['admin', 'operative']))
                 ->orderBy('name')
-                ->get(['id', 'name']),
+                ->get(['id', 'name', 'role_id']),
             'groupUsers'         => $this->groupUsersForAccessPicker($user),
         ]);
     }
@@ -111,9 +98,9 @@ class DocumentController extends Controller
         $data = $request->validateWithBag('createDocument', $this->documentValidationRules());
 
         $companyId = $data['company_id']
-            ?? (! $user->hasGroupScope() ? $user->company_id : null);
+            ?? ((! $user->hasGroupScope() && ! $user->hasMultipleCompanies()) ? $user->company_id : null);
 
-        abort_if($user->hasGroupScope() && ! $companyId, 422, 'Debes seleccionar una empresa.');
+        abort_if(($user->hasGroupScope() || $user->hasMultipleCompanies()) && ! $companyId, 422, 'Debes seleccionar una empresa.');
         abort_unless($user->canAccessCompany(Company::find($companyId)), 403);
 
         $document = Document::create([
@@ -121,10 +108,11 @@ class DocumentController extends Controller
             'company_id'              => $companyId,
             'document_folder_id'      => null,
             'name'                    => Str::upper($data['name']),
+            'description'             => $data['description'] ?? null,
             'reference'               => $data['reference'] ?? null,
             'bodega'                  => $data['bodega'] ?? null,
             'document_type'           => $data['document_type'],
-            'responsible_name'        => $data['responsible_name'] ?? null,
+            'responsible_name'        => $this->joinResponsibleNames($data['responsible_names'] ?? []),
             'is_required'             => true,
             'is_active'               => true,
             'uploaded_by'             => $user->id,
@@ -146,22 +134,31 @@ class DocumentController extends Controller
         $data = $request->validateWithBag('editDocument', $this->documentValidationRules());
 
         $companyId = $data['company_id']
-            ?? (! $user->hasGroupScope() ? $user->company_id : null);
+            ?? ((! $user->hasGroupScope() && ! $user->hasMultipleCompanies()) ? $user->company_id : null);
 
-        abort_if($user->hasGroupScope() && ! $companyId, 422, 'Debes seleccionar una empresa.');
+        abort_if(($user->hasGroupScope() || $user->hasMultipleCompanies()) && ! $companyId, 422, 'Debes seleccionar una empresa.');
         abort_unless($user->canAccessCompany(Company::find($companyId)), 403);
 
-        $document->update([
-            'company_id'       => $companyId,
-            'name'             => Str::upper($data['name']),
-            'reference'        => $data['reference'] ?? null,
-            'bodega'           => $data['bodega'] ?? null,
-            'document_type'    => $data['document_type'],
-            'responsible_name' => $data['responsible_name'] ?? null,
-            'is_required'      => true,
-        ]);
+        // Si el formulario llega dos veces casi al mismo tiempo (doble clic en Guardar), las dos
+        // peticiones veían que la persona autorizada aún no estaba y ambas la insertaban: la
+        // segunda tronaba con "duplicate key" en document_authorized_users. Con el candado de
+        // la fila, la segunda espera a que termine la primera y su sync() ya no inserta nada.
+        \Illuminate\Support\Facades\DB::transaction(function () use ($document, $data, $companyId) {
+            Document::whereKey($document->id)->lockForUpdate()->first();
 
-        $document->authorizedUsers()->sync($data['authorized_user_ids'] ?? []);
+            $document->update([
+                'company_id'       => $companyId,
+                'name'             => Str::upper($data['name']),
+                'description'      => $data['description'] ?? null,
+                'reference'        => $data['reference'] ?? null,
+                'bodega'           => $data['bodega'] ?? null,
+                'document_type'    => $data['document_type'],
+                'responsible_name' => $this->joinResponsibleNames($data['responsible_names'] ?? []),
+                'is_required'      => true,
+            ]);
+
+            $document->authorizedUsers()->sync($data['authorized_user_ids'] ?? []);
+        });
 
         return redirect()
             ->route('documents.show', $document)
@@ -172,14 +169,25 @@ class DocumentController extends Controller
     {
         return [
             'name'                    => ['required', 'string', 'max:255'],
+            'description'             => ['nullable', 'string'],
             'company_id'              => ['nullable', 'exists:companies,id'],
             'reference'               => ['nullable', 'string', 'max:255'],
             'bodega'                  => ['nullable', 'string', 'max:255'],
             'document_type'           => ['required', 'string', Rule::in(Document::DOCUMENT_TYPES)],
-            'responsible_name'        => ['nullable', 'string', 'max:255'],
+            'responsible_names'       => ['nullable', 'array'],
+            'responsible_names.*'     => ['string', 'max:255'],
             'authorized_user_ids'     => ['nullable', 'array'],
             'authorized_user_ids.*'   => ['integer', 'exists:users,id'],
         ];
+    }
+
+    // Un documento puede tener varios responsables: se guardan como texto separado por coma
+    // (ver Document::responsibleNames()), sin repetidos ni vacíos.
+    private function joinResponsibleNames(array $names): ?string
+    {
+        $names = Document::splitResponsibleNames(implode(',', $names));
+
+        return $names ? implode(', ', $names) : null;
     }
 
     private function groupUsersForAccessPicker($user)
@@ -187,7 +195,7 @@ class DocumentController extends Controller
         return User::query()
             ->where('group_id', $user->group_id)
             ->orderBy('name')
-            ->get(['id', 'name', 'company_id']);
+            ->get(['id', 'name', 'company_id', 'role_id']);
     }
 
     public function destroy(Document $document)

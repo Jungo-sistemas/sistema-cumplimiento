@@ -12,11 +12,15 @@ class MyApprovalsController extends Controller
 
         $pendingApprovals = RegulationApproval::where('user_id', $user->id)
             ->where('status', 'pending')
+            // Un proceso eliminado (soft delete) deja sus aprobaciones sin reglamento.
+            ->whereHas('regulation')
             ->with([
                 'regulation.company',
                 'regulation.processType',
                 'regulation.creator',
-                'regulation.currentVersion',
+                'regulation.currentVersion.uploader',
+                'regulation.changeSummaryUploader',
+                'regulation.changeEvidences.uploader',
                 'jobPosition',
             ])
             ->orderBy('created_at')

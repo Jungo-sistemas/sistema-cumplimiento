@@ -11,6 +11,10 @@ class ProcessType extends Model
 
     protected $fillable = ['group_id', 'name', 'sort_order', 'is_active'];
 
+    protected $casts = [
+        'is_active' => 'boolean',
+    ];
+
     public function regulations()
     {
         return $this->hasMany(Regulation::class);

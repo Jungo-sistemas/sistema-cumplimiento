@@ -2,12 +2,11 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Formarás parte del flujo de aprobación</title>
+    <title>Aprobación requerida</title>
     <style>
         body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 24px; }
         .container { max-width: 600px; margin: 0 auto; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
-        .header { background: #6b7280; color: #fff; padding: 28px 32px; }
+        .header { background: #1A428A; color: #fff; padding: 28px 32px; }
         .header h1 { margin: 0; font-size: 20px; }
         .header p { margin: 6px 0 0; opacity: .85; font-size: 13px; }
         .body { padding: 28px 32px; }
@@ -23,26 +22,33 @@
     <div class="container">
         <div class="header">
             <h1>VIGIA Cumplimiento</h1>
-            <p>Formarás parte de un flujo de aprobación</p>
+            <p>Solicitud de inversión pendiente de tu aprobación</p>
         </div>
         <div class="body">
             <p>Hola <strong>{{ $notifiable->name }}</strong>,</p>
-            <p>Se inició el flujo de aprobación de un documento en el que participas. Tu voto se solicitará
-               más adelante, cuando el flujo llegue a tu paso — por ahora no necesitas hacer nada, solo
-               te avisamos para que lo tengas en mente.</p>
+            <p>
+                Es tu turno de revisar una solicitud de inversión.
+                @if($position && $total > 1)
+                    Eres el aprobador <strong>{{ $position }} de {{ $total }}</strong>.
+                @endif
+            </p>
 
             <table class="info-table">
-                <tr><td>Nombre</td><td><strong>{{ $regulation->name }}</strong></td></tr>
-                <tr><td>Código</td><td>{{ $regulation->code ?? '—' }}</td></tr>
-                <tr><td>Empresa</td><td>{{ $regulation->company->name ?? '—' }}</td></tr>
+                <tr><td>Motivo</td><td><strong>{{ $investmentRequest->concept }}</strong></td></tr>
+                <tr><td>Empresa</td><td>{{ $investmentRequest->company->name ?? '—' }}</td></tr>
+                <tr><td>Monto</td><td>${{ number_format($investmentRequest->amount) }}</td></tr>
+                <tr><td>Solicitante</td><td>{{ $investmentRequest->requester->name ?? '—' }}</td></tr>
+                <tr><td>Fecha límite</td><td>{{ $investmentRequest->deadline_at?->format('d/m/Y') ?? '—' }}</td></tr>
+                <tr><td>Anexo 8</td><td>{{ $investmentRequest->original_name ?? '—' }}</td></tr>
+                @if($previousApprovers->isNotEmpty())
+                <tr><td>Ya aprobaron</td><td>{{ $previousApprovers->map(fn ($a) => $a->user?->name)->filter()->join(', ') }}</td></tr>
+                @endif
             </table>
 
-            <p>Te avisaremos por correo, con instrucciones para revisar y decidir, en cuanto sea tu turno.</p>
-
-            <a href="{{ route('processes.flow', $regulation) }}" class="btn">Ver flujo de aprobación</a>
+            <a href="{{ route('investment-requests.show', $investmentRequest) }}" class="btn">Revisar solicitud</a>
         </div>
         <div class="footer">
-            Este correo fue generado automáticamente por VIGIA Cumplimiento. Por favor no respondas a este mensaje.
+            Este correo fue generado automáticamente por VIGIA Cumplimiento.
         </div>
     </div>
 </body>

@@ -22,12 +22,19 @@ class ComplianceDashboardController extends Controller
             return redirect()->route('superadmin.dashboard');
         }
 
+        // Los roles que no son admin solo tienen la Vista de auditado.
+        if ($user->isAuditeeOnly()) {
+            return redirect()->route('mi-espacio.home');
+        }
+
         $companies = Company::query()
             ->when($user->isGlobalScope(), function ($query) {
                 // global-scope non-superadmin: see all companies
             }, function ($query) use ($user) {
                 if ($user->hasGroupScope()) {
                     $query->where('group_id', $user->group_id);
+                } elseif ($user->hasMultipleCompanies()) {
+                    $query->whereIn('id', $user->accessibleCompanyIds());
                 } else {
                     $query->where('id', $user->company_id);
                 }

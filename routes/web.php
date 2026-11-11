@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\AssetController;
+use App\Http\Controllers\AssetComplianceReportController;
 use App\Http\Controllers\AssetRequirementController;
 use App\Http\Controllers\RequirementTaskController;
 use App\Http\Controllers\TaskDocumentController;
@@ -11,6 +12,8 @@ use App\Http\Controllers\ComplianceDashboardController;
 use App\Http\Controllers\AssetRequirementDocumentController;
 use App\Http\Controllers\AssetExtraDocumentController;
 use App\Http\Controllers\RequirementAuditLogController;
+use App\Http\Controllers\AuditeeController;
+use App\Http\Controllers\GestionController;
 use App\Http\Controllers\RequirementHistoryController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\UserController;
@@ -21,7 +24,9 @@ use App\Http\Controllers\InvestmentRequestController;
 use App\Http\Controllers\RegulationController;
 use App\Http\Controllers\RegulationVersionController;
 use App\Http\Controllers\RegulationApprovalController;
-use App\Http\Controllers\JobPositionController;
+use App\Http\Controllers\RegulationChangeSummaryController;
+use App\Http\Controllers\ProcessesGuideController;
+use App\Http\Controllers\RegulationTrashController;
 use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\SuperAdminController;
 use App\Http\Controllers\ProcessesDashboardController;
@@ -32,7 +37,6 @@ use App\Http\Controllers\ProcessReportController;
 use App\Http\Controllers\RegulationShareController;
 use App\Http\Controllers\RegulationPublicViewController;
 use App\Models\Regulation;
-use App\Notifications\ApprovalFlowMemberNotification;
 use App\Notifications\ApprovalOverdueEscalationNotification;
 use App\Notifications\ApprovalReminderNotification;
 use App\Notifications\ApprovalRequestedNotification;
@@ -48,6 +52,12 @@ Route::get('/', function () {
 Route::get('/dashboard', [ComplianceDashboardController::class, 'index'])
     ->middleware(['auth', 'verified', 'license.active', 'kpi.restrict'])
     ->name('dashboard');
+
+// Lo llama resources/js/app.js cada 10 min mientras el usuario está trabajando en la página, para
+// que la sesión no expire a media captura (wizard, editor) y salga "Page Expired" al enviar.
+Route::get('/session/keep-alive', fn () => response()->json(['token' => csrf_token()]))
+    ->middleware('auth')
+    ->name('session.keepAlive');
 
 Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->group(function () {
 
@@ -74,6 +84,7 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
         Route::post('/users', [SuperAdminController::class, 'storeUser'])->name('users.store');
         Route::patch('/users/{user}', [SuperAdminController::class, 'updateUser'])->name('users.update');
         Route::delete('/users/{user}', [SuperAdminController::class, 'destroyUser'])->name('users.destroy');
+        Route::post('/users/{user}/resend-invitation', [SuperAdminController::class, 'resendInvitationUser'])->name('users.resend-invitation');
 
         // API Tokens
         Route::get('/api-tokens', [ApiTokenController::class, 'index'])->name('api-tokens.index');
@@ -149,6 +160,52 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     Route::get('/investment-requests/{investmentRequest}/download', [InvestmentRequestController::class, 'download'])
         ->name('investment-requests.download');
 
+    Route::post('/investment-requests/{investmentRequest}/approve', [InvestmentRequestController::class, 'approve'])
+        ->name('investment-requests.approve');
+
+    Route::post('/investment-requests/{investmentRequest}/reject', [InvestmentRequestController::class, 'reject'])
+        ->name('investment-requests.reject');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Vista de auditado (Mi espacio) — la de todos los roles; los admins además tienen Gestión
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('mi-espacio')->name('mi-espacio.')->controller(AuditeeController::class)->group(function () {
+        Route::get('/', 'home')->name('home');
+        Route::get('/solicitudes', 'requests')->name('requests');
+        Route::get('/documentos', 'documents')->name('documents');
+        Route::get('/auditorias', 'audits')->name('audits');
+        Route::get('/actividades', 'activities')->name('activities');
+        Route::get('/ayuda', 'help')->name('help');
+    });
+
+    Route::get('/vista/{mode}', [AuditeeController::class, 'switchView'])
+        ->whereIn('mode', ['gestion', 'auditado'])
+        ->name('view-mode.switch');
+
+    // Inicio de Gestión del módulo "Procesos y Auditorías" (admins, auditores y operativos).
+    Route::get('/gestion', [GestionController::class, 'home'])->name('gestion.home');
+
+    /*
+    |--------------------------------------------------------------------------
+    | Auditorías (vista del auditor)
+    |--------------------------------------------------------------------------
+    */
+    Route::prefix('auditorias')->name('auditorias.')->group(function () {
+        Route::view('/', 'auditorias.home')->name('home');
+        Route::view('/lista', 'auditorias.audits')->name('audits.index');
+        Route::view('/{audit}/checklist', 'auditorias.checklist')->whereNumber('audit')->name('audits.checklist');
+        Route::view('/{audit}/resultado', 'auditorias.result')->whereNumber('audit')->name('audits.result');
+        Route::view('/hallazgos', 'auditorias.findings')->name('findings.index');
+        Route::view('/ayuda', 'auditorias.help')->name('help');
+        Route::get('/indicadores', function () {
+            abort_unless(auth()->user()->isAdmin(), 403);
+
+            return view('auditorias.indicators');
+        })->name('indicators');
+    });
+
     /*
     |--------------------------------------------------------------------------
     | Processes / Regulations
@@ -156,6 +213,12 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     */
     Route::get('/procesos', [ProcessesDashboardController::class, 'index'])
         ->name('processes.dashboard');
+
+    Route::post('/procesos/guide/complete', [ProcessesGuideController::class, 'complete'])
+        ->name('processes.guide.complete');
+
+    Route::get('/procesos/guia', [ProcessesGuideController::class, 'manual'])
+        ->name('processes.guide.manual');
 
     Route::get('/my-approvals', [MyApprovalsController::class, 'index'])
         ->name('my-approvals.index');
@@ -180,6 +243,24 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
 
     Route::get('/processes/search-annexes', [RegulationController::class, 'searchAnnexes'])
         ->name('processes.searchAnnexes');
+
+    // Papelera (admin only) — debe registrarse antes del wildcard {regulation} de abajo
+    Route::post('/processes/trash', [RegulationController::class, 'archive'])
+        ->name('processes.trash.move');
+
+    Route::post('/processes/obsoleto', [RegulationController::class, 'markObsolete'])
+        ->name('processes.obsoleto.move');
+    Route::post('/processes/obsoleto/{regulation}/restore', [RegulationController::class, 'restoreObsolete'])
+        ->name('processes.obsoleto.restore');
+
+    Route::get('/processes/trash', [RegulationTrashController::class, 'index'])
+        ->name('processes.trash.index');
+
+    Route::post('/processes/trash/{id}/restore', [RegulationTrashController::class, 'restore'])
+        ->name('processes.trash.restore');
+
+    Route::delete('/processes/trash/{id}', [RegulationTrashController::class, 'forceDestroy'])
+        ->name('processes.trash.force-destroy');
 
     Route::post('/processes/preview', [RegulationController::class, 'previewGenerate'])
         ->name('processes.preview.generate');
@@ -216,6 +297,12 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
 
     Route::patch('/processes/{regulation}/set-flow', [RegulationController::class, 'setFlow'])
         ->name('processes.setFlow');
+
+    Route::patch('/processes/{regulation}/evaluation-impact', [RegulationController::class, 'setEvaluationImpact'])
+        ->name('processes.setEvaluationImpact');
+
+    Route::post('/processes/{regulation}/keep-flow', [RegulationController::class, 'keepFlow'])
+        ->name('processes.keepFlow');
 
     Route::get('/processes/{regulation}/flow', [RegulationController::class, 'flowView'])
         ->name('processes.flow');
@@ -261,6 +348,11 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     Route::post('/processes/{regulation}/resubmit', [RegulationApprovalController::class, 'resubmit'])
         ->name('processes.resubmit');
 
+    Route::get('/processes/{regulation}/change-summary', [RegulationChangeSummaryController::class, 'show'])
+        ->name('processes.changeSummary.show');
+    Route::get('/processes/{regulation}/change-evidence/{evidence}', [RegulationChangeSummaryController::class, 'showEvidence'])
+        ->name('processes.changeEvidence.show');
+
     Route::patch('/processes/{regulation}/annexes', [RegulationController::class, 'setAnnexes'])
         ->name('processes.setAnnexes');
 
@@ -273,15 +365,6 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     Route::get('/processes/{regulation}/qr', [RegulationShareController::class, 'qr'])
         ->name('processes.qr');
 
-    // Job positions (admin de grupo)
-    Route::get('/settings/positions', [JobPositionController::class, 'index'])
-        ->name('job-positions.index');
-    Route::post('/settings/positions/assign', [JobPositionController::class, 'assignUser'])
-        ->name('job-positions.assign');
-    Route::delete('/settings/positions/remove', [JobPositionController::class, 'removeUser'])
-        ->name('job-positions.remove');
-
-
     // Profile
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -291,11 +374,16 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
     Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
+    Route::patch('/users/me/name', [UserController::class, 'updateOwnName'])->name('users.update-own-name');
     Route::patch('/users/{user}', [UserController::class, 'update'])->name('users.update');
     Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('users.destroy');
+    Route::post('/users/{user}/resend-invitation', [UserController::class, 'resendInvitation'])->name('users.resend-invitation');
 
     // Assets CRUD
     Route::resource('assets', AssetController::class);
+
+    // Reporte de cumplimiento en Excel para los activos seleccionados
+    Route::post('assets/report', [AssetComplianceReportController::class, 'export'])->name('assets.report');
 
     // Asset activation
     Route::patch('assets/{asset}/deactivate', [AssetController::class, 'deactivate'])->name('assets.deactivate');
@@ -330,6 +418,9 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
 
     Route::patch('assets/{asset}/requirements/{requirement}/reopen', [AssetRequirementController::class, 'reopen'])
         ->name('assets.requirements.reopen');
+
+    Route::patch('assets/{asset}/requirements/{requirement}/bodega', [AssetRequirementController::class, 'updateBodega'])
+        ->name('assets.requirements.bodega');
 
     // Requirement official documents
     Route::get('assets/{asset}/requirements/{requirement}/documents', [AssetRequirementDocumentController::class, 'index'])
@@ -442,7 +533,6 @@ if (app()->environment('local')) {
             'approval-requested'          => 'Aprobación requerida',
             'approval-reminder'           => 'Recordatorio de aprobación',
             'approval-overdue-escalation' => 'Escalación por aprobación vencida',
-            'approval-flow-member'        => 'Aviso de participación futura en el flujo',
             'regulation-approved'         => 'Documento aprobado',
             'regulation-rejected'         => 'Documento rechazado',
             'approval-step-unassigned'    => 'Flujo detenido — puesto sin asignar',
@@ -519,16 +609,6 @@ if (app()->environment('local')) {
 
             return view($mail->view, $mail->viewData);
         })->name('approval-overdue-escalation');
-
-        Route::get('/approval-flow-member', function () {
-            $regulation = Regulation::with('company')->latest()->first();
-            abort_unless($regulation, 404, 'No hay reglamentos para previsualizar.');
-
-            $mail = (new ApprovalFlowMemberNotification($regulation, (int) request('step', 2)))
-                ->toMail(auth()->user());
-
-            return view($mail->view, $mail->viewData);
-        })->name('approval-flow-member');
 
         Route::get('/regulation-approved', function () {
             $regulation = Regulation::with('company')->latest()->first();

@@ -6,7 +6,7 @@
     <div class="flex items-center justify-between gap-4 mb-4 shrink-0">
         <div class="min-w-0">
             <div class="text-xs text-gray-500 mb-0.5">
-                <a href="{{ route('processes.show', $regulation) }}" class="hover:underline text-[#1A428A]">
+                <a href="{{ route('processes.show', $regulation) }}" class="hover:underline text-brand">
                     {{ $regulation->name }}
                 </a> &rsaquo; Editar
             </div>
@@ -32,7 +32,7 @@
                 Cancelar
             </button>
             <button type="button" id="saveBtn"
-                    class="px-4 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                    class="px-4 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                 Guardar nueva versión
             </button>
         </div>
@@ -44,6 +44,14 @@
             contenido se reconstruyó automáticamente a partir del archivo .docx (se verificó que las
             tablas e imágenes originales se conservaron). Aun así, revisa el formato antes de
             guardar por si algo se ve distinto a lo esperado.
+            @if($hasUnsupportedShapes ?? false)
+                <br><br>
+                Este documento además tiene un diagrama hecho con Formas de Word (círculos, flechas,
+                cuadros conectados) — ese tipo de diagrama no se puede reconstruir aquí y se va a ver
+                deformado solo dentro de este editor. El archivo real, "Ver" y "Descargar" no se ven
+                afectados; puedes seguir editando el texto, etiquetando personas y anexos con
+                normalidad.
+            @endif
         </div>
     @endif
 
@@ -161,7 +169,7 @@
                 <label class="block text-xs font-medium text-gray-600 mb-1">Descripción del cambio</label>
                 <textarea id="changeDesc" rows="4"
                           placeholder="¿Qué se modificó?"
-                          class="block w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A]"></textarea>
+                          class="block w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand"></textarea>
                 <p class="text-xs text-gray-400 mt-2 mb-3">Los cambios en amarillo quedan visibles al abrir el .docx en Word.</p>
 
                 <label class="block text-xs font-medium text-gray-600 mb-1">
@@ -169,7 +177,7 @@
                 </label>
                 <textarea id="changeJustification" rows="3"
                           placeholder="¿Por qué se hizo este cambio?"
-                          class="block w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A]"></textarea>
+                          class="block w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand"></textarea>
                 <p id="justificationError" class="text-xs text-red-600 mt-1 hidden">Explica por qué se hizo este cambio antes de guardar.</p>
             </div>
 
@@ -197,7 +205,7 @@
         <p class="text-sm text-gray-600 mb-5">Tienes cambios no guardados como nueva versión.</p>
         <div class="flex flex-col gap-2">
             <button type="button" id="keepDraftBtn"
-                    class="w-full px-4 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                    class="w-full px-4 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                 Conservar borrador y salir
             </button>
             <button type="button" id="discardDraftBtn"
@@ -222,7 +230,7 @@
         </p>
         <div class="flex flex-col gap-2">
             <button type="button" id="confirmSaveBtn"
-                    class="w-full px-4 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                    class="w-full px-4 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                 Guardar nueva versión
             </button>
             <button type="button" id="cancelSaveBtn"
@@ -270,8 +278,9 @@
     /* Imágenes (diagramas de flujo, etc.) — el HTML trae width/height fijos pensados para la
        exportación a Word (ver imageDimensionAttrs en AiProcedureGenerationService); en el panel
        del editor, más angosto, eso desborda y se ve "partido". Esto solo reescala la vista, no
-       toca esos atributos. */
-    #editor img { max-width: 100%; height: auto; display: block; margin: .5em auto; }
+       toca esos atributos. !important porque los .docx subidos a mano traen el tamaño en un
+       style="width:…;height:…" en línea, que si no le gana a esta regla y deja la imagen estirada. */
+    #editor img { max-width: 100% !important; height: auto !important; display: block; margin: .5em auto; }
     .tb-btn {
         padding: 3px 8px; border-radius: 4px; font-size: 13px; color: #374151;
         background: transparent; border: 1px solid transparent; cursor: pointer;
@@ -313,26 +322,16 @@
     .mention-suggestion-empty { padding: 6px 10px; color: #9ca3af; font-style: italic; }
 </style>
 
+@vite('resources/js/tiptap.js')
 <script type="module">
-// Todas las importaciones fijan la MISMA versión de @tiptap/core y @tiptap/pm vía ?deps=
-// — sin esto, esm.sh resuelve la dependencia interna de Mention/Link a otra versión distinta
-// (ej. 2.27.2) y quedan dos copias incompatibles de @tiptap/core cargadas a la vez, rompiendo
-// silenciosamente cualquier chequeo de identidad de clase (Suggestion, PluginKey, etc.).
-import { Editor, mergeAttributes, Extension } from 'https://esm.sh/@tiptap/core@2.27.2';
-import StarterKit    from 'https://esm.sh/@tiptap/starter-kit@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import Underline     from 'https://esm.sh/@tiptap/extension-underline@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import Highlight     from 'https://esm.sh/@tiptap/extension-highlight@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import Mention       from 'https://esm.sh/@tiptap/extension-mention@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import Link          from 'https://esm.sh/@tiptap/extension-link@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import Image         from 'https://esm.sh/@tiptap/extension-image@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import TextStyle     from 'https://esm.sh/@tiptap/extension-text-style@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import Table         from 'https://esm.sh/@tiptap/extension-table@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import TableRow      from 'https://esm.sh/@tiptap/extension-table-row@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import TableHeader   from 'https://esm.sh/@tiptap/extension-table-header@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import TableCell     from 'https://esm.sh/@tiptap/extension-table-cell@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import Subscript     from 'https://esm.sh/@tiptap/extension-subscript@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import Superscript   from 'https://esm.sh/@tiptap/extension-superscript@2.27.2?deps=@tiptap/core@2.27.2,@tiptap/pm@2.27.2';
-import { PluginKey } from 'https://esm.sh/@tiptap/pm@2.27.2/state';
+// TipTap viene empaquetado con Vite (resources/js/tiptap.js), ya no de esm.sh: cuando ese servicio
+// fallaba, el editor quedaba en blanco para todos los documentos.
+const {
+    Editor, mergeAttributes, Extension,
+    StarterKit, Underline, Highlight, Mention, Link, Image, TextStyle,
+    Table, TableRow, TableHeader, TableCell, Subscript, Superscript,
+    PluginKey,
+} = window.Tiptap;
 // ── URLs ────────────────────────────────────────────────────────────────────
 const DRAFT_URL         = "{{ route('regulation-versions.saveDraft', $version) }}";
 const LOCK_URL          = "{{ route('regulation-versions.releaseLock', $version) }}";
@@ -348,12 +347,26 @@ let lockExpiresAt     = Date.now() + 30 * 60 * 1000;
 // CADA llamada a items() resuelva (aunque sea con datos obsoletos) para llevar su
 // propio ciclo de vida onStart/onUpdate/onExit — un debounce que descarta timers
 // anteriores deja esas promesas colgadas para siempre y rompe ese ciclo.
+// Una búsqueda fallida (red caída, 403, 500) debe verse distinta de "no hay resultados" — si no,
+// un problema real (sesión expirada, etc.) se confunde con "ese documento no existe" en la UI.
+// Como TipTap espera que items() siempre resuelva en un array, el fallo se marca con una
+// propiedad extra sobre ese mismo array en vez de lanzar/devolver otra forma de dato.
+function markFailed(arr) {
+    arr.__failed = true;
+    return arr;
+}
+// .map() crea un array nuevo y no copia propiedades extra — esto reaplica la marca de fallo
+// sobre el array ya mapeado para que llegue hasta donde se dibuja el menú de sugerencias.
+function markFailedIf(arr, failed) {
+    if (failed) arr.__failed = true;
+    return arr;
+}
 async function fetchJson(url, query) {
     try {
         const res = await fetch(`${url}?q=${encodeURIComponent(query)}`, { headers: { Accept: 'application/json' } });
-        return res.ok ? await res.json() : [];
+        return res.ok ? await res.json() : markFailed([]);
     } catch {
-        return [];
+        return markFailed([]);
     }
 }
 const fetchUsers = (query) => fetchJson(MENTION_USERS_URL, query);
@@ -372,7 +385,7 @@ function makeSuggestionRenderer({ renderLabel, emptyText }) {
             if (items.length === 0) {
                 const empty = document.createElement('div');
                 empty.className = 'mention-suggestion-empty';
-                empty.textContent = emptyText;
+                empty.textContent = items.__failed ? 'No se pudo buscar — intenta de nuevo' : emptyText;
                 el.appendChild(empty);
                 return;
             }
@@ -442,7 +455,10 @@ const PersonMention = Mention.extend({
     suggestion: {
         char: '@',
         pluginKey: new PluginKey('personMention'),
-        items: async ({ query }) => (await fetchUsers(query)).map(u => ({ attrs: { id: u.id, label: u.name } })),
+        items: async ({ query }) => {
+            const users = await fetchUsers(query);
+            return markFailedIf(users.map(u => ({ attrs: { id: u.id, label: u.name } })), users.__failed);
+        },
         render: makeSuggestionRenderer({ renderLabel: item => item.attrs.label, emptyText: 'Sin personas encontradas' }),
         command: ({ editor, range, props }) => {
             editor.chain().focus().insertContentAt(range, [
@@ -478,8 +494,13 @@ const DocReference = Mention.extend({
     suggestion: {
         char: '#',
         pluginKey: new PluginKey('docReference'),
-        items: async ({ query }) => (await fetchDocs(query)).map(d => ({ attrs: { id: d.id, label: d.code, url: d.url }, code: d.code, name: d.name })),
-        render: makeSuggestionRenderer({ renderLabel: item => `${item.code} — ${item.name}`, emptyText: 'Sin documentos encontrados' }),
+        // El código es opcional en un reglamento — si no tiene, se usa el nombre como etiqueta
+        // en vez de mostrar "#null" o dejarlo fuera de la búsqueda por completo.
+        items: async ({ query }) => {
+            const docs = await fetchDocs(query);
+            return markFailedIf(docs.map(d => ({ attrs: { id: d.id, label: d.code || d.name, url: d.url }, code: d.code, name: d.name })), docs.__failed);
+        },
+        render: makeSuggestionRenderer({ renderLabel: item => item.code ? `${item.code} — ${item.name}` : item.name, emptyText: 'Sin documentos encontrados' }),
         command: ({ editor, range, props }) => {
             editor.chain().focus().insertContentAt(range, [
                 { type: 'docReference', attrs: props },

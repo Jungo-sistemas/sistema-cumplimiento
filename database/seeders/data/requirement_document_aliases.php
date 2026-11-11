@@ -163,6 +163,9 @@ return [
         // Confirmado con negocio: mismo requerimiento, el Excel de vigencias no lleva los
         // paréntesis alrededor de "EC" que sí trae el nombre oficial (EC Altamira).
         'NOM-003-SEDG-2004 Dictamen de Construcción EC' => 'NOM-003-SEDG-2004 Dictamen de Construcción (EC)',
+        // Mismo requerimiento sin ninguna mención a "EC" — en el catálogo de EC no hay otro
+        // "Dictamen de Construcción" con el que se pueda confundir (EC Cintermex).
+        'NOM-003-SEDG-2004 Dictamen de Construcción' => 'NOM-003-SEDG-2004 Dictamen de Construcción (EC)',
 
         // Confirmado con negocio: mismo requerimiento, redactado distinto en el Excel de
         // vigencias ("PC" = Protección Civil, "factibilidad de inicio de operaciones" = Vo.Bo.
@@ -172,5 +175,32 @@ return [
         // Confirmado con negocio: mismo requerimiento, "IP" es "Informe Preventivo" (EC America
         // Española).
         'Resolutivo IP' => 'Manifiesto de Impacto Ambiental / Informe Preventivo',
+        // Mismo alias que ya existe para ES; el Excel de vigencias solo trae "Informe Preventivo"
+        // (EC Carr Cd Valles).
+        'Informe Preventivo' => 'Manifiesto de Impacto Ambiental / Informe Preventivo',
+        // Mismo alias que ya existe para ES: el archivo/Excel de vigencias solo trae la primera
+        // mitad del nombre (EC Cintermex).
+        'Manifiesto de Impacto Ambiental' => 'Manifiesto de Impacto Ambiental / Informe Preventivo',
+        // Nombre completo pero sin las comas antes de "MISSE" y "EVIS" en el Excel de vigencias
+        // (EC Carr Cd Valles).
+        'Resolutivo del Manifestación de Impacto Social en el Sector Energético MISSE o Evaluación de Impacto Social EVIS'
+            => 'Resolutivo del Manifestación de Impacto Social en el Sector Energético, MISSE o Evaluación de Impacto Social, EVIS',
+    ],
+
+    'Plantas' => [
+        // Mismo caso ya confirmado para ES/EC (ver arriba): el Excel de vigencias trae el nombre
+        // abreviado del requerimiento, sin "y RCA+ Determinación de los Límites" (PLA Abasolo).
+        'Pólizas de seguros RC' => 'Pólizas de seguros RC y RCA+ Determinación de los Límites',
+        // El catálogo de Plantas usa el nombre corto "Resolutivo del MISSE o EVIS" (distinto al
+        // nombre largo de ES/EC), y el archivo/Excel de vigencias solo trae "Resolutivo EVIS"
+        // (PLA Alamo).
+        'Resolutivo EVIS' => 'Resolutivo del MISSE o EVIS',
+        // Misma variante, con "de" (PLA Altamira).
+        'Resolutivo de EVIS' => 'Resolutivo del MISSE o EVIS',
+        // El archivo/Excel de vigencias trae el nombre abreviado, sin "Licencia de" (PLA Dr Arroyo).
+        'Uso de suelo' => 'Licencia de Uso de Suelo',
+        // El catálogo junta "MIA / IP" (Manifiesto de Impacto Ambiental / Informe Preventivo) en un
+        // solo requerimiento, y el archivo/Excel de vigencias solo trae "MIA" (PLA Linares).
+        'MIA' => 'MIA / IP',
     ],
 ];

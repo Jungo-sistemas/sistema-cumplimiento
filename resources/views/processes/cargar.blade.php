@@ -1,25 +1,25 @@
-<x-layouts.vigia title="Cargar Proceso">
+<x-layouts.vigia :title="$isAnnex ? 'Cargar anexo' : 'Cargar proceso'">
 
     <x-slot name="breadcrumb">
         <a href="{{ route('processes.index') }}" class="text-gray-500 hover:underline">Procesos</a>
         <span class="mx-2 text-gray-400">/</span>
         @if($selectedCompanyId)
             <a href="{{ route('processes.index', ['company_id' => $selectedCompanyId]) }}" class="text-gray-500 hover:underline">
-                {{ $companies->firstWhere('id', $selectedCompanyId)?->name ?? 'Empresa' }}
+                {{ $companies->firstWhere('id', $selectedCompanyId)?->procesos_name ?? 'Empresa' }}
             </a>
             <span class="mx-2 text-gray-400">/</span>
         @endif
-        <span class="text-gray-700 font-medium">Cargar Proceso</span>
+        <span class="text-gray-700 font-medium">{{ $isAnnex ? 'Cargar anexo' : 'Cargar proceso' }}</span>
     </x-slot>
 
-    <div x-data="{ fileName: '' }">
+    <div x-data="{ fileName: '', approvalMode: '{{ old('approval_mode', 'approved') }}' }">
 
         {{-- ENCABEZADO --}}
         <div class="mb-6">
-            <h1 class="text-2xl font-semibold text-[#1A428A]">Cargar proceso existente</h1>
+            <h1 class="text-2xl font-semibold text-brand">{{ $isAnnex ? 'Cargar anexo existente' : 'Cargar proceso existente' }}</h1>
             <p class="text-sm text-gray-500 mt-1">
-                Para documentos que ya fueron aprobados fuera del sistema. Se registrarán directamente como
-                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-green-100 text-green-700 text-xs font-medium">aprobados</span>.
+                Para documentos ya redactados fuera del sistema — indica abajo si ya fue aprobado antes de
+                subirlo, o si necesita pasar por el flujo de aprobación de aquí.
             </p>
         </div>
 
@@ -43,7 +43,7 @@
 
                 {{-- ── COLUMNA IZQUIERDA: Identificación ── --}}
                 <div class="bg-white border rounded-xl shadow-sm overflow-hidden">
-                    <div class="px-5 py-3.5 border-b bg-[#1A428A]">
+                    <div class="px-5 py-3.5 border-b bg-brand">
                         <h2 class="text-sm font-semibold text-white">Identificación del documento</h2>
                     </div>
                     <div class="p-5 space-y-4">
@@ -52,7 +52,7 @@
                         <div>
                             <label class="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">Empresa</label>
                             <div class="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-                                {{ $companies->firstWhere('id', $selectedCompanyId)?->name ?? auth()->user()->company?->name ?? '—' }}
+                                {{ $companies->firstWhere('id', $selectedCompanyId)?->procesos_name ?? auth()->user()->company?->procesos_name ?? '—' }}
                             </div>
                             <input type="hidden" name="company_id" value="{{ $selectedCompanyId ?? auth()->user()->company_id }}">
                         </div>
@@ -64,10 +64,10 @@
                                     Tipo de proceso <span class="text-red-500">*</span>
                                 </label>
                                 <select name="process_type_id"
-                                        class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A] @error('process_type_id') border-red-400 @enderror">
+                                        class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('process_type_id') border-red-400 @enderror">
                                     <option value="">— Seleccionar —</option>
                                     @foreach($processTypes as $pt)
-                                        <option value="{{ $pt->id }}" {{ old('process_type_id') == $pt->id ? 'selected' : '' }}>
+                                        <option value="{{ $pt->id }}" {{ old('process_type_id', request('process_type_id')) == $pt->id ? 'selected' : '' }}>
                                             {{ $pt->name }}
                                         </option>
                                     @endforeach
@@ -81,7 +81,7 @@
                                     Tipo de documento <span class="text-red-500">*</span>
                                 </label>
                                 <select name="document_type"
-                                        class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A] @error('document_type') border-red-400 @enderror">
+                                        class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('document_type') border-red-400 @enderror">
                                     <option value="">— Seleccionar —</option>
                                     @foreach($documentTypes as $dt)
                                         <option value="{{ $dt }}" {{ old('document_type') === $dt ? 'selected' : '' }}>
@@ -95,25 +95,28 @@
                             </div>
                         </div>
 
-                        {{-- is_annex --}}
-                        <div class="flex items-start gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5">
-                            <input
-                                type="checkbox"
-                                id="is_annex"
-                                name="is_annex"
-                                value="1"
-                                {{ old('is_annex') ? 'checked' : '' }}
-                                class="mt-0.5 rounded border-gray-300 text-[#1A428A] focus:ring-[#1A428A]"
-                            >
-                            <label for="is_annex" class="text-xs text-gray-600">
-                                <span class="font-medium uppercase tracking-wide text-gray-500">Es un anexo</span>
-                                <span class="block text-xs text-gray-400 mt-0.5 normal-case">
-                                    Documento que existe para ser referenciado por otros procesos (formatos,
-                                    tabuladores, etc.), no un procedimiento en sí. No aparece en el listado
-                                    principal por defecto.
-                                </span>
+                        {{-- Impacto para evaluación (opcional; también se cambia desde el listado) --}}
+                        <div>
+                            <label class="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">
+                                Nivel de impacto <span class="normal-case font-normal text-gray-400">(opcional)</span>
                             </label>
+                            <select name="evaluation_impact"
+                                    class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('evaluation_impact') border-red-400 @enderror">
+                                <option value="">— Sin definir —</option>
+                                @foreach(\App\Models\Regulation::EVALUATION_IMPACTS as $val => $lbl)
+                                    <option value="{{ $val }}" {{ old('evaluation_impact') === $val ? 'selected' : '' }}>{{ $lbl }}</option>
+                                @endforeach
+                            </select>
+                            <p class="text-xs text-gray-400 mt-1">Servirá para definir cada cuánto se evalúa el proceso.</p>
+                            @error('evaluation_impact')
+                                <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
+                            @enderror
                         </div>
+
+                        {{-- Si es anexo lo decide la pestaña desde la que se entró (Procesos o Anexos). --}}
+                        @if($isAnnex)
+                            <input type="hidden" name="is_annex" value="1">
+                        @endif
 
                         {{-- Nombre --}}
                         <div>
@@ -123,8 +126,8 @@
                             <input type="text"
                                    name="nombre"
                                    value="{{ old('nombre') }}"
-                                   placeholder="Ej: Procedimiento de Alta de Proveedores"
-                                   class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A] @error('nombre') border-red-400 @enderror">
+                                   placeholder="{{ $isAnnex ? 'Ej: Formato de Alta de Proveedores' : 'Ej: Procedimiento de Alta de Proveedores' }}"
+                                   class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('nombre') border-red-400 @enderror">
                             @error('nombre')
                                 <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                             @enderror
@@ -139,7 +142,7 @@
                                    name="codigo"
                                    value="{{ old('codigo') }}"
                                    placeholder="Ej: P-COM-001"
-                                   class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A] @error('codigo') border-red-400 @enderror">
+                                   class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('codigo') border-red-400 @enderror">
                             @error('codigo')
                                 <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                             @enderror
@@ -155,7 +158,7 @@
                                        name="quien_elabora"
                                        value="{{ old('quien_elabora') }}"
                                        placeholder="Ej: Juan Pérez — Jefe de Compras"
-                                       class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A] @error('quien_elabora') border-red-400 @enderror">
+                                       class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('quien_elabora') border-red-400 @enderror">
                                 @error('quien_elabora')
                                     <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                                 @enderror
@@ -168,11 +171,46 @@
                                        name="quien_aprueba"
                                        value="{{ old('quien_aprueba') }}"
                                        placeholder="Ej: María López — Directora de Operaciones"
-                                       class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A] @error('quien_aprueba') border-red-400 @enderror">
+                                       class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('quien_aprueba') border-red-400 @enderror">
                                 @error('quien_aprueba')
                                     <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                                 @enderror
                             </div>
+                        </div>
+
+                        {{-- Estado de aprobación --}}
+                        <div class="pt-2 border-t border-gray-100">
+                            <label class="block text-xs font-medium text-gray-500 mb-2 uppercase tracking-wide">
+                                Estado de aprobación <span class="text-red-500">*</span>
+                            </label>
+
+                            <div class="inline-flex rounded-lg border border-gray-300 p-1 gap-1">
+                                <label class="flex items-center px-3 py-2 rounded-md text-sm font-semibold cursor-pointer transition"
+                                       :class="approvalMode === 'approved' ? 'bg-brand text-white' : 'text-gray-600 hover:bg-gray-50'">
+                                    <input type="radio" name="approval_mode" value="approved" x-model="approvalMode" class="sr-only">
+                                    Ya está aprobado
+                                </label>
+                                <label class="flex items-center px-3 py-2 rounded-md text-sm font-semibold cursor-pointer transition"
+                                       :class="approvalMode === 'flow' ? 'bg-brand text-white' : 'text-gray-600 hover:bg-gray-50'">
+                                    <input type="radio" name="approval_mode" value="flow" x-model="approvalMode" class="sr-only">
+                                    Enviar a flujo de aprobación
+                                </label>
+                            </div>
+
+                            <p x-show="approvalMode === 'approved'" class="text-xs text-gray-500 mt-2">
+                                El documento se registra directamente como
+                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-green-100 text-green-700 text-xs font-medium">aprobado</span>.
+                            </p>
+
+                            {{-- El nivel de impacto no se pide aquí para no agregar un paso extra a
+                                 la carga — se elige después desde "Asignar flujo" en la tabla de
+                                 procedimientos, igual que cualquier reglamento nuevo creado con el
+                                 wizard de IA. --}}
+                            <p x-show="approvalMode === 'flow'" class="text-xs text-gray-500 mt-2">
+                                El documento queda
+                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-700 text-xs font-medium">sin flujo asignado</span>
+                                — podrás elegir el nivel de impacto y a los aprobadores desde "Asignar flujo" en la tabla de procedimientos.
+                            </p>
                         </div>
 
                     </div>
@@ -180,7 +218,7 @@
 
                 {{-- ── COLUMNA DERECHA: Archivo y vigencia ── --}}
                 <div class="bg-white border rounded-xl shadow-sm overflow-hidden">
-                    <div class="px-5 py-3.5 border-b bg-[#1A428A]">
+                    <div class="px-5 py-3.5 border-b bg-brand">
                         <h2 class="text-sm font-semibold text-white">Archivo y vigencia</h2>
                         <p class="text-blue-200 text-xs mt-0.5">Sube el PDF y define las fechas de vigencia.</p>
                     </div>
@@ -192,8 +230,8 @@
                                 Archivo (PDF o imagen) <span class="text-red-500">*</span>
                             </label>
                             <label class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer transition
-                                          border-gray-300 bg-gray-50 hover:bg-blue-50 hover:border-[#1A428A]"
-                                   :class="fileName ? 'border-[#1A428A] bg-blue-50' : ''">
+                                          border-gray-300 bg-gray-50 hover:bg-brand-50 hover:border-brand"
+                                   :class="fileName ? 'border-brand bg-blue-50' : ''">
                                 <div class="flex flex-col items-center gap-1.5 text-center px-4">
                                     <template x-if="!fileName">
                                         <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 text-gray-400" fill="none"
@@ -203,14 +241,14 @@
                                         </svg>
                                     </template>
                                     <template x-if="fileName">
-                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 text-[#1A428A]" fill="none"
+                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7 text-brand" fill="none"
                                              viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                                             <path stroke-linecap="round" stroke-linejoin="round"
                                                   d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
                                         </svg>
                                     </template>
                                     <span class="text-sm font-medium"
-                                          :class="fileName ? 'text-[#1A428A]' : 'text-gray-500'"
+                                          :class="fileName ? 'text-brand' : 'text-gray-500'"
                                           x-text="fileName || 'Haz clic para seleccionar archivo'"></span>
                                     <span x-show="!fileName" class="text-xs text-gray-400">PDF, Word, Excel o PowerPoint — máx. 10 MB</span>
                                 </div>
@@ -235,22 +273,27 @@
                                 <input type="date"
                                        name="issued_at"
                                        value="{{ old('issued_at') }}"
-                                       class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A] @error('issued_at') border-red-400 @enderror">
+                                       class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('issued_at') border-red-400 @enderror">
                                 @error('issued_at')
                                     <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                                 @enderror
                             </div>
                             <div>
                                 <label class="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">
-                                    Fecha de vencimiento <span class="text-red-500">*</span>
+                                    Fecha de vencimiento
+                                    <span x-show="approvalMode === 'approved'" class="text-red-500">*</span>
                                 </label>
                                 <input type="date"
                                        name="valid_until"
                                        value="{{ old('valid_until') }}"
-                                       class="w-full rounded-md border-gray-300 text-sm focus:border-[#1A428A] focus:ring-[#1A428A] @error('valid_until') border-red-400 @enderror">
+                                       :required="approvalMode === 'approved'"
+                                       class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand @error('valid_until') border-red-400 @enderror">
                                 @error('valid_until')
                                     <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                                 @enderror
+                                <p x-show="approvalMode === 'flow'" class="text-xs text-gray-400 mt-1">
+                                    Se asignará automáticamente cuando se apruebe.
+                                </p>
                             </div>
                         </div>
 
@@ -261,7 +304,8 @@
                                 <path stroke-linecap="round" stroke-linejoin="round"
                                       d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                             </svg>
-                            <span>El documento quedará registrado como <strong>versión 1</strong> y se marcará como vigente de forma inmediata.</span>
+                            <span x-show="approvalMode === 'approved'">El documento quedará registrado como <strong>versión 1</strong> y se marcará como vigente de forma inmediata.</span>
+                            <span x-show="approvalMode === 'flow'">El documento quedará registrado como <strong>versión 1</strong>, sin flujo asignado — asígnalo desde la tabla de procedimientos para que entre en revisión.</span>
                         </div>
 
                     </div>
@@ -271,13 +315,13 @@
 
             {{-- ── ACCIONES ── --}}
             <div class="mt-6 flex items-center justify-end gap-3">
-                <a href="{{ route('processes.index', $selectedCompanyId ? ['company_id' => $selectedCompanyId] : []) }}"
+                <a href="{{ route('processes.index', array_filter(['company_id' => $selectedCompanyId, 'anexos' => $isAnnex ? 1 : null])) }}"
                    class="px-5 py-2 rounded-md border border-gray-300 bg-white text-sm font-semibold text-gray-700 hover:bg-gray-50">
                     Cancelar
                 </a>
                 <button type="submit"
-                        class="px-6 py-2 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
-                    Guardar procedimiento
+                        class="px-6 py-2 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
+                    {{ $isAnnex ? 'Guardar anexo' : 'Guardar procedimiento' }}
                 </button>
             </div>
 

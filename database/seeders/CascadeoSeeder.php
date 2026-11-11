@@ -6,9 +6,10 @@ use App\Models\Role;
 use Illuminate\Database\Seeder;
 
 /**
- * Prepara el módulo "Cascadeo de objetivos" (piloto MDI): rol kpi, niveles del Cascadeo en
- * job_positions y catálogo de KPIs. No se llama desde DatabaseSeeder a propósito: mientras sea
- * piloto se corre a mano, y solo donde CASCADEO_COMPANY_IDS esté configurado.
+ * Prepara el módulo "Cascadeo de objetivos" (piloto MDI): rol kpi y catálogo de KPIs. No crea
+ * puestos en job_positions: el nivel de cada persona lo da su nodo (cascadeo_user_nodes), y así
+ * los puestos de productivo quedan intactos. No se llama desde DatabaseSeeder a propósito:
+ * mientras sea piloto se corre a mano, y solo donde CASCADEO_COMPANY_IDS esté configurado.
  *
  *   php artisan db:seed --class=CascadeoSeeder
  *
@@ -23,7 +24,6 @@ class CascadeoSeeder extends Seeder
         Role::updateOrCreate(['slug' => 'kpi'], ['name' => 'Cascadeo de objetivos']);
 
         $this->call([
-            CascadeoJobPositionSeeder::class,
             CascadeoKpiCatalogSeeder::class,
         ]);
     }

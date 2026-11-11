@@ -7,7 +7,7 @@ use App\Models\Group;
 use App\Models\JobPosition;
 use App\Models\Role;
 use App\Models\User;
-use Database\Seeders\CascadeoJobPositionSeeder;
+use Database\Seeders\CascadeoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -122,12 +122,12 @@ class CascadeoAccessTest extends TestCase
         $this->actingAs($admin)->get(route('assets.index'))
             ->assertOk()
             ->assertSee(route('cascadeo.index'), false)
-            ->assertDontSee('Resumen del Cascadeo');
+            ->assertDontSee(route('cascadeo.summary'), false);
 
         // En el Cascadeo: su propio menú, sin los enlaces de Cumplimiento
         $this->actingAs($admin)->get(route('cascadeo.index'))
             ->assertOk()
-            ->assertSee('Resumen del Cascadeo')
+            ->assertSee(route('cascadeo.summary'), false)
             ->assertSee('Captura de objetivos')
             ->assertDontSee('Energético');
 
@@ -146,28 +146,20 @@ class CascadeoAccessTest extends TestCase
         // y en el selector solo ve el Cascadeo (ni Procesos ni Cumplimiento)
         $this->actingAs($kpi)->get(route('cascadeo.index'))
             ->assertOk()
-            ->assertSee('Resumen del Cascadeo')
-            ->assertDontSee(route('processes.dashboard'), false)
+            ->assertSee(route('cascadeo.summary'), false)
+            ->assertDontSee(route('gestion.home'), false)
             ->assertDontSee('>Cumplimiento<', false)
             ->assertDontSee('Energético');
     }
 
-    public function test_cascadeo_positions_are_seeded_and_excluded_from_approval_positions(): void
+    public function test_cascadeo_seeder_does_not_touch_job_positions(): void
     {
         JobPosition::create(['group_id' => $this->mdi->group_id, 'slug' => 'gerente', 'name' => 'Gerente']);
 
-        $this->seed(CascadeoJobPositionSeeder::class);
+        $this->seed(CascadeoSeeder::class);
 
-        $this->assertSame(
-            4,
-            JobPosition::where('group_id', $this->mdi->group_id)
-                ->whereIn('slug', array_keys(JobPosition::CASCADEO_POSITIONS))
-                ->count()
-        );
-
-        $this->assertSame(
-            ['gerente'],
-            JobPosition::where('group_id', $this->mdi->group_id)->approval()->pluck('slug')->all()
-        );
+        // Solo el rol kpi y el catálogo: los puestos de productivo quedan como estaban
+        $this->assertTrue(Role::where('slug', 'kpi')->exists());
+        $this->assertSame(['gerente'], JobPosition::pluck('slug')->all());
     }
 }

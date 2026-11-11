@@ -6,7 +6,6 @@ use App\Models\JobPosition;
 use App\Models\Regulation;
 use App\Models\RegulationApproval;
 use App\Models\User;
-use App\Notifications\ApprovalFlowMemberNotification;
 use App\Notifications\ApprovalRequestedNotification;
 use App\Notifications\ApprovalStepUnassignedNotification;
 use App\Notifications\RegulationApprovedNotification;
@@ -27,7 +26,7 @@ class ApprovalFlowService
      */
     /**
      * Flujos bottom-up: cada paso espera a que el anterior se complete.
-     * Jerarquía: lider (1) → jefe (2) → gerente (3) → direccion (4)
+     * Jerarquía: lider (1) → jefe (2) → gerente (3) → direccion/consejo (4, mismo nivel: basta uno)
      */
     private const FLOWS = [
         'bajo' => [
@@ -38,16 +37,22 @@ class ApprovalFlowService
             2 => ['requires_all' => false, 'positions' => ['jefe', 'gerente']],
         ],
         'medio_alto' => [
-            1 => ['requires_all' => true, 'positions' => ['lider']],
-            2 => ['requires_all' => true, 'positions' => ['gerente']],
-            3 => ['requires_all' => true, 'positions' => ['direccion']],
+            1 => ['requires_all' => true,  'positions' => ['lider']],
+            2 => ['requires_all' => true,  'positions' => ['gerente']],
+            3 => ['requires_all' => false, 'positions' => ['direccion', 'consejo']],
         ],
         'alto' => [
-            1 => ['requires_all' => true, 'positions' => ['lider']],
-            2 => ['requires_all' => true, 'positions' => ['jefe']],
-            3 => ['requires_all' => true, 'positions' => ['gerente']],
-            4 => ['requires_all' => true, 'positions' => ['direccion']],
+            1 => ['requires_all' => true,  'positions' => ['lider']],
+            2 => ['requires_all' => true,  'positions' => ['jefe']],
+            3 => ['requires_all' => true,  'positions' => ['gerente']],
+            4 => ['requires_all' => false, 'positions' => ['direccion', 'consejo']],
         ],
+    ];
+
+    // Procesos confidenciales (tipo restringido): sin importar el impacto, solo aprueba Consejo,
+    // porque nadie más del flujo normal (líder, jefe, gerente, dirección) los puede ver.
+    public const RESTRICTED_FLOW = [
+        1 => ['requires_all' => false, 'positions' => ['consejo']],
     ];
 
     public static function getFlowSteps(string $level): array
@@ -55,9 +60,26 @@ class ApprovalFlowService
         return self::FLOWS[$level] ?? [];
     }
 
-    public static function getAllFlows(): array
+    /** Pasos que de verdad sigue este reglamento (el flujo de su impacto, o el de Consejo si es confidencial). */
+    public static function flowFor(Regulation $regulation): array
     {
-        return self::FLOWS;
+        if (! $regulation->impact_level) {
+            return [];
+        }
+
+        return $regulation->isRestricted() ? self::RESTRICTED_FLOW : self::getFlowSteps($regulation->impact_level);
+    }
+
+    /**
+     * Flujos por nivel para los modales de asignación. Con $restricted, todos los niveles muestran
+     * el flujo de Consejo (proceso confidencial); '__restricted' lo lleva siempre para el listado,
+     * donde el mismo modal sirve para procesos normales y confidenciales.
+     */
+    public static function getAllFlows(bool $restricted = false): array
+    {
+        $flows = $restricted ? array_map(fn () => self::RESTRICTED_FLOW, self::FLOWS) : self::FLOWS;
+
+        return $flows + ['__restricted' => self::RESTRICTED_FLOW];
     }
 
     /**
@@ -71,17 +93,124 @@ class ApprovalFlowService
      */
     public function initFlow(Regulation $regulation, array $userMap = [], bool $notify = true): void
     {
-        DB::transaction(function () use ($regulation, $userMap, $notify) {
+        $step = DB::transaction(function () use ($regulation, $userMap, $notify) {
             $regulation->approvals()->delete();
-            $this->createStepRecords($regulation, 1, $userMap, $notify);
+
+            return $this->openFirstStep($regulation, $userMap, $notify);
         });
 
-        if (! $notify) {
-            return;
+        if ($notify && $step) {
+            $this->notifyPendingApprovers($regulation, $step);
+        }
+    }
+
+    /**
+     * Aprobaciones abiertas (pendientes o en fila) de personas que el admin NO eligió, en un flujo
+     * con aprobadores elegidos: las metió la regla vieja que llenaba los puestos vacíos con todo
+     * el puesto (antes de saltar pasos, nov 2026). Vacío = el flujo está bien.
+     */
+    public function strayOpenApprovals(Regulation $regulation): Collection
+    {
+        $chosen = collect($regulation->flow_user_map ?? [])->flatten()->map(fn ($id) => (int) $id)->all();
+
+        if ($chosen === [] || ! in_array($regulation->approval_status, ['pending_review', 'pending_authorization'], true)) {
+            return collect();
         }
 
-        $this->notifyPendingApprovers($regulation, 1);
-        $this->notifyFutureFlowMembers($regulation, $userMap);
+        return $regulation->approvals()->reorder()
+            ->whereIn('status', ['pending', 'waiting'])
+            ->whereNotIn('user_id', $chosen)
+            ->get();
+    }
+
+    /**
+     * Rearma el flujo abierto de un proceso con la regla actual: quita las aprobaciones abiertas
+     * desde el paso en curso y lo vuelve a abrir (saltando los pasos sin aprobador elegido). Las
+     * decisiones ya tomadas se quedan como historial. Avisa a quien quede con el turno.
+     *
+     * @return int|null el paso que quedó abierto; null si ya no quedaba ninguno (queda aprobado).
+     */
+    public function rebuildOpenFlow(Regulation $regulation, bool $notify = true): ?int
+    {
+        $current = $regulation->approvals()->reorder()->whereIn('status', ['pending', 'waiting'])->min('step_number');
+
+        if (! $current) {
+            return null;
+        }
+
+        $userMap = $regulation->flow_user_map ?? [];
+
+        $step = DB::transaction(function () use ($regulation, $current, $userMap) {
+            $regulation->approvals()->where('step_number', '>=', $current)
+                ->whereIn('status', ['pending', 'waiting'])
+                ->delete();
+
+            $step = $this->openStepFrom($regulation, $current, $userMap);
+
+            if ($step === null) {
+                $regulation->update(['approval_status' => 'approved']);
+                $regulation->currentVersion?->update(['valid_until' => now()->addYear()]);
+            } else {
+                $regulation->update(['approval_status' => $step > 1 ? 'pending_authorization' : 'pending_review']);
+            }
+
+            return $step;
+        });
+
+        if ($notify && $step) {
+            $this->notifyPendingApprovers($regulation, $step);
+        }
+
+        return $step;
+    }
+
+    /**
+     * Abre el primer paso del flujo que tenga aprobadores (ver openStepFrom()) y, si por saltar
+     * pasos vacíos arranca después del 1, lo deja "en autorización" en vez de "en revisión".
+     */
+    private function openFirstStep(Regulation $regulation, array $userMap, bool $notify = true): ?int
+    {
+        $step = $this->openStepFrom($regulation, 1, $userMap, $notify);
+
+        // Ningún paso tiene aprobadores (p. ej. los elegidos ya no existen): en vez de quedar
+        // atorado en silencio, el último paso avisa a los admins que falta asignar.
+        if ($step === null && ($flow = self::flowFor($regulation)) !== []) {
+            $this->createStepRecords($regulation, array_key_last($flow), $userMap, $notify);
+        }
+
+        if ($step !== null && $step > 1 && $regulation->approval_status === 'pending_review') {
+            $regulation->update(['approval_status' => 'pending_authorization']);
+        }
+
+        return $step;
+    }
+
+    /**
+     * Crea los registros del paso $from o, si el admin eligió aprobadores para el flujo
+     * (flow_user_map) y en ese paso no eligió a nadie, se lo salta y sigue con el siguiente: a
+     * veces no se necesitan líderes y el flujo va directo con gerentes y dirección. El nivel de
+     * aprobación no cambia; solo se omiten los pasos sin aprobador elegido.
+     * Sin ningún aprobador elegido se queda como siempre: entra todo el puesto.
+     *
+     * @return int|null el paso que quedó abierto, o null si ya no queda ninguno con aprobadores.
+     */
+    private function openStepFrom(Regulation $regulation, int $from, array $userMap, bool $notify = true): ?int
+    {
+        $flow = self::flowFor($regulation);
+
+        for ($step = $from; isset($flow[$step]); $step++) {
+            $hasUsers = $this->resolveStepUsers($regulation, $flow[$step], $userMap)->isNotEmpty();
+
+            if (! $hasUsers && $userMap !== []) {
+                continue;
+            }
+
+            $this->createStepRecords($regulation, $step, $userMap, $notify);
+
+            return $step;
+        }
+
+        return null;
     }
 
     /**
@@ -124,11 +253,10 @@ class ApprovalFlowService
             }
 
             if ($this->isStepComplete($regulation, $approval->step_number)) {
-                $flow = self::FLOWS[$regulation->impact_level] ?? [];
-                $nextStep = $approval->step_number + 1;
+                // El siguiente paso con aprobadores (los que no tienen a nadie elegido se saltan).
+                $nextStep = $this->openStepFrom($regulation, $approval->step_number + 1, $userMap);
 
-                if (isset($flow[$nextStep])) {
-                    $this->createStepRecords($regulation, $nextStep, $userMap);
+                if ($nextStep !== null) {
                     $regulation->update(['approval_status' => 'pending_authorization']);
                     $this->notifyPendingApprovers($regulation, $nextStep);
                 } else {
@@ -154,18 +282,78 @@ class ApprovalFlowService
      * (saveEdit()/confirmEditDraft()/store() en los controladores de Regulation) — el contenido
      * cambió, así que ya no se puede considerar aprobado sin que alguien lo revise de nuevo.
      */
-    public function resubmit(Regulation $regulation): void
+    public function resubmit(Regulation $regulation, bool $notify = true): void
     {
         $userMap = $regulation->flow_user_map ?? [];
 
-        DB::transaction(function () use ($regulation, $userMap) {
+        $step = DB::transaction(function () use ($regulation, $userMap) {
             $regulation->approvals()->delete();
-            $regulation->update(['approval_status' => 'pending_review']);
-            $this->createStepRecords($regulation, 1, $userMap);
+            $regulation->update([
+                'approval_status'    => 'pending_review',
+                'direct_approved_by' => null,
+                'direct_approved_at' => null,
+            ]);
+
+            return $this->openFirstStep($regulation, $userMap);
         });
 
-        $this->notifyPendingApprovers($regulation, 1);
-        $this->notifyFutureFlowMembers($regulation, $userMap);
+        if ($notify && $step) {
+            $this->notifyPendingApprovers($regulation, $step);
+        }
+    }
+
+    /**
+     * Avisa a los aprobadores del paso 1 de un flujo reiniciado sin notificar (cuando un admin
+     * editó un aprobado y en el modal de revisión decidió mantener el flujo).
+     */
+    public function notifyRestartedFlow(Regulation $regulation): void
+    {
+        if (! in_array($regulation->approval_status, ['pending_review', 'pending_authorization'], true)) {
+            return;
+        }
+
+        // El flujo puede arrancar después del paso 1 si se saltaron pasos sin aprobador elegido.
+        $step = $regulation->approvals()->reorder()->where('status', 'pending')->min('step_number');
+
+        if ($step) {
+            $this->notifyPendingApprovers($regulation, (int) $step);
+        }
+    }
+
+    /**
+     * "Aprobado (sin flujo)": un admin da el documento por aprobado sin pasar por los aprobadores.
+     * Se quitan las aprobaciones abiertas (las decididas quedan como historial) y se conserva el
+     * nivel de impacto, para que la próxima edición vuelva a ofrecer el mismo flujo.
+     */
+    public function approveDirectly(Regulation $regulation, User $admin): void
+    {
+        DB::transaction(function () use ($regulation, $admin) {
+            $regulation->approvals()->whereIn('status', ['pending', 'waiting'])->delete();
+            $regulation->update([
+                'approval_status'    => 'approved',
+                'direct_approved_by' => $admin->id,
+                'direct_approved_at' => now(),
+            ]);
+
+            // Igual que al aprobar por flujo, pero sin mover una vigencia que ya existía: el cambio
+            // directo suele ser menor y no reinicia el año.
+            $version = $regulation->currentVersion;
+            if ($version && ! $version->valid_until) {
+                $version->update(['valid_until' => now()->addYear()]);
+            }
+        });
+    }
+
+    /**
+     * Cancela las aprobaciones que siguen abiertas (pending/waiting) cuando el reglamento se
+     * envía a la papelera, para que no sigan apareciendo en "Mis aprobaciones" ni en los
+     * recordatorios. Las ya decididas se conservan como historial.
+     */
+    public function cancelOpenApprovals(Regulation $regulation): void
+    {
+        $regulation->approvals()
+            ->whereIn('status', ['pending', 'waiting'])
+            ->update(['status' => 'cancelled']);
     }
 
     /**
@@ -201,11 +389,7 @@ class ApprovalFlowService
             return;
         }
 
-        $admins = User::where('group_id', $regulation->group_id)
-            ->whereHas('role', fn ($q) => $q->whereIn('slug', ['admin', 'superadmin']))
-            ->get()
-            ->filter(fn (User $u) => $u->canAccessCompany($regulation->company))
-            ->filter(fn (User $u) => $u->canAccessModule('procesos'));
+        $admins = $this->processAdminsFor($regulation);
 
         foreach ($admins as $admin) {
             $admin->notify(new RegulationReadyToResubmitNotification($regulation));
@@ -221,11 +405,7 @@ class ApprovalFlowService
      */
     public function notifyAdminsOfAccessRequest(Regulation $regulation, User $requester): int
     {
-        $admins = User::where('group_id', $regulation->group_id)
-            ->whereHas('role', fn ($q) => $q->whereIn('slug', ['admin', 'superadmin']))
-            ->get()
-            ->filter(fn (User $u) => $u->canAccessCompany($regulation->company))
-            ->filter(fn (User $u) => $u->canAccessModule('procesos'));
+        $admins = $this->processAdminsFor($regulation);
 
         foreach ($admins as $admin) {
             $admin->notify(new RegulationAccessRequestedNotification($regulation, $requester));
@@ -259,11 +439,7 @@ class ApprovalFlowService
             ->pluck('name')
             ->all();
 
-        $admins = User::where('group_id', $regulation->group_id)
-            ->whereHas('role', fn ($q) => $q->whereIn('slug', ['admin', 'superadmin']))
-            ->get()
-            ->filter(fn (User $u) => $u->canAccessCompany($regulation->company))
-            ->filter(fn (User $u) => $u->canAccessModule('procesos'));
+        $admins = $this->processAdminsFor($regulation);
 
         foreach ($admins as $admin) {
             $admin->notify(new ApprovalStepUnassignedNotification($regulation, $step, $names ?: $positionSlugs));
@@ -276,7 +452,7 @@ class ApprovalFlowService
 
     private function createStepRecords(Regulation $regulation, int $step, array $userMap = [], bool $notify = true): void
     {
-        $flow = self::FLOWS[$regulation->impact_level] ?? [];
+        $flow = self::flowFor($regulation);
         $stepDef = $flow[$step] ?? null;
 
         if (! $stepDef) {
@@ -316,9 +492,7 @@ class ApprovalFlowService
     /**
      * Resuelve qué usuarios corresponden a un paso del flujo: si el admin asignó usuarios
      * específicos por puesto (flow_user_map) se usan solo esos, si no, todos los usuarios
-     * activos de cada puesto involucrado. Compartido entre createStepRecords() (que sí crea el
-     * registro de aprobación) y notifyFutureFlowMembers() (que solo necesita saber a quién avisar
-     * de un paso que todavía no existe como registro en BD).
+     * activos de cada puesto involucrado.
      *
      * @return Collection<int, User>  cada User trae "pivot_job_position_id" con el puesto resuelto.
      */
@@ -348,14 +522,39 @@ class ApprovalFlowService
                 continue;
             }
 
-            // Si no, todos los usuarios asignados al puesto.
+            // Si el admin eligió aprobadores para otros puestos y para este no, este puesto no
+            // entra (p. ej. eligió Dirección y no Consejo en el mismo paso). Solo cuando no eligió
+            // a nadie en todo el flujo entran todos los usuarios del puesto, como siempre.
+            if ($userMap !== []) {
+                continue;
+            }
+
             foreach ($position->users as $user) {
                 $user->pivot_job_position_id = $position->id;
                 $users->push($user);
             }
         }
 
+        // En un proceso confidencial nunca entra al flujo alguien que no lo puede ver.
+        if ($regulation->isRestricted()) {
+            $users = $users->filter(fn (User $user) => $user->canSeeRestrictedProcesses());
+        }
+
         return $users->unique('id');
+    }
+
+    /** Admins de Procesos con acceso a la empresa del reglamento (y, si es confidencial, que lo puedan ver). */
+    private function processAdminsFor(Regulation $regulation): Collection
+    {
+        $restricted = $regulation->isRestricted();
+
+        return User::where('group_id', $regulation->group_id)
+            ->whereHas('role', fn ($q) => $q->whereIn('slug', ['admin', 'superadmin']))
+            ->get()
+            ->filter(fn (User $u) => $u->canAccessCompany($regulation->company))
+            ->filter(fn (User $u) => $u->canAccessModule('procesos'))
+            ->filter(fn (User $u) => $u->wantsNotificationsFor('procesos'))
+            ->filter(fn (User $u) => ! $restricted || $u->canSeeRestrictedProcesses());
     }
 
     private function isStepComplete(Regulation $regulation, int $step): bool
@@ -400,39 +599,6 @@ class ApprovalFlowService
 
         foreach ($users as $user) {
             $user->notify(new ApprovalRequestedNotification($regulation));
-        }
-    }
-
-    /**
-     * Avisa, de forma solo informativa, a quienes participan en pasos POSTERIORES al primero —
-     * el primer paso ya recibe el correo accionable de notifyPendingApprovers(). Se manda una
-     * sola vez, al iniciar o reiniciar el flujo completo (no en cada avance de paso: ahí el paso
-     * que se desbloquea ya recibe el correo accionable, no el informativo).
-     */
-    private function notifyFutureFlowMembers(Regulation $regulation, array $userMap): void
-    {
-        $flow = self::FLOWS[$regulation->impact_level] ?? [];
-
-        // Quien ya participa en el paso 1 recibió el correo accionable — si esa misma persona
-        // también está asignada a un puesto de un paso posterior (ej. es líder Y gerente), no
-        // tiene caso mandarle además el informativo de "tu voto se pedirá más adelante".
-        $notifiedIds = isset($flow[1])
-            ? $this->resolveStepUsers($regulation, $flow[1], $userMap)->pluck('id')->all()
-            : [];
-
-        foreach ($flow as $step => $stepDef) {
-            if ($step === 1) {
-                continue;
-            }
-
-            foreach ($this->resolveStepUsers($regulation, $stepDef, $userMap) as $user) {
-                if (in_array($user->id, $notifiedIds, true)) {
-                    continue;
-                }
-
-                $notifiedIds[] = $user->id;
-                $user->notify(new ApprovalFlowMemberNotification($regulation, $step));
-            }
         }
     }
 

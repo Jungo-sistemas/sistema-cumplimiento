@@ -2,7 +2,7 @@
 <x-layouts.vigia :title="'Crear un activo'">
     <x-slot name="breadcrumb">
         <a href="{{ route('assets.index') }}" class="text-gray-600 hover:underline">
-            Energético
+            Regulatorio
         </a>
         <span class="text-gray-400">›</span>
         <span class="text-gray-700 font-medium">Crear un activo</span>
@@ -11,14 +11,14 @@
     @php
         $selectClass = "mt-1 w-full rounded-md border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-sm";
         $user = auth()->user();
-        $nameFieldClass = $user->hasGroupScope() ? '' : 'md:col-span-2';
+        $nameFieldClass = ($user->hasGroupScope() || $user->hasMultipleCompanies()) ? '' : 'md:col-span-2';
     @endphp
 
     {{-- Select2 CSS --}}
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
 
     <div class="bg-white rounded-xl shadow p-6 max-w-5xl">
-        <h1 class="text-2xl font-semibold text-[#1A428A]">Crear un activo</h1>
+        <h1 class="text-2xl font-semibold text-brand">Crear un activo</h1>
 
         @if ($errors->any())
             <div class="mt-4 p-4 border border-red-300 bg-red-50 rounded-lg">
@@ -55,16 +55,19 @@
                     @endphp
 
                     {{-- Empresa --}}
-                    @if($user->hasGroupScope())
+                    @if(($user->hasGroupScope() || $user->hasMultipleCompanies()))
                         <div class="md:col-span-2">
                             <label class="block text-sm font-medium text-gray-700">
                                 Empresa
                             </label>
 
+                            {{-- Al cambiar de empresa se recarga el formulario: los activos padre,
+                                 los responsables y el límite de licencia dependen de la empresa. --}}
                             <select
                                 name="company_id"
                                 class="{{ $selectClass }}"
                                 required
+                                onchange="if (this.value) window.location.href = @js(route('assets.create')) + '?company_id=' + encodeURIComponent(this.value)"
                             >
                                 <option value="">Selecciona una empresa</option>
 
@@ -79,6 +82,7 @@
                             @error('company_id')
                                 <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                             @enderror
+                            <p class="mt-1 text-xs text-gray-500">Si cambias la empresa, el formulario se vuelve a cargar con sus activos y responsables.</p>
                         </div>
                     @else
                         <input type="hidden" name="company_id" value="{{ $selectedCompanyId }}">
@@ -305,7 +309,7 @@
                     <select
                         name="parent_asset_id"
                         id="parent_asset_id"
-                        class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-[#1A428A] focus:ring-[#1A428A]"
+                        class="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-brand focus:ring-brand"
                     >
                         <option value="">Sin relación</option>
 
@@ -338,7 +342,7 @@
 
                 <button
                     type="submit"
-                    class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d]"
+                    class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark"
                 >
                     Crear activo
                 </button>
@@ -479,7 +483,7 @@
 
         .select2-container--default .select2-results__option--highlighted[aria-selected] {
             background-color: rgb(239 246 255) !important;
-            color: #1A428A !important;
+            color: #5B1690 !important;
         }
 
         .select2-container--default .select2-results__option[aria-selected=true] {

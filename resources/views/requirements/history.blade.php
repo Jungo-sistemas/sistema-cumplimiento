@@ -1,6 +1,6 @@
 <x-layouts.vigia :title="'Historial: ' . ($requirement->template?->name ?? $requirement->type)">
     <x-slot name="breadcrumb">
-        <a href="{{ route('assets.index') }}" class="text-gray-600 hover:underline">Energético</a>
+        <a href="{{ route('assets.index') }}" class="text-gray-600 hover:underline">Regulatorio</a>
         <span class="text-gray-400">›</span>
 
         <a href="{{ route('assets.show', $asset) }}" class="text-gray-600 hover:underline">
@@ -37,6 +37,10 @@
                 'requirement.reopened' => 'Carpeta reabierta',
                 'requirement.deactivated' => 'Carpeta desactivada',
                 'requirement.activated' => 'Carpeta activada',
+
+                'requirement.bodega_added' => 'Bodega registrada',
+                'requirement.bodega_changed' => 'Cambio de bodega',
+                'requirement.bodega_removed' => 'Bodega eliminada',
 
                 'document.uploaded' => 'Documento subido',
                 'document.deleted' => 'Documento eliminado',
@@ -93,6 +97,20 @@
                     if (!empty($meta['due_date'])) $lines[] = ['label' => 'Vence', 'value' => $fmtDate($meta['due_date'])];
                     break;
 
+                case 'requirement.bodega_added':
+                    $lines[] = ['label' => 'Bodega', 'value' => $meta['to'] ?? '—'];
+                    break;
+
+                case 'requirement.bodega_changed':
+                    $lines[] = ['label' => 'Bodega anterior', 'value' => $meta['from'] ?? '—'];
+                    $lines[] = ['label' => 'Bodega nueva', 'value' => $meta['to'] ?? '—'];
+                    break;
+
+                case 'requirement.bodega_removed':
+                    $lines[] = ['label' => 'Bodega anterior', 'value' => $meta['from'] ?? '—'];
+                    $lines[] = ['label' => 'Bodega nueva', 'value' => 'En blanco'];
+                    break;
+
                 default:
                     // Fallback: imprime pares clave/valor
                     foreach ($meta as $k => $v) {
@@ -115,7 +133,7 @@
         {{-- Header --}}
         <div class="flex items-start justify-between gap-6">
             <div>
-                <h1 class="text-2xl font-bold text-[#1A428A]">
+                <h1 class="text-2xl font-bold text-brand">
                     Historial de cambios
                 </h1>
 
@@ -128,7 +146,7 @@
             </div>
 
             <a href="{{ route('assets.requirements.show', [$asset, $requirement]) }}"
-               class="px-4 py-2 rounded-md border bg-white text-[#1A428A] border-[#1A428A] font-semibold hover:bg-blue-50">
+               class="px-4 py-2 rounded-md border bg-white text-brand border-brand font-semibold hover:bg-brand-50">
                 Volver
             </a>
         </div>
@@ -143,7 +161,7 @@
                 @endphp
 
                 <div class="relative pl-6 pb-6 border-l border-gray-200">
-                    <div class="absolute -left-2 top-1 w-3 h-3 bg-[#1A428A] rounded-full"></div>
+                    <div class="absolute -left-2 top-1 w-3 h-3 bg-brand rounded-full"></div>
 
                     <div class="bg-gray-50 border rounded-lg p-4">
                         <div class="flex items-center justify-between gap-4">

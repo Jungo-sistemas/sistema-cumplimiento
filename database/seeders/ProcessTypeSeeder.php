@@ -8,16 +8,22 @@ use Illuminate\Database\Seeder;
 
 class ProcessTypeSeeder extends Seeder
 {
+    // Las carpetas de cada empresa en Procesos, en el orden en que se muestran (nov 2026).
+    // DIRECCIÓN no va aquí: es la carpeta confidencial al nivel de las empresas.
     private const TYPES = [
-        'Comercial',
-        'Clientes',
-        'Operaciones',
-        'Mantenimiento',
-        'Finanzas',
-        'TI e Información',
-        'Recursos Humanos',
-        'Seguridad',
-        'Compras',
+        'LEGAL',
+        'AUDITORÍA',
+        'FISCAL Y COMPLIANCE',
+        'FINANZAS Y TESORERÍA',
+        'CRÉDITO Y COBRANZA',
+        'RECURSOS HUMANOS',
+        'COMPRAS',
+        'ALMACÉN E INVENTARIOS',
+        'TI',
+        'COMERCIAL Y MARKETING',
+        'OPERACIONES Y LOGÍSTICA',
+        'MANTENIMIENTO',
+        'SEGURIDAD',
     ];
 
     public function run(): void

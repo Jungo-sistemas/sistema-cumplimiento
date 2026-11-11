@@ -1,4 +1,4 @@
-<x-layouts.vigia :title="'Agregar usuario'">
+<x-layouts.vigia :title="'Agregar usuario'" :minimal="true" :back-route="'users.index'" :back-label="'Usuarios'">
     <x-slot name="breadcrumb">
         <a href="{{ route('users.index') }}" class="text-gray-600 hover:underline">
             Usuarios
@@ -18,15 +18,17 @@
         return {
             selectedRole: '{{ old('role_id', '') }}',
             selectedGroup: '{{ old('group_id', $singleCompany?->group_id ?? '') }}',
-            selectedCompany: '{{ old('company_id', $singleCompany?->id ?? '') }}',
+            selectedCompanyIds: {!! json_encode(array_map('strval', old('company_id', $singleCompany ? [$singleCompany->id] : []))) !!},
             selectedPosition: '{{ old('job_position_id', '') }}',
+            companySearch: '',
+            companySearchOpen: false,
             adminRoleId: '{{ $adminRoleId }}',
             auditorRoleId: '{{ $auditorRoleId }}',
             companiesByGroup: @json($companiesByGroup),
             positionsByGroup: @json($positionsByGroup),
             get isAdmin() { return this.selectedRole === this.adminRoleId; },
             get isAuditor() { return this.selectedRole === this.auditorRoleId; },
-            get needsCompany() { return this.selectedRole !== '' && !this.isAdmin; },
+            get needsCompany() { return this.selectedRole !== ''; },
             get availableCompanies() {
                 if (!this.selectedGroup) return [];
                 return this.companiesByGroup[this.selectedGroup] ?? [];
@@ -34,6 +36,24 @@
             get availablePositions() {
                 if (!this.selectedGroup) return [];
                 return this.positionsByGroup[this.selectedGroup] ?? [];
+            },
+            get companySearchResults() {
+                const q = this.companySearch.trim().toLowerCase();
+                return this.availableCompanies
+                    .filter(c => !this.selectedCompanyIds.includes(String(c.id)))
+                    .filter(c => !q || c.name.toLowerCase().includes(q));
+            },
+            companyName(id) {
+                return this.availableCompanies.find(c => String(c.id) === String(id))?.name ?? '—';
+            },
+            addCompany(id) {
+                id = String(id);
+                if (!this.selectedCompanyIds.includes(id)) this.selectedCompanyIds.push(id);
+                this.companySearch = '';
+                this.companySearchOpen = false;
+            },
+            removeCompany(id) {
+                this.selectedCompanyIds = this.selectedCompanyIds.filter(x => x !== String(id));
             }
         };
     }
@@ -41,7 +61,7 @@
 
     <div class="bg-white rounded-xl shadow p-6 max-w-3xl" x-data="createUserData()">
 
-        <h1 class="text-2xl font-semibold text-[#1A428A]">Agregar usuario</h1>
+        <h1 class="text-2xl font-semibold text-brand">Agregar usuario</h1>
 
         @if ($errors->any())
             <div class="mt-4 rounded-lg border border-red-300 bg-red-50 p-4">
@@ -63,13 +83,13 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
                     <input type="text" name="name" value="{{ old('name') }}" required
-                        class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A] text-sm">
+                        class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand text-sm">
                 </div>
 
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Correo electrónico</label>
                     <input type="email" name="email" value="{{ old('email') }}" required
-                        class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A] text-sm">
+                        class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand text-sm">
                 </div>
             </div>
 
@@ -85,7 +105,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Rol <span class="text-red-500">*</span></label>
                     <select name="role_id" x-model="selectedRole" required
-                        class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A] text-sm">
+                        class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand text-sm">
                         <option value="">Selecciona un rol</option>
                         @foreach($roles as $role)
                             <option value="{{ $role->id }}">
@@ -135,7 +155,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Puesto</label>
                     <select name="job_position_id" x-model="selectedPosition"
-                        class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A] text-sm">
+                        class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand text-sm">
                         <option value="">— Sin asignar —</option>
                         <template x-for="pos in availablePositions" :key="pos.id">
                             <option :value="pos.id" x-text="pos.name" :selected="selectedPosition == pos.id"></option>
@@ -199,7 +219,7 @@
                             </div>
                         @else
                             <select name="group_id" x-model="selectedGroup" required
-                                class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A] text-sm">
+                                class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand text-sm">
                                 <option value="">Selecciona un grupo</option>
                                 @foreach($groups as $group)
                                     <option value="{{ $group->id }}">{{ $group->name }}</option>
@@ -208,19 +228,56 @@
                         @endif
                     </div>
 
-                    {{-- Empresa (solo para operativo y solo lectura) --}}
+                    {{-- Empresas --}}
                     <div x-show="needsCompany && selectedGroup !== ''" x-transition>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Empresa</label>
-                        <select name="company_id" x-model="selectedCompany"
-                            class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A] text-sm">
-                            <option value="">— Sin empresa (acceso a todo el grupo) —</option>
-                            <template x-for="company in availableCompanies" :key="company.id">
-                                <option :value="company.id" x-text="company.name"
-                                    :selected="selectedCompany == company.id"></option>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Empresas</label>
+
+                        {{-- Seleccionadas --}}
+                        <div class="flex flex-wrap gap-1.5 mb-2" x-show="selectedCompanyIds.length > 0">
+                            <template x-for="id in selectedCompanyIds" :key="id">
+                                <span class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full bg-blue-50 text-brand text-xs font-medium border border-blue-200">
+                                    <span x-text="companyName(id)"></span>
+                                    <button type="button" @click="removeCompany(id)" class="rounded-full hover:bg-blue-100 p-0.5">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                                        </svg>
+                                    </button>
+                                </span>
                             </template>
-                        </select>
+                        </div>
+
+                        {{-- Buscador --}}
+                        <div class="relative" @click.outside="companySearchOpen = false">
+                            <input type="text"
+                                x-model="companySearch"
+                                @focus="companySearchOpen = true"
+                                placeholder="Buscar empresa para agregar…"
+                                autocomplete="off"
+                                class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand text-sm">
+
+                            <div x-show="companySearchOpen && companySearchResults.length > 0"
+                                 class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg max-h-48 overflow-y-auto"
+                                 style="display:none;">
+                                <template x-for="company in companySearchResults" :key="company.id">
+                                    <div @click="addCompany(company.id)"
+                                         class="px-3 py-2 text-sm text-gray-700 cursor-pointer hover:bg-gray-50"
+                                         x-text="company.name"></div>
+                                </template>
+                            </div>
+
+                            <p x-show="companySearchOpen && companySearch.trim() !== '' && companySearchResults.length === 0"
+                               class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg px-3 py-2 text-sm text-gray-400">
+                                Sin resultados.
+                            </p>
+                        </div>
+
+                        <template x-for="id in selectedCompanyIds" :key="id">
+                            <input type="hidden" name="company_id[]" :value="id">
+                        </template>
+
                         <p class="mt-1 text-xs text-gray-400">
-                            Sin empresa: el usuario verá todas las empresas del grupo.
+                            Ninguna agregada: el usuario verá todas las empresas del grupo. Varias: acceso solo
+                            a esas empresas (útil para quien administra más de una).
                         </p>
                         <p x-show="selectedGroup !== '' && availableCompanies.length === 0"
                            class="mt-1 text-xs text-yellow-600">
@@ -228,14 +285,6 @@
                         </p>
                     </div>
 
-                    {{-- Nota para rol admin --}}
-                    <div x-show="isAdmin && selectedGroup !== ''" x-transition
-                         class="flex items-start gap-2 rounded-lg bg-blue-50 border border-blue-200 px-4 py-3">
-                        <svg class="w-4 h-4 text-blue-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                        <p class="text-sm text-blue-700">El administrador tendrá acceso a todas las empresas del grupo seleccionado.</p>
-                    </div>
                 </div>
 
             @endif
@@ -258,7 +307,7 @@
 
                 <template x-if="!isAuditor">
                     <select name="module_access"
-                            class="w-full rounded-md border-gray-300 focus:border-[#1A428A] focus:ring-[#1A428A] text-sm">
+                            class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand text-sm">
                         <option value="all"         {{ old('module_access', 'all') === 'all'         ? 'selected' : '' }}>Ambos módulos</option>
                         <option value="cumplimiento" {{ old('module_access') === 'cumplimiento'       ? 'selected' : '' }}>Solo Cumplimiento</option>
                         <option value="procesos"     {{ old('module_access') === 'procesos'           ? 'selected' : '' }}>Solo Procesos</option>
@@ -280,7 +329,7 @@
                     Cancelar
                 </a>
                 <button type="submit"
-                        class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d]">
+                        class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark">
                     Enviar invitación
                 </button>
             </div>

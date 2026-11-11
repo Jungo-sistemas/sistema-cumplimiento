@@ -11,6 +11,8 @@ use App\Services\ApprovalFlowService;
 use App\Services\OfficeDocumentConverter;
 use App\Services\RegulationChangeTableService;
 use App\Services\RegulationDocxBodyBuilder;
+use App\Services\DocxHeaderLogo;
+use App\Services\DocxLayoutPatcher;
 use App\Services\RegulationDocxHeaderBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +32,11 @@ class RegulationVersionController extends Controller
         abort_unless($user->canAccessCompany($regulation->company), 403);
         abort_unless(! $regulation->hasActiveApprovalFlow(), 403, 'No se puede subir una nueva versión mientras el documento está en proceso de aprobación.');
 
-        $wasApproved = $regulation->approval_status === 'approved';
+        // "outdated" (documento viejo de referencia, sin flujo) cuenta igual que "approved": subir
+        // una versión nueva es justo la forma de reemplazarlo — a partir de ahí sí necesita su
+        // primera revisión real.
+        $wasApproved = in_array($regulation->approval_status, ['approved', 'outdated'], true);
+        $previousValidUntil = $regulation->currentVersion?->valid_until;
 
         $data = $request->validate([
             // Ver comentario en RegulationController::storeCargar() — "mimes" rechaza .docx/.xlsx/.pptx
@@ -41,7 +47,7 @@ class RegulationVersionController extends Controller
             'responsible_name'   => ['nullable', 'string', 'max:255'],
         ]);
 
-        DB::transaction(function () use ($data, $request, $regulation, $user) {
+        DB::transaction(function () use ($data, $request, $regulation, $user, $previousValidUntil) {
             // Mark previous current version as not current
             $regulation->versions()->where('is_current', true)->update(['is_current' => false]);
 
@@ -70,16 +76,32 @@ class RegulationVersionController extends Controller
                 'disk'               => 'private',
                 'mime_type'          => $file->getMimeType(),
                 'issued_at'          => now()->toDateString(),
-                'valid_until'        => now()->addYear()->toDateString(),
+                // Se conserva la vigencia de la versión que se reemplaza — igual que saveEdit() y
+                // confirmEditDraft(): si esto dispara un nuevo ciclo de aprobación (ver abajo), no
+                // tiene caso stampar "vigente por un año" sobre un documento que todavía no ha sido
+                // revisado; ApprovalFlowService::processApproval() la reasigna en cuanto se apruebe.
+                'valid_until'        => $previousValidUntil,
                 'is_current'         => true,
                 'uploaded_by'        => $user->id,
             ]);
         });
 
+        // Si el archivo subido reemplaza un documento rechazado, esta carga es (se asume) la
+        // corrección — avisar a los admins que ya pueden reiniciar el flujo, igual que saveEdit()
+        // y confirmEditDraft().
+        app(ApprovalFlowService::class)->notifyIfCorrectedAfterRejection($regulation);
+
         // Si el archivo subido reemplaza un documento ya aprobado, ese contenido nuevo no ha sido
         // revisado por nadie — no puede seguir mostrándose como "aprobado".
         if ($wasApproved) {
-            app(ApprovalFlowService::class)->resubmit($regulation);
+            // Si el admin va a ver el modal de revisión, el aviso a aprobadores espera a su decisión.
+            app(ApprovalFlowService::class)->resubmit($regulation, notify: ! ($user->isAdmin() && $regulation->flow_locked));
+
+            if ($user->isAdmin()) {
+                return redirect()
+                    ->route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1])
+                    ->with('success', 'Nueva versión subida correctamente. El documento vuelve a estar en revisión.');
+            }
         }
 
         return redirect()
@@ -107,10 +129,37 @@ class RegulationVersionController extends Controller
             ->where('user_id', $user->id)
             ->exists();
 
+        // A quien mencionan en la versión vigente le sale en Mis documentos: también la puede abrir.
+        $isMentioned = (bool) $regulation->currentVersion?->mentionsUser($user);
+
         abort_unless(
-            $user->canAccessCompany($regulation->company) || $hasPendingApproval || $hasShare,
+            $user->canAccessCompany($regulation->company) || $hasPendingApproval || $hasShare || $isMentioned,
             403
         );
+    }
+
+    /**
+     * Logo del encabezado del .docx de la versión. Si no trae (versiones editadas antes de que
+     * RegulationDocxHeaderBuilder pusiera el logo), el de la versión anterior más reciente que sí.
+     */
+    private function headerLogo(RegulationVersion $version): ?array
+    {
+        $disk = Storage::disk('private');
+        $extractor = app(DocxHeaderLogo::class);
+
+        $candidates = $version->regulation->versions()
+            ->where('version_number', '<=', $version->version_number)
+            ->orderByDesc('version_number')
+            ->pluck('file_path');
+
+        foreach ($candidates as $path) {
+            if ($path && str_ends_with(strtolower($path), '.docx') && $disk->exists($path)
+                && ($logo = $extractor->extract($disk->path($path)))) {
+                return $logo;
+            }
+        }
+
+        return null;
     }
 
     private function isLockedByOther(RegulationVersion $version, int $userId): bool
@@ -150,6 +199,10 @@ class RegulationVersionController extends Controller
         @unlink($tmp);
         $html = preg_match('/<body[^>]*>(.*?)<\/body>/si', $raw, $m) ? $m[1] : $raw;
 
+        // PhpWord deja cada imagen a su tamaño nativo y sin recorte: se le aplica el tamaño y el
+        // recorte con que Word la muestra, para que no se vea estirada o aplastada.
+        $html = app(\App\Services\DocxImageGeometry::class)->apply($html, $filePath);
+
         // La sola presencia de tablas/imágenes en el .docx original NO implica que se vayan a
         // perder: probado con casos reales, el escritor HTML de PhpWord normalmente sí las
         // reconstruye bien. Lo que se compara aquí es el CONTEO antes/después — si el HTML
@@ -159,7 +212,41 @@ class RegulationVersionController extends Controller
         $rebuilt  = ['tables' => substr_count($html, '<table'), 'images' => substr_count($html, '<img')];
         $lostContent = $rebuilt['tables'] < $original['tables'] || $rebuilt['images'] < $original['images'];
 
-        return ['html' => $html, 'lostContent' => $lostContent];
+        // El conteo de arriba nunca detecta diagramas armados con "Formas" de Word (círculos,
+        // flechas, cuadros de texto conectados, normalmente agrupados) — el lector de PhpWord ni
+        // siquiera los reconoce como imagen (solo entiende una imagen insertada como tal), así que
+        // ni el conteo original ni el reconstruido los cuentan nunca y la comparación de arriba
+        // nunca baja. El resultado real: el texto de cada forma queda apilado y encimado en vez de
+        // verse como el diagrama — pero a propósito esto NO bloquea la edición (se intentó, y
+        // generaba más problemas de los que resolvía: el editor es donde se etiquetan personas y
+        // anexos, algo que sí hay que poder seguir haciendo aunque el diagrama se vea mal aquí; el
+        // archivo real y "Ver"/"Descargar" no se ven afectados). Solo se avisa.
+        $hasUnsupportedShapes = $this->hasUnsupportedDrawingShapes($filePath);
+
+        return ['html' => $html, 'lostContent' => $lostContent, 'hasUnsupportedShapes' => $hasUnsupportedShapes];
+    }
+
+    /**
+     * Formas de Word agrupadas o sueltas (wpg:wgp, wps:wsp — el "lienzo de dibujo" que arma
+     * diagramas de flujo con círculos/flechas/cuadros conectados) o el formato VML más antiguo
+     * (v:shape fuera de un v:imagedata, que sí es una imagen simple). PhpWord no reconstruye
+     * ninguna de estas en el HTML del editor — ver docxToHtml().
+     */
+    private function hasUnsupportedDrawingShapes(string $filePath): bool
+    {
+        $zip = new \ZipArchive();
+        if ($zip->open($filePath) !== true) {
+            return false;
+        }
+
+        $xml = $zip->getFromName('word/document.xml');
+        $zip->close();
+
+        if ($xml === false) {
+            return false;
+        }
+
+        return (bool) preg_match('/<(wps:wsp|wpg:wgp)\b/', $xml);
     }
 
     /** @return array{tables: int, images: int} */
@@ -214,6 +301,7 @@ class RegulationVersionController extends Controller
         // el editor de texto en línea se bloquea aparte: reconstruir un documento antiguo desde
         // su .docx en este editor no es lo que se quiere para estos casos.
         abort_if($version->regulation->is_legacy, 403, 'Este es un documento antiguo — no se puede editar directamente aquí. Actualízalo con el wizard o subiendo una nueva versión.');
+        abort_if($version->regulation->onlyWizardEditFor($user), 403, 'Este documento está desactualizado — actualízalo con "Editar" contestando las preguntas.');
 
         $ext = strtolower(pathinfo($version->original_name ?? $version->file_path, PATHINFO_EXTENSION));
         abort_unless($ext === 'docx', 422, 'Solo se pueden editar archivos .docx');
@@ -240,6 +328,8 @@ class RegulationVersionController extends Controller
         // para versiones sin body_html (subidas manualmente, de antes de esta columna).
         $reconstructedFromDocx = ! $hasDraft && ! $version->body_html;
 
+        $hasUnsupportedShapes = false;
+
         if ($reconstructedFromDocx) {
             // Guardar este HTML reconstruido lo deja como el nuevo body_html permanente — si para
             // ESTE documento en particular la reconstrucción perdió tablas o imágenes reales
@@ -261,6 +351,7 @@ class RegulationVersionController extends Controller
             }
 
             $bodyHtml = $reconstructed['html'];
+            $hasUnsupportedShapes = $reconstructed['hasUnsupportedShapes'];
         } else {
             $bodyHtml = $hasDraft ? $version->draft_html : $version->body_html;
         }
@@ -269,13 +360,14 @@ class RegulationVersionController extends Controller
 
         $rejectionComment = $regulation->isRejected() ? $regulation->latestRejectionComment() : null;
 
-        return view('regulation-versions.edit', compact('version', 'regulation', 'bodyHtml', 'hasDraft', 'rejectionComment', 'reconstructedFromDocx'));
+        return view('regulation-versions.edit', compact('version', 'regulation', 'bodyHtml', 'hasDraft', 'rejectionComment', 'reconstructedFromDocx', 'hasUnsupportedShapes'));
     }
 
     public function saveDraft(Request $request, RegulationVersion $version)
     {
         $user = auth()->user();
         abort_unless($version->regulation->isEditableBy($user), 403);
+        abort_if($version->regulation->onlyWizardEditFor($user), 403);
 
         // Auto-acquire lock if free (defensivo: por si editForm falló en adquirirlo)
         if ($version->editing_by === null) {
@@ -331,11 +423,17 @@ class RegulationVersionController extends Controller
         $q          = trim((string) $request->query('q', ''));
         $regulation = $version->regulation;
 
+        // Antes exigía código (whereNotNull('code')) — pero el código es opcional al crear/editar
+        // un reglamento, así que uno sin código quedaba imposible de etiquetar con "#" aunque sí
+        // tuviera nombre. Ahora se busca por código O nombre, y se descartan solo los que no
+        // tengan NINGUNO de los dos (lo cual no debería pasar, pero por si acaso).
         $docs = Regulation::where('company_id', $regulation->company_id)
             ->where('group_id', $regulation->group_id)
             ->where('is_active', true)
             ->where('id', '!=', $regulation->id)
-            ->whereNotNull('code')
+            ->where(function ($query) {
+                $query->whereNotNull('code')->orWhereNotNull('name');
+            })
             ->when($q !== '', function ($query) use ($q) {
                 $needle = '%' . mb_strtolower($q) . '%';
                 $query->where(function ($qq) use ($needle) {
@@ -343,7 +441,9 @@ class RegulationVersionController extends Controller
                        ->orWhereRaw('LOWER(name) LIKE ?', [$needle]);
                 });
             })
+            ->orderByRaw('code IS NULL')
             ->orderBy('code')
+            ->orderBy('name')
             ->limit(10)
             ->get(['id', 'code', 'name'])
             ->map(fn ($r) => [
@@ -373,10 +473,61 @@ class RegulationVersionController extends Controller
             );
     }
 
+    /** Sección carta con los márgenes del encabezado del sistema (documentos armados desde el HTML). */
+    private function newDocxSection(PhpWord $phpWord): \PhpOffice\PhpWord\Element\Section
+    {
+        \PhpOffice\PhpWord\Settings::setDefaultFontName('Arial');
+        \PhpOffice\PhpWord\Settings::setDefaultFontSize(11);
+
+        return $phpWord->addSection([
+            'paperSize'    => 'Letter',
+            'marginTop'    => 2000,
+            'marginBottom' => 1440,
+            'marginLeft'   => 1440,
+            'marginRight'  => 1440,
+            'headerHeight' => 1300,
+        ]);
+    }
+
+    /**
+     * Guarda la edición parchando el .docx de la versión que se editó (DocxLayoutPatcher), si su
+     * formato vive en el .docx. Regresa false si no aplica o no se pudo, y entonces se reconstruye.
+     */
+    private function patchDocxLayout(RegulationVersion $version, string $html, ?array $headerMeta, string $outPath): bool
+    {
+        $ext = strtolower(pathinfo($version->original_name ?? $version->file_path, PATHINFO_EXTENSION));
+        if ($ext !== 'docx' || ! $version->hasDocxLayout() || ! Storage::disk('private')->exists($version->file_path)) {
+            return false;
+        }
+
+        $headerDocx = null;
+        if ($headerMeta) {
+            $phpWord = new PhpWord();
+            app(RegulationDocxHeaderBuilder::class)->apply($this->newDocxSection($phpWord), $headerMeta);
+            $headerDocx = tempnam(sys_get_temp_dir(), 'header_docx_');
+            IOFactory::createWriter($phpWord, 'Word2007')->save($headerDocx);
+            app(RegulationDocxHeaderBuilder::class)->finishFile($headerDocx);
+        }
+
+        $stats = app(DocxLayoutPatcher::class)->patch(
+            Storage::disk('private')->path($version->file_path),
+            $html,
+            $headerDocx,
+            $outPath
+        );
+
+        if ($headerDocx) {
+            @unlink($headerDocx);
+        }
+
+        return $stats !== null;
+    }
+
     public function saveEdit(Request $request, RegulationVersion $version, AiProcedureGenerationService $sanitizer, RegulationChangeTableService $changeTableService)
     {
         $user = auth()->user();
         abort_unless($version->regulation->isEditableBy($user), 403);
+        abort_if($version->regulation->onlyWizardEditFor($user), 403);
 
         // Auto-acquire lock if free (defensivo)
         if ($version->editing_by === null) {
@@ -393,7 +544,8 @@ class RegulationVersionController extends Controller
         ]);
 
         $regulation = $version->regulation;
-        $wasApproved = $regulation->approval_status === 'approved';
+        // "outdated" cuenta igual que "approved" — ver RegulationController::confirmEditDraft().
+        $wasApproved = in_array($regulation->approval_status, ['approved', 'outdated'], true);
 
         $changeDescription = $data['change_description'] ?? null;
         $changeJustification = $data['change_justification'];
@@ -407,37 +559,45 @@ class RegulationVersionController extends Controller
         $next = ($regulation->versions()->max('version_number') ?? 0) + 1;
         $details = $regulation->details ?? [];
 
-        \PhpOffice\PhpWord\Settings::setDefaultFontName('Arial');
-        \PhpOffice\PhpWord\Settings::setDefaultFontSize(11);
-
-        $phpWord = new PhpWord();
-        $section = $phpWord->addSection([
-            'paperSize'    => 'Letter',
-            'marginTop'    => 2000,
-            'marginBottom' => 1440,
-            'marginLeft'   => 1440,
-            'marginRight'  => 1440,
-            'headerHeight' => 1300,
-        ]);
-        app(RegulationDocxHeaderBuilder::class)->apply($section, [
+        // Un anexo no es un procedimiento en sí — no lleva la tabla de encabezado formal
+        // "PROCEDIMIENTO / CÓDIGO / VERSIÓN", que es para reglamentos/procesos reales.
+        $headerMeta = $regulation->is_annex ? null : [
             'nombre'         => $regulation->name,
             'codigo'         => $regulation->code,
             'version'        => sprintf('%02d', $next),
             'quien_elabora'  => $details['quien_elabora'] ?? null,
             'quien_aprueba'  => $details['quien_aprueba'] ?? null,
             'fecha_vigencia' => $details['fecha_vigencia'] ?? null,
-        ]);
-        app(RegulationDocxBodyBuilder::class)->apply($section, $html);
+            // El logo del .docx que se está editando (el subido o la versión anterior).
+            'logo'           => $this->headerLogo($version),
+        ];
 
         $tmp = tempnam(sys_get_temp_dir(), 'edited_docx_');
-        IOFactory::createWriter($phpWord, 'Word2007')->save($tmp);
+
+        // Un Word subido (o una edición que ya lo parchó) se usa como guía: solo cambian los
+        // bloques editados y lo demás conserva su formato exacto. Reconstruirlo desde el HTML
+        // perdía bordes y anchos de tabla, viñetas, recuadros… aunque no se tocaran. Si no se
+        // puede parchar (el documento ya casi no se parece), se reconstruye como siempre.
+        $keepsDocxLayout = $this->patchDocxLayout($version, $html, $headerMeta, $tmp);
+
+        if (! $keepsDocxLayout) {
+            $phpWord = new PhpWord();
+            $section = $this->newDocxSection($phpWord);
+            if ($headerMeta) {
+                app(RegulationDocxHeaderBuilder::class)->apply($section, $headerMeta);
+            }
+            app(RegulationDocxBodyBuilder::class)->apply($section, $html);
+
+            IOFactory::createWriter($phpWord, 'Word2007')->save($tmp);
+            app(RegulationDocxHeaderBuilder::class)->finishFile($tmp);
+        }
 
         // Se genera antes de la transacción: es una llamada a la IA (puede tardar unos segundos)
         // y de fallar no debe revertir nada — changeTableService ya atrapa sus propios errores y
         // regresa null en vez de lanzar, así que esto nunca bloquea el guardado de la versión.
         $changesTable = $changeTableService->generate($changeJustification, $changeDescription, $version->body_html, $html);
 
-        DB::transaction(function () use ($regulation, $version, $tmp, $user, $changeDescription, $changeJustification, $changesTable, $next, $html) {
+        DB::transaction(function () use ($regulation, $version, $tmp, $user, $changeDescription, $changeJustification, $changesTable, $next, $html, $keepsDocxLayout) {
             $regulation->versions()->where('is_current', true)->update(['is_current' => false]);
 
             $rawName     = pathinfo($version->original_name ?? 'documento.docx', PATHINFO_FILENAME);
@@ -454,6 +614,7 @@ class RegulationVersionController extends Controller
                 'change_justification'  => $changeJustification,
                 'changes_table'         => $changesTable,
                 'body_html'             => $html,
+                'keeps_docx_layout'     => $keepsDocxLayout,
                 'responsible_name'      => $user->name,
                 'file_path'             => $storagePath,
                 'original_name'         => $newName,
@@ -478,7 +639,18 @@ class RegulationVersionController extends Controller
         // Si en cambio ya estaba aprobado, el contenido acaba de cambiar bajo un documento que se
         // consideraba definitivo — no puede seguir "aprobado" sin que alguien lo revise de nuevo.
         if ($wasApproved) {
-            app(ApprovalFlowService::class)->resubmit($regulation);
+            // Si el admin va a ver el modal de revisión, el aviso a aprobadores espera a su decisión.
+            app(ApprovalFlowService::class)->resubmit($regulation, notify: ! ($user->isAdmin() && $regulation->flow_locked));
+
+            // Igual que confirmEditDraft(): ya que el flujo se reinició, se le da al admin la
+            // oportunidad de reconsiderar el nivel de impacto (y por lo tanto el flujo de
+            // aprobadores) en el mismo momento, en vez de que tenga que acordarse de entrar
+            // aparte a "Editar flujo".
+            if ($user->isAdmin()) {
+                return redirect()
+                    ->route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1])
+                    ->with('success', 'Documento editado y guardado como nueva versión. El documento vuelve a estar en revisión.');
+            }
         }
 
         return redirect()
@@ -537,17 +709,20 @@ class RegulationVersionController extends Controller
 
         // .docx → render in browser. Si el sistema generó/editó esta versión, ya tenemos el HTML
         // exacto usado para compilar el .docx (body_html) — usarlo evita reconvertir el .docx con
-        // PhpWord y arriesgar diferencias entre "Ver" y "Descargar". Solo se reconvierte para
-        // versiones subidas manualmente (sin body_html).
+        // PhpWord y arriesgar diferencias entre "Ver" y "Descargar".
         //
-        // Los reglamentos legado (is_legacy) quedan fuera de este camino a propósito: son
-        // documentos de antes de este sistema, con su propio encabezado/formato ya definido en el
-        // archivo original — inyectarles encima el encabezado nuevo (el bloque de abajo) los haría
-        // ver como si fueran de la plantilla estándar cuando no lo son. Para esos, "Ver" cae al
-        // mismo camino que .doc/.pdf (más abajo): convertir el archivo real tal cual con
-        // LibreOffice, igual que ya hace "Descargar".
-        if ($ext === 'docx' && ! $version->regulation->is_legacy) {
-            $bodyHtml = $version->body_html ?: $this->docxToHtml(Storage::disk('private')->path($version->file_path))['html'];
+        // A propósito esto SOLO se usa cuando body_html existe. Para una versión subida
+        // manualmente (sin body_html) reconvertir el .docx con PhpWord (docxToHtml) es lo que
+        // deformaba diagramas/formas complejas armadas directo en Word — PhpWord no las
+        // reconstruye bien a HTML, aunque el archivo original y su descarga (convertida a PDF con
+        // LibreOffice, un motor de render de verdad) se vean perfectos. Igual que los reglamentos
+        // legado (is_legacy, documentos de antes de este sistema con su propio formato ya
+        // definido), esos casos caen al mismo camino que .doc/.pdf (más abajo): convertir el
+        // archivo real tal cual con LibreOffice, igual que ya hace "Descargar".
+        // Una edición que parchó un Word subido (keeps_docx_layout) tiene su formato en el .docx,
+        // no en body_html: se muestra el .docx real, igual que el Word subido original.
+        if ($ext === 'docx' && $version->body_html && ! $version->keeps_docx_layout) {
+            $bodyHtml = $version->body_html;
             $name     = $version->original_name ?? basename($version->file_path);
 
             // Auto-detect any regulation code from the same company in the document text
@@ -576,21 +751,30 @@ class RegulationVersionController extends Controller
                     . '</details>';
             }
 
-            $downloadUrl = route('regulation-versions.download', $version);
+            $downloadBtn = $regulation->allowsDownload()
+                ? '<a href="' . route('regulation-versions.download', $version) . '" class="dl-btn">&#8595; Descargar</a>'
+                : '';
             $backUrl     = route('processes.show', $regulation);
             $versionLabel = 'v' . $version->version_number;
             $regCode      = htmlspecialchars($regulation->code ?? '');
             $regName      = htmlspecialchars($regulation->name);
-            $paginationCssUrl = asset('css/document-pagination.css');
-            $paginationJsUrl  = asset('js/document-pagination.js');
+            // ?v= con la fecha del archivo: sin esto el navegador seguía usando la copia vieja del
+            // CSS después de un cambio (el diagrama de F-MDI-043 se seguía viendo aplastado).
+            $paginationCssUrl = asset('css/document-pagination.css') . '?v=' . @filemtime(public_path('css/document-pagination.css'));
+            $paginationJsUrl  = asset('js/document-pagination.js') . '?v=' . @filemtime(public_path('js/document-pagination.js'));
 
             // Mismo encabezado fijo que ya se ve en la vista previa del wizard antes de confirmar
             // (processes/preview.blade.php) — aquí faltaba por completo: "Ver" sobre una versión ya
             // guardada (la pantalla que de verdad usa alguien para revisar el documento después)
             // nunca lo mostraba, así que el formato ya autorizado con el cliente parecía "perdido"
             // en pantalla aunque el .docx real sí lo trae siempre (RegulationDocxHeaderBuilder).
+            // Un anexo (formato, tabulador, etc.) no es un procedimiento en sí — no debe verse con
+            // la tabla de encabezado formal "PROCEDIMIENTO / CÓDIGO / VERSIÓN", que es para
+            // reglamentos/procesos reales.
             $details = $regulation->details ?? [];
-            $headerTableHtml = view('processes.partials.header-table', ['meta' => [
+            $logo = $regulation->is_annex ? null : $this->headerLogo($version);
+            $headerTableHtml = $regulation->is_annex ? '' : view('processes.partials.header-table', ['meta' => [
+                'logo_src'                 => $logo ? app(DocxHeaderLogo::class)->dataUri($logo) : null,
                 'nombre'                   => $regulation->name,
                 'codigo'                   => $regulation->code ? \Illuminate\Support\Str::upper($regulation->code) : null,
                 'version'                  => sprintf('%02d', $version->version_number),
@@ -679,7 +863,7 @@ class RegulationVersionController extends Controller
     <div class="doc-name">{$regName}</div>
     <div class="doc-meta">{$regCode} &nbsp;·&nbsp; {$versionLabel} &nbsp;·&nbsp; {$name}</div>
   </div>
-  <a href="{$downloadUrl}" class="dl-btn">&#8595; Descargar</a>
+  {$downloadBtn}
 </div>
 
 <div id="doc-source" style="display: none;">
@@ -721,7 +905,7 @@ HTML;
             if (Storage::disk('private')->exists($previewPath)) {
                 return response()->file(
                     Storage::disk('private')->path($previewPath),
-                    ['Content-Type' => 'application/pdf']
+                    ['Content-Type' => 'application/pdf', 'Cache-Control' => 'no-store, max-age=0']
                 );
             }
 
@@ -740,6 +924,7 @@ HTML;
     {
         $user = auth()->user();
         $this->authorizeVersionAccess($version, $user);
+        abort_unless($version->regulation->allowsDownload(), 403, 'Este documento está desactualizado — solo se puede ver hasta que se actualice.');
 
         abort_unless($version->file_path && Storage::disk('private')->exists($version->file_path), 404);
 
@@ -764,7 +949,8 @@ HTML;
             if (Storage::disk('private')->exists($previewPath)) {
                 $downloadName = pathinfo($version->original_name ?? basename($version->file_path), PATHINFO_FILENAME) . '.pdf';
 
-                return Storage::disk('private')->download($previewPath, $downloadName);
+                // no-store: este PDF se regenera en el mismo lugar cuando se repara la versión.
+                return Storage::disk('private')->download($previewPath, $downloadName, ['Cache-Control' => 'no-store, max-age=0']);
             }
 
             // LibreOffice no disponible / la conversión falló: cae a descargar el .docx original
@@ -781,7 +967,8 @@ HTML;
     {
         $user = auth()->user();
 
-        abort_unless($user->isAdmin() || $user->isOperative(), 403);
+        // Solo admins: los operativos no pueden eliminar versiones
+        abort_unless($user->isAdmin(), 403);
         abort_unless($user->canAccessCompany($regulation->company), 403);
         abort_unless($version->regulation_id === $regulation->id, 403);
 

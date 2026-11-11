@@ -6,8 +6,9 @@
             showForm: {{ old('role_id') ? 'true' : 'false' }},
             selectedRole: '{{ old('role_id', '') }}',
             selectedGroup: '{{ old('group_id', '') }}',
-            selectedCompany: '{{ old('company_id', '') }}',
+            selectedCompanies: @json(array_map('strval', (array) old('company_id', []))),
             selectedModuleAccess: '{{ old('module_access', 'all') }}',
+            selectedNotificationModules: '{{ old('notification_modules', 'all') }}',
             selectedPositions: @json(array_map('strval', (array) old('job_position_ids', []))),
             superadminId: '{{ $roles->where('slug', 'superadmin')->first()?->id }}',
             adminId: '{{ $roles->where('slug', 'admin')->first()?->id }}',
@@ -18,9 +19,14 @@
             editUserName: '',
             editRole: '',
             editGroup: '',
-            editCompany: '',
+            editCompanyIds: [],
             editModuleAccess: 'all',
+            editNotificationModules: 'all',
             editPositionIds: [],
+            createCompanySearch: '',
+            createCompanySearchOpen: false,
+            editCompanySearch: '',
+            editCompanySearchOpen: false,
             get isSuperadminCreate() { return this.selectedRole === this.superadminId; },
             get isAdminCreate() { return this.selectedRole === this.adminId; },
             get createPositions() {
@@ -41,6 +47,42 @@
                 if (!this.editGroup) return [];
                 return this.allCompanies[this.editGroup] ?? [];
             },
+            get createCompanySearchResults() {
+                const q = this.createCompanySearch.trim().toLowerCase();
+                return this.createCompanies
+                    .filter(c => !this.selectedCompanies.includes(String(c.id)))
+                    .filter(c => !q || c.name.toLowerCase().includes(q));
+            },
+            get editCompanySearchResults() {
+                const q = this.editCompanySearch.trim().toLowerCase();
+                return this.editCompanies
+                    .filter(c => !this.editCompanyIds.includes(String(c.id)))
+                    .filter(c => !q || c.name.toLowerCase().includes(q));
+            },
+            createCompanyName(id) {
+                return this.createCompanies.find(c => String(c.id) === String(id))?.name ?? '—';
+            },
+            editCompanyName(id) {
+                return this.editCompanies.find(c => String(c.id) === String(id))?.name ?? '—';
+            },
+            addCreateCompany(id) {
+                id = String(id);
+                if (!this.selectedCompanies.includes(id)) this.selectedCompanies.push(id);
+                this.createCompanySearch = '';
+                this.createCompanySearchOpen = false;
+            },
+            removeCreateCompany(id) {
+                this.selectedCompanies = this.selectedCompanies.filter(x => x !== String(id));
+            },
+            addEditCompany(id) {
+                id = String(id);
+                if (!this.editCompanyIds.includes(id)) this.editCompanyIds.push(id);
+                this.editCompanySearch = '';
+                this.editCompanySearchOpen = false;
+            },
+            removeEditCompany(id) {
+                this.editCompanyIds = this.editCompanyIds.filter(x => x !== String(id));
+            },
             toggleCreatePos(id) {
                 const idx = this.selectedPositions.indexOf(id);
                 if (idx === -1) this.selectedPositions.push(id);
@@ -52,14 +94,15 @@
                 else this.editPositionIds.splice(idx, 1);
             },
             hasEditPos(id) { return this.editPositionIds.includes(id); },
-            openEdit(id, name, roleId, groupId, companyId, moduleAccess, positionIds) {
+            openEdit(id, name, roleId, groupId, companyIds, moduleAccess, positionIds, notificationModules) {
                 this.editUserId = id;
                 this.editUserName = name;
                 this.editRole = String(roleId ?? '');
                 this.editGroup = String(groupId ?? '');
-                this.editCompany = String(companyId ?? '');
+                this.editCompanyIds = (companyIds || []).map(String);
                 this.editModuleAccess = moduleAccess || 'all';
                 this.editPositionIds = (positionIds || []).map(String);
+                this.editNotificationModules = notificationModules || 'all';
                 this.editOpen = true;
             }
         };
@@ -70,11 +113,11 @@
 
         {{-- Header --}}
         <div class="mb-6 flex items-center justify-between">
-            <h1 class="text-2xl font-bold text-[#1A428A]">Usuarios del Sistema</h1>
+            <h1 class="text-2xl font-bold text-brand">Usuarios del Sistema</h1>
             <button
                 type="button"
                 @click="showForm = !showForm"
-                class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d] text-sm"
+                class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark text-sm"
             >
                 + Nuevo usuario
             </button>
@@ -105,7 +148,7 @@
                             name="name"
                             value="{{ old('name') }}"
                             required
-                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#1A428A] focus:outline-none focus:ring-1 focus:ring-[#1A428A]"
+                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                             placeholder="Nombre completo"
                         >
                         @error('name')
@@ -124,7 +167,7 @@
                             name="email"
                             value="{{ old('email') }}"
                             required
-                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#1A428A] focus:outline-none focus:ring-1 focus:ring-[#1A428A]"
+                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                             placeholder="correo@ejemplo.com"
                         >
                         @error('email')
@@ -142,7 +185,7 @@
                             name="role_id"
                             required
                             x-model="selectedRole"
-                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#1A428A] focus:outline-none focus:ring-1 focus:ring-[#1A428A]"
+                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                         >
                             <option value="">Seleccionar rol…</option>
                             @foreach($roles as $role)
@@ -167,8 +210,8 @@
                             id="user_group_id"
                             name="group_id"
                             x-model="selectedGroup"
-                            @change="selectedCompany = ''; selectedPositions = []"
-                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#1A428A] focus:outline-none focus:ring-1 focus:ring-[#1A428A]"
+                            @change="selectedCompanies = []; selectedPositions = []"
+                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                         >
                             <option value="">Seleccionar grupo…</option>
                             @foreach($groups as $group)
@@ -182,24 +225,56 @@
                         @enderror
                     </div>
 
-                    {{-- Empresa (hidden when superadmin) --}}
+                    {{-- Empresas (hidden when superadmin) --}}
                     <div x-show="!isSuperadminCreate">
-                        <label class="mb-1 block text-sm font-medium text-gray-700" for="user_company_id">
-                            Empresa
-                        </label>
-                        <select
-                            id="user_company_id"
-                            name="company_id"
-                            x-model="selectedCompany"
-                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#1A428A] focus:outline-none focus:ring-1 focus:ring-[#1A428A]"
-                        >
-                            <option value="">Seleccionar empresa…</option>
-                            <template x-for="c in createCompanies" :key="c.id">
-                                <option :value="c.id" x-text="c.name" :selected="selectedCompany == c.id"></option>
+                        <label class="mb-1 block text-sm font-medium text-gray-700">Empresas</label>
+
+                        <div class="flex flex-wrap gap-1.5 mb-2" x-show="selectedCompanies.length > 0">
+                            <template x-for="id in selectedCompanies" :key="id">
+                                <span class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full bg-blue-50 text-brand text-xs font-medium border border-blue-200">
+                                    <span x-text="createCompanyName(id)"></span>
+                                    <button type="button" @click="removeCreateCompany(id)" class="rounded-full hover:bg-blue-100 p-0.5">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                                        </svg>
+                                    </button>
+                                </span>
                             </template>
-                        </select>
+                        </div>
+
+                        <div class="relative" @click.outside="createCompanySearchOpen = false">
+                            <input type="text"
+                                x-model="createCompanySearch"
+                                @focus="createCompanySearchOpen = true"
+                                placeholder="Buscar empresa para agregar…"
+                                autocomplete="off"
+                                class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
+
+                            <div x-show="createCompanySearchOpen && createCompanySearchResults.length > 0"
+                                 class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg max-h-48 overflow-y-auto"
+                                 style="display:none;">
+                                <template x-for="c in createCompanySearchResults" :key="c.id">
+                                    <div @click="addCreateCompany(c.id)"
+                                         class="px-3 py-2 text-sm text-gray-700 cursor-pointer hover:bg-gray-50"
+                                         x-text="c.name"></div>
+                                </template>
+                            </div>
+
+                            <p x-show="createCompanySearchOpen && createCompanySearch.trim() !== '' && createCompanySearchResults.length === 0"
+                               class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg px-3 py-2 text-sm text-gray-400">
+                                Sin resultados.
+                            </p>
+                        </div>
+
+                        <template x-for="cid in selectedCompanies" :key="cid">
+                            <input type="hidden" name="company_id[]" :value="cid">
+                        </template>
                         <p x-show="!selectedGroup && !isSuperadminCreate" class="mt-1 text-xs text-yellow-600">
                             Selecciona un grupo para ver las empresas.
+                        </p>
+                        <p x-show="selectedGroup && !isSuperadminCreate" class="mt-1 text-xs text-gray-400">
+                            Ninguna seleccionada: acceso a todo el grupo. Una: acceso a esa empresa. Varias: acceso
+                            solo a esas empresas.
                         </p>
                         @error('company_id')
                             <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
@@ -213,7 +288,7 @@
                             <template x-for="pos in createPositions" :key="pos.id">
                                 <label class="inline-flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-lg border text-sm transition"
                                        :class="selectedPositions.includes(String(pos.id))
-                                           ? 'border-[#1A428A] bg-blue-50 text-[#1A428A] font-medium'
+                                           ? 'border-brand bg-blue-50 text-brand font-medium'
                                            : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50'">
                                     <input type="checkbox" class="sr-only"
                                            :value="pos.id"
@@ -236,7 +311,7 @@
                             <span x-text="isAdminCreate ? 'Vista predeterminada' : 'Módulos visibles'"></span>
                         </label>
                         <select name="module_access" x-model="selectedModuleAccess"
-                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-[#1A428A] focus:outline-none focus:ring-1 focus:ring-[#1A428A]">
+                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
                             <option value="all">Ambos módulos</option>
                             <option value="cumplimiento">Solo Cumplimiento</option>
                             <option value="procesos">Solo Procesos</option>
@@ -255,12 +330,25 @@
                         </p>
                     </div>
 
+                    {{-- Notificaciones (independiente de module_access: aplica también a superadmin) --}}
+                    <div>
+                        <label class="mb-1 block text-sm font-medium text-gray-700">Notificaciones</label>
+                        <select name="notification_modules" x-model="selectedNotificationModules"
+                            class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
+                            <option value="all">Ambas áreas</option>
+                            <option value="cumplimiento">Solo Cumplimiento</option>
+                            <option value="procesos">Solo Procesos</option>
+                            <option value="none">Ninguna (solo avisos personales)</option>
+                        </select>
+                        <p class="mt-1 text-xs text-gray-400">De qué área recibirá avisos de administración (solicitudes de acceso, escalamientos, etc.). Sus propias aprobaciones le llegan siempre.</p>
+                    </div>
+
                 </div>
 
                 <div class="mt-4 flex gap-2">
                     <button
                         type="submit"
-                        class="px-4 py-2 rounded-md bg-[#1A428A] text-white font-semibold hover:bg-[#15356d] text-sm"
+                        class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark text-sm"
                     >
                         Invitar usuario
                     </button>
@@ -320,7 +408,7 @@
                                     Rol <span class="text-red-500">*</span>
                                 </label>
                                 <select name="role_id" x-model="editRole" required
-                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-[#1A428A] focus:outline-none focus:ring-2 focus:ring-[#1A428A]/20 transition-colors">
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 transition-colors">
                                     <option value="">Seleccionar rol…</option>
                                     @foreach($roles as $role)
                                         <option value="{{ $role->id }}" data-slug="{{ $role->slug }}">{{ $role->name }}</option>
@@ -328,36 +416,74 @@
                                 </select>
                             </div>
 
-                            {{-- Grupo + Empresa (ocultos para superadmin) --}}
+                            {{-- Grupo (oculto para superadmin) --}}
                             <div x-show="!isSuperadminEdit"
                                  x-transition:enter="transition ease-out duration-150"
                                  x-transition:enter-start="opacity-0 -translate-y-1"
-                                 x-transition:enter-end="opacity-100 translate-y-0"
-                                 class="grid grid-cols-2 gap-3">
+                                 x-transition:enter-end="opacity-100 translate-y-0">
+                                <label class="block text-sm font-medium text-gray-700 mb-1.5">Grupo</label>
+                                <select name="group_id" x-model="editGroup"
+                                    @change="editCompanyIds = []; editPositionIds = []"
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 transition-colors">
+                                    <option value="">Sin grupo</option>
+                                    @foreach($groups as $group)
+                                        <option value="{{ $group->id }}">{{ $group->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
 
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-1.5">Grupo</label>
-                                    <select name="group_id" x-model="editGroup"
-                                        @change="editCompany = ''; editPositionIds = []"
-                                        class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-[#1A428A] focus:outline-none focus:ring-2 focus:ring-[#1A428A]/20 transition-colors">
-                                        <option value="">Sin grupo</option>
-                                        @foreach($groups as $group)
-                                            <option value="{{ $group->id }}">{{ $group->name }}</option>
-                                        @endforeach
-                                    </select>
+                            {{-- Empresas (ocultas para superadmin) --}}
+                            <div x-show="!isSuperadminEdit"
+                                 x-transition:enter="transition ease-out duration-150"
+                                 x-transition:enter-start="opacity-0 -translate-y-1"
+                                 x-transition:enter-end="opacity-100 translate-y-0">
+                                <label class="block text-sm font-medium text-gray-700 mb-1.5">Empresas</label>
+
+                                <div class="flex flex-wrap gap-1.5 mb-2" x-show="editCompanyIds.length > 0">
+                                    <template x-for="id in editCompanyIds" :key="id">
+                                        <span class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-full bg-blue-50 text-brand text-xs font-medium border border-blue-200">
+                                            <span x-text="editCompanyName(id)"></span>
+                                            <button type="button" @click="removeEditCompany(id)" class="rounded-full hover:bg-blue-100 p-0.5">
+                                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                                                </svg>
+                                            </button>
+                                        </span>
+                                    </template>
                                 </div>
 
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-1.5">Empresa</label>
-                                    <select name="company_id" x-model="editCompany"
-                                        class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-[#1A428A] focus:outline-none focus:ring-2 focus:ring-[#1A428A]/20 transition-colors">
-                                        <option value="">Sin empresa</option>
-                                        <template x-for="c in editCompanies" :key="c.id">
-                                            <option :value="c.id" x-text="c.name" :selected="editCompany == c.id"></option>
+                                <div class="relative" @click.outside="editCompanySearchOpen = false">
+                                    <input type="text"
+                                        x-model="editCompanySearch"
+                                        @focus="editCompanySearchOpen = true"
+                                        placeholder="Buscar empresa para agregar…"
+                                        autocomplete="off"
+                                        class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 transition-colors">
+
+                                    <div x-show="editCompanySearchOpen && editCompanySearchResults.length > 0"
+                                         class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg max-h-48 overflow-y-auto"
+                                         style="display:none;">
+                                        <template x-for="c in editCompanySearchResults" :key="c.id">
+                                            <div @click="addEditCompany(c.id)"
+                                                 class="px-3 py-2 text-sm text-gray-700 cursor-pointer hover:bg-gray-50"
+                                                 x-text="c.name"></div>
                                         </template>
-                                    </select>
-                                    <p x-show="!editGroup" class="mt-1 text-xs text-yellow-600">Selecciona un grupo para ver las empresas.</p>
+                                    </div>
+
+                                    <p x-show="editCompanySearchOpen && editCompanySearch.trim() !== '' && editCompanySearchResults.length === 0"
+                                       class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg px-3 py-2 text-sm text-gray-400">
+                                        Sin resultados.
+                                    </p>
                                 </div>
+
+                                <template x-for="cid in editCompanyIds" :key="cid">
+                                    <input type="hidden" name="company_id[]" :value="cid">
+                                </template>
+                                <p x-show="!editGroup" class="mt-1 text-xs text-yellow-600">Selecciona un grupo para ver las empresas.</p>
+                                <p x-show="editGroup" class="mt-1 text-xs text-gray-400">
+                                    Ninguna seleccionada: acceso a todo el grupo. Una: acceso a esa empresa. Varias:
+                                    acceso solo a esas empresas.
+                                </p>
                             </div>
 
                             {{-- Puesto (oculto para superadmin) --}}
@@ -370,7 +496,7 @@
                                     <template x-for="pos in editPositions" :key="pos.id">
                                         <label class="inline-flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-lg border text-sm transition"
                                                :class="hasEditPos(String(pos.id))
-                                                   ? 'border-[#1A428A] bg-blue-50 text-[#1A428A] font-medium'
+                                                   ? 'border-brand bg-blue-50 text-brand font-medium'
                                                    : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50'">
                                             <input type="checkbox" class="sr-only"
                                                    :value="pos.id"
@@ -395,7 +521,7 @@
                                     <span x-text="isAdminEdit ? 'Vista predeterminada' : 'Módulos visibles'"></span>
                                 </label>
                                 <select name="module_access" x-model="editModuleAccess"
-                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-[#1A428A] focus:outline-none focus:ring-2 focus:ring-[#1A428A]/20 transition-colors">
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 transition-colors">
                                     <option value="all">Ambos módulos</option>
                                     <option value="cumplimiento">Solo Cumplimiento</option>
                                     <option value="procesos">Solo Procesos</option>
@@ -419,6 +545,19 @@
                                 <p class="text-sm text-purple-700">Acceso global — empresa, grupo y puesto se limpian automáticamente.</p>
                             </div>
 
+                            {{-- Notificaciones (independiente de module_access: aplica también a superadmin) --}}
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1.5">Notificaciones</label>
+                                <select name="notification_modules" x-model="editNotificationModules"
+                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 transition-colors">
+                                    <option value="all">Ambas áreas</option>
+                                    <option value="cumplimiento">Solo Cumplimiento</option>
+                                    <option value="procesos">Solo Procesos</option>
+                                    <option value="none">Ninguna (solo avisos personales)</option>
+                                </select>
+                                <p class="mt-1 text-xs text-gray-400">De qué área recibirá avisos de administración (solicitudes de acceso, escalamientos, etc.). Sus propias aprobaciones le llegan siempre.</p>
+                            </div>
+
                         </div>
 
                         {{-- Modal footer --}}
@@ -428,7 +567,7 @@
                                 Cancelar
                             </button>
                             <button type="submit"
-                                class="px-5 py-2 rounded-lg bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d] transition-colors shadow-sm">
+                                class="px-5 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition-colors shadow-sm">
                                 Guardar cambios
                             </button>
                         </div>
@@ -437,77 +576,134 @@
             </div>
         </div>
 
+        {{-- Filtros de búsqueda --}}
+        <form method="GET" action="{{ route('superadmin.users') }}" class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div class="flex-1 min-w-[180px]">
+                <label class="mb-1 block text-xs font-medium text-gray-500">Buscar</label>
+                <input type="text" name="q" value="{{ $search }}" placeholder="Nombre o correo..."
+                    class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
+            </div>
+            <div class="w-44">
+                <label class="mb-1 block text-xs font-medium text-gray-500">Grupo</label>
+                <select name="group_id" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
+                    <option value="">Todos</option>
+                    @foreach($groups as $g)
+                        <option value="{{ $g->id }}" @selected((string) $groupId === (string) $g->id)>{{ $g->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="w-44">
+                <label class="mb-1 block text-xs font-medium text-gray-500">Empresa</label>
+                <select name="company_id" class="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
+                    <option value="">Todas</option>
+                    @foreach($companies as $c)
+                        <option value="{{ $c->id }}" @selected((string) $companyId === (string) $c->id)>{{ $c->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="px-4 py-1.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
+                    Buscar
+                </button>
+                @if($search !== '' || $groupId || $companyId)
+                    <a href="{{ route('superadmin.users') }}" class="px-4 py-1.5 rounded-md border border-gray-300 text-gray-600 text-sm font-medium hover:bg-gray-50">
+                        Limpiar
+                    </a>
+                @endif
+            </div>
+        </form>
+
         {{-- Users table --}}
         <div class="rounded-xl border border-gray-200 bg-white shadow-sm">
             <div class="overflow-x-auto">
-                <table class="w-full text-sm">
-                    <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                <table class="w-full text-xs">
+                    <thead class="bg-gray-50 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-500">
                         <tr>
-                            <th class="px-5 py-3">Nombre</th>
-                            <th class="px-5 py-3">Correo</th>
-                            <th class="px-5 py-3">Rol</th>
-                            <th class="px-5 py-3">Empresa</th>
-                            <th class="px-5 py-3">Grupo</th>
-                            <th class="px-5 py-3">Alcance</th>
-                            <th class="px-5 py-3 text-center">Estado</th>
-                            <th class="px-5 py-3 text-right">Acciones</th>
+                            <th class="px-3 py-2">Nombre</th>
+                            <th class="px-3 py-2">Correo</th>
+                            <th class="px-3 py-2">Rol</th>
+                            <th class="px-3 py-2">Empresa</th>
+                            <th class="px-3 py-2">Grupo</th>
+                            <th class="px-3 py-2">Alcance</th>
+                            <th class="px-3 py-2 text-center">Estado</th>
+                            <th class="px-3 py-2 text-center">Conexiones</th>
+                            <th class="px-3 py-2 text-right">Acciones</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @forelse($users as $user)
                             <tr class="border-t hover:bg-gray-50">
-                                <td class="px-5 py-3 font-medium text-gray-900">{{ $user->name }}</td>
-                                <td class="px-5 py-3 text-gray-600">{{ $user->email }}</td>
-                                <td class="px-5 py-3">
+                                <td class="px-3 py-2 font-medium text-gray-900">{{ $user->name }}</td>
+                                <td class="px-3 py-2 text-gray-600">{{ $user->email }}</td>
+                                <td class="px-3 py-2">
                                     @php $slug = $user->role?->slug; @endphp
                                     @if($slug === 'superadmin')
-                                        <span class="text-xs px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">{{ $user->role->name }}</span>
+                                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">{{ $user->role->name }}</span>
                                     @elseif($slug === 'admin')
-                                        <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">{{ $user->role->name }}</span>
+                                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">{{ $user->role->name }}</span>
                                     @elseif($slug === 'operative')
-                                        <span class="text-xs px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700">{{ $user->role->name }}</span>
+                                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700">{{ $user->role->name }}</span>
                                     @else
-                                        <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">{{ $user->role?->name ?? '—' }}</span>
+                                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">{{ $user->role?->name ?? '—' }}</span>
                                     @endif
                                 </td>
-                                <td class="px-5 py-3 text-gray-600">{{ $user->company?->name ?? '—' }}</td>
-                                <td class="px-5 py-3 text-gray-600">{{ $user->group?->name ?? '—' }}</td>
-                                <td class="px-5 py-3 text-gray-500 font-mono text-xs">{{ $user->scope_level }}</td>
-                                <td class="px-5 py-3 text-center">
+                                <td class="px-3 py-2 text-gray-600">
+                                    @if($user->hasMultipleCompanies())
+                                        {{ $user->companies->pluck('name')->join(', ') }}
+                                    @else
+                                        {{ $user->company?->name ?? '—' }}
+                                    @endif
+                                </td>
+                                <td class="px-3 py-2 text-gray-600">{{ $user->group?->name ?? '—' }}</td>
+                                <td class="px-3 py-2 text-gray-500 font-mono text-[11px]">{{ $user->scope_level }}</td>
+                                <td class="px-3 py-2 text-center">
                                     @if($user->status === 'active')
-                                        <span class="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700">Activo</span>
+                                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-green-100 text-green-700">Activo</span>
                                     @elseif($user->status === 'invited')
-                                        <span class="text-xs px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700">Invitado</span>
+                                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-yellow-100 text-yellow-700">Invitado</span>
                                     @else
-                                        <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">{{ $user->status }}</span>
+                                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">{{ $user->status }}</span>
                                     @endif
                                 </td>
-                                <td class="px-5 py-3 text-right">
+                                <td class="px-3 py-2 text-center text-gray-600" title="{{ $user->last_login_at?->format('d/m/Y H:i') ?? 'Nunca ha entrado' }}">
+                                    {{ $user->login_count }}
+                                </td>
+                                <td class="px-3 py-2 text-right">
                                     @if($user->id !== auth()->id())
-                                        <div class="inline-flex gap-2">
+                                        <div class="inline-flex gap-1">
                                             <button type="button"
-                                                @click="openEdit({{ $user->id }}, '{{ addslashes($user->name) }}', '{{ $user->role_id }}', '{{ $user->group_id ?? '' }}', '{{ $user->company_id ?? '' }}', '{{ $user->module_access ?? 'all' }}', {{ Js::from($user->jobPositions->pluck('id')) }})"
-                                                class="px-3 py-1.5 rounded-md bg-[#1A428A] text-white text-sm font-semibold hover:bg-[#15356d]">
+                                                @click="openEdit({{ $user->id }}, '{{ $user->name }}', '{{ $user->role_id }}', '{{ $user->group_id ?? '' }}', {{ Js::from($user->hasMultipleCompanies() ? $user->companies->pluck('id') : array_filter([$user->company_id])) }}, '{{ $user->module_access ?? 'all' }}', {{ Js::from($user->jobPositions->pluck('id')) }}, '{{ $user->notification_modules ?? 'all' }}')"
+                                                class="px-2 py-1 rounded-md bg-brand text-white text-[11px] font-semibold hover:bg-brand-dark">
                                                 Editar
                                             </button>
+                                            @if($user->status === 'invited')
+                                            <form method="POST" action="{{ route('superadmin.users.resend-invitation', $user) }}" class="inline"
+                                                data-confirm="¿Reenviar la invitación a {{ $user->email }}?" data-confirm-button="Sí, reenviar">
+                                                @csrf
+                                                <button type="submit" title="Reenviar invitación"
+                                                    class="px-2 py-1 rounded-md border border-brand bg-white text-brand text-[11px] font-semibold hover:bg-brand-50">
+                                                    Reenviar
+                                                </button>
+                                            </form>
+                                            @endif
                                             <form method="POST" action="{{ route('superadmin.users.destroy', $user) }}" class="inline"
-                                                onsubmit="return confirm('¿Eliminar al usuario «{{ $user->name }}»?')">
+                                                data-confirm="¿Eliminar al usuario «{{ $user->name }}»?" data-confirm-danger data-confirm-button="Sí, eliminar">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit"
-                                                    class="px-3 py-1.5 rounded-md bg-red-600 text-white text-sm font-semibold hover:bg-red-700">
+                                                    class="px-2 py-1 rounded-md bg-red-600 text-white text-[11px] font-semibold hover:bg-red-700">
                                                     Eliminar
                                                 </button>
                                             </form>
                                         </div>
                                     @else
-                                        <span class="text-xs text-gray-400 italic">Tú</span>
+                                        <span class="text-[11px] text-gray-400 italic">Tú</span>
                                     @endif
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8" class="px-5 py-6 text-center text-gray-400">No hay usuarios registrados.</td>
+                                <td colspan="9" class="px-3 py-5 text-center text-gray-400">No hay usuarios registrados.</td>
                             </tr>
                         @endforelse
                     </tbody>

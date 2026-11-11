@@ -19,14 +19,6 @@ class OrgNode extends Model
     public const KIND_ZONA       = 'zona';
     public const KIND_SUPERVISOR = 'supervisor';
 
-    /** Puesto (JobPosition::CASCADEO_POSITIONS) que corresponde a quien gestiona cada tipo de nodo. */
-    public const POSITION_BY_KIND = [
-        self::KIND_DIRECCION  => 'kpi_direccion',
-        self::KIND_REGION     => 'kpi_gerente_region',
-        self::KIND_ZONA       => 'kpi_gerente_zona',
-        self::KIND_SUPERVISOR => 'kpi_supervisor',
-    ];
-
     public const PROFILE_DIRECCION      = 'direccion';
     public const PROFILE_REGION         = 'region';
     public const PROFILE_ZONA           = 'zona';

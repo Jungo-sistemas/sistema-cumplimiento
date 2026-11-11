@@ -12,7 +12,7 @@ use Illuminate\Support\ServiceProvider;
  * migraciones ni comandos, y el resto del sistema funciona igual.
  *
  * Lo que queda fuera de esta carpeta: config/cascadeo.php, las vistas (resources/views/cascadeo,
- * para que Tailwind las vea, incluido su menú lateral), los seeders Cascadeo* y el trait
+ * para que Tailwind las vea; su menú lateral son datos que pinta el layout), los seeders Cascadeo* y el trait
  * HasCascadeo en User. En el selector de arriba aparece como módulo propio (App\Support\ModuleRegistry).
  */
 class CascadeoServiceProvider extends ServiceProvider
@@ -33,7 +33,16 @@ class CascadeoServiceProvider extends ServiceProvider
             label: 'Cascadeo',
             route: 'cascadeo.index',
             routes: ['cascadeo.*'],
-            sidebar: 'cascadeo.partials.sidebar',
+            sections: fn (User $user, \Closure $item) => [[
+                'title' => 'Cascadeo de objetivos',
+                'items' => array_values(array_filter([
+                    $item('Boleta', 'cascadeo.index', 'chart', request()->routeIs('cascadeo.*') && ! request()->routeIs('cascadeo.capture.*', 'cascadeo.summary')),
+                    $item('Resumen', 'cascadeo.summary', 'layers', request()->routeIs('cascadeo.summary')),
+                    $user->canManageCascadeo()
+                        ? $item('Captura de objetivos', 'cascadeo.capture.index', 'clipboard', request()->routeIs('cascadeo.capture.*'))
+                        : null,
+                ])),
+            ]],
             allows: fn (User $user) => $user->canAccessCascadeo(),
             exclusive: fn (User $user) => $user->isKpi(),
         );

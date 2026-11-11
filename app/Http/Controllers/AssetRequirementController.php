@@ -9,6 +9,7 @@ use App\Http\Requests\UpdateAssetRequirementRequest;
 use App\Models\Asset;
 use App\Models\AssetRequirement;
 use App\Models\User;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -148,6 +149,7 @@ class AssetRequirementController extends Controller
             'recurrence_interval' => $requirement->recurrence_interval,
             'recurrence_unit' => $requirement->recurrence_unit,
             'recurrence_anchor' => $requirement->recurrence_anchor,
+            'bodega' => $requirement->bodega,
         ]);
     }
 
@@ -185,6 +187,55 @@ class AssetRequirementController extends Controller
         $requirement->update(['status' => RequirementStatus::IN_TRANSIT]);
 
         return back()->with('success', 'Requerimiento marcado como En trámite.');
+    }
+
+    // Ubicación física (bodega) del documento original del requerimiento — se edita en línea
+    // desde la ficha del requerimiento; vaciar el campo la quita. Solo administradores.
+    public function updateBodega(Request $request, Asset $asset, AssetRequirement $requirement)
+    {
+        abort_unless((int) $requirement->asset_id === (int) $asset->id, 404);
+
+        $asset->loadMissing('company');
+
+        abort_unless(auth()->user()->canAccessCompany($asset->company), 403);
+        abort_unless(auth()->user()->isAdmin(), 403);
+
+        $data = $request->validate([
+            'bodega' => ['nullable', 'string', 'max:255'],
+        ], [
+            'bodega.max' => 'La bodega no puede tener más de 255 caracteres.',
+        ]);
+
+        $before = $requirement->bodega;
+        $after  = trim((string) ($data['bodega'] ?? ''));
+        $after  = $after === '' ? null : $after;
+
+        if ($before === $after) {
+            return back();
+        }
+
+        DB::transaction(function () use ($requirement, $before, $after) {
+            $requirement->update(['bodega' => $after]);
+
+            // Queda en el historial del requerimiento: cuándo se registró la ubicación por
+            // primera vez, cada vez que se mueve de bodega (de → a) y cuándo se dejó en blanco.
+            AuditLogger::log(
+                match (true) {
+                    $before === null => 'requirement.bodega_added',
+                    $after === null  => 'requirement.bodega_removed',
+                    default          => 'requirement.bodega_changed',
+                },
+                $requirement,
+                [
+                    'company_id'     => $requirement->company_id,
+                    'asset_id'       => $requirement->asset_id,
+                    'requirement_id' => $requirement->id,
+                ],
+                ['from' => $before, 'to' => $after]
+            );
+        });
+
+        return back()->with('success', $after === null ? 'Bodega eliminada.' : 'Bodega actualizada.');
     }
 
     public function reopen(Asset $asset, AssetRequirement $requirement)

@@ -12,15 +12,17 @@ class EnsureModuleAccess
 {
     /**
      * Route name patterns that belong to each module.
-     * Self-contained modules (e.g. App\Cascadeo) register in App\Support\ModuleRegistry instead
-     * and enforce their own access rules, not users.module_access.
+     * Extend this map when new modules are added.
      */
-    private static array $moduleRoutes = [
+    private const MODULE_ROUTES = [
         'procesos' => [
             'processes.*',
             'procesos.*',
             'my-approvals.*',
             'regulation-versions.*',
+            'auditorias.*',
+            'mi-espacio.*',
+            'gestion.*',
         ],
         'cumplimiento' => [
             'assets.*',
@@ -70,7 +72,7 @@ class EnsureModuleAccess
 
     private function detectModule(Request $request): ?string
     {
-        foreach (self::$moduleRoutes as $module => $patterns) {
+        foreach (self::MODULE_ROUTES as $module => $patterns) {
             if ($request->routeIs(...$patterns)) {
                 return $module;
             }
@@ -89,7 +91,7 @@ class EnsureModuleAccess
         }
 
         if (in_array('procesos', $modules, true)) {
-            return route('processes.dashboard');
+            return route('gestion.home');
         }
 
         return route('dashboard');
