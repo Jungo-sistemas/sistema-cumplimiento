@@ -107,6 +107,11 @@
         .cs .cs-node-toggle{margin-top:6px;font-size:12px;font-weight:600;color:var(--cs-purple-2);background:var(--cs-purple-3);border:1px solid var(--cs-line);border-radius:100px;padding:1px 10px;position:relative;z-index:1;}
         .cs .cs-node-toggle:hover{border-color:var(--cs-purple-4);}
         .cs .cs-tree-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+        .cs .cs-zoom{display:inline-flex;align-items:stretch;border:1px solid var(--cs-purple-2);border-radius:6px;overflow:hidden;background:#fff;}
+        .cs .cs-zoom button{min-width:32px;padding:6px 8px;font-size:15px;font-weight:600;line-height:1;color:var(--cs-purple-2);}
+        .cs .cs-zoom button:hover:not(:disabled){background:var(--cs-purple-3);}
+        .cs .cs-zoom button:disabled{color:var(--cs-muted-2);cursor:default;}
+        .cs .cs-zoom .cs-zoom-pct{min-width:52px;font-size:13px;border-left:1px solid var(--cs-line);border-right:1px solid var(--cs-line);font-variant-numeric:tabular-nums;}
         .cs .cs-link-btn{font-size:14px;font-weight:600;color:var(--cs-purple-2);}
         .cs .cs-link-btn:hover{text-decoration:underline;}
 
@@ -186,11 +191,16 @@
                     <span class="text-sm" style="color:var(--cs-muted)">Clic en una tarjeta para ver de dónde salen sus puntos ·</span>
                     <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: true }); recenter()">Abrir todo</button>
                     <button type="button" class="cs-link-btn" @click="$dispatch('cs-tree', { open: false }); recenter()">Cerrar todo</button>
+                    <div class="cs-zoom" role="group" aria-label="Zoom del árbol">
+                        <button type="button" @click="setZoom(zoom - 0.1)" :disabled="zoom <= 0.5" title="Alejar" aria-label="Alejar">−</button>
+                        <button type="button" class="cs-zoom-pct" @click="setZoom(1)" title="Tamaño normal" x-text="Math.round(zoom * 100) + '%'">100%</button>
+                        <button type="button" @click="setZoom(zoom + 0.1)" :disabled="zoom >= 1.5" title="Acercar" aria-label="Acercar">+</button>
+                    </div>
                     <button type="button" class="cs-btn" @click="toggleFull()" x-text="full ? 'Salir de pantalla completa' : 'Pantalla completa'">Pantalla completa</button>
                 </div>
             </div>
-            <div class="cs-tree" x-ref="tree">
-                <ul>
+            <div class="cs-tree" x-ref="tree" @wheel="wheelZoom($event)">
+                <ul :style="zoom !== 1 ? 'zoom:' + zoom : ''">
                     @foreach($summary['tree'] as $entry)
                         @include('cascadeo.partials.summary-node', ['entry' => $entry])
                     @endforeach
@@ -281,9 +291,25 @@
                 selected: null,
                 charts: {},
                 full: false,
+                zoom: 1,
 
                 init() {
                     this.recenter();
+                },
+
+                // Zoom solo del árbol (50 % a 150 %); el resto de la página no cambia. Ctrl + rueda también.
+                setZoom(value) {
+                    this.zoom = Math.min(1.5, Math.max(0.5, Math.round(value * 10) / 10));
+                    this.recenter();
+                },
+
+                // Solo con Ctrl: sin Ctrl la rueda sigue desplazando la página como siempre
+                wheelZoom(event) {
+                    if (! event.ctrlKey) {
+                        return;
+                    }
+                    event.preventDefault();
+                    this.setZoom(this.zoom + (event.deltaY < 0 ? 0.1 : -0.1));
                 },
 
                 // El árbol suele ser más ancho que la pantalla: se centra en la rama del piloto
@@ -296,7 +322,7 @@
                             return;
                         }
                         const left = focus.getBoundingClientRect().left - tree.getBoundingClientRect().left + tree.scrollLeft;
-                        tree.scrollLeft = Math.max(0, left - (tree.clientWidth - focus.offsetWidth) / 2);
+                        tree.scrollLeft = Math.max(0, left - (tree.clientWidth - focus.getBoundingClientRect().width) / 2);
                     });
                 },
 
