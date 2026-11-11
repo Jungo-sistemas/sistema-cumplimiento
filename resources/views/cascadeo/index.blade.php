@@ -90,12 +90,12 @@
                     <div class="cs-metric-icon"><x-cascadeo.icon name="lightning" class="h-5 w-5" /></div>
                 </div>
                 @if($card['top'])
-                    <div class="text-sm font-extrabold leading-snug" style="color:var(--cs-ink)">{{ $card['top']['name'] }}</div>
+                    <div class="text-sm font-semibold leading-snug" style="color:var(--cs-ink)">{{ $card['top']['name'] }}</div>
                     <div class="cs-metric-foot">
                         {{ number_format($card['top']['weight'] * $card['top']['pct'] / 100, 1) }} pp aportadas de {{ rtrim(rtrim(number_format($card['top']['weight'], 2), '0'), '.') }}% de ponderación
                     </div>
                 @else
-                    <div class="text-sm font-extrabold" style="color:var(--cs-muted)">—</div>
+                    <div class="text-sm font-semibold" style="color:var(--cs-muted)">—</div>
                     <div class="cs-metric-foot">Sin datos en el periodo</div>
                 @endif
             </div>
@@ -104,7 +104,7 @@
                     <span class="cs-metric-label">Última actualización</span>
                     <div class="cs-metric-icon"><x-cascadeo.icon name="calendar" class="h-5 w-5" /></div>
                 </div>
-                <div class="text-base font-extrabold" style="color:var(--cs-ink)">
+                <div class="text-base font-semibold" style="color:var(--cs-ink)">
                     @if($annual)
                         {{ $card['last_month'] ? 'Acumulado ' . ($card['last_month'] > 1 ? $mes(1) . '–' : '') . $mes($card['last_month']) : 'Sin datos cargados' }}
                     @elseif($card['last_week'] === null)
@@ -277,7 +277,7 @@
                                                     <div class="cs-lever" x-data="{ list: false }">
                                                         <div class="cs-lever-head">
                                                             <div>
-                                                                <div class="font-bold" style="color:var(--cs-ink)">{{ $def['label'] }}</div>
+                                                                <div class="font-semibold" style="color:var(--cs-ink)">{{ $def['label'] }}</div>
                                                                 <div class="cs-lever-sum">
                                                                     @foreach($def['summary'] as [$field, $label, $unit])
                                                                         <span><strong>{{ \App\Cascadeo\Services\Levers::format($value->summary[$field] ?? 0, $unit) }}</strong> {{ $label }}</span>
@@ -359,7 +359,7 @@
                                                                 <td>
                                                                     <div class="flex items-center gap-2.5">
                                                                         <div class="cs-initial">{{ mb_strtoupper(mb_substr($childName, 0, 1)) }}</div>
-                                                                        <span class="font-bold" style="color:var(--cs-ink)">{{ $childName }}</span>
+                                                                        <span class="font-semibold" style="color:var(--cs-ink)">{{ $childName }}</span>
                                                                     </div>
                                                                 </td>
                                                                 <td><span class="cs-level-tag">{{ Scorecard::levelLabel($child['node']) }}</span></td>
@@ -390,7 +390,7 @@
                                                                 <td>
                                                                     <div class="flex items-center gap-2.5">
                                                                         <div class="cs-initial">—</div>
-                                                                        <span class="font-bold" style="color:var(--cs-muted)">{{ $rest['label'] }}</span>
+                                                                        <span class="font-semibold" style="color:var(--cs-muted)">{{ $rest['label'] }}</span>
                                                                     </div>
                                                                 </td>
                                                                 <td></td>

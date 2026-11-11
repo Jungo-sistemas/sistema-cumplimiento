@@ -19,7 +19,7 @@
         {{-- Encabezado --}}
         <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
-                <h1 class="text-2xl font-bold text-[#1A428A]">Captura de objetivos</h1>
+                <h1 class="text-2xl font-semibold text-brand">Captura de objetivos</h1>
                 <p class="mt-1 text-sm text-gray-500">
                     {{ $company->name }} · {{ $periodLabel }} ·
                     {{ $view === 'metas' ? 'Metas del mes de todos los KPIs' : 'Resultados del mes de los KPIs de captura manual' }}
@@ -28,7 +28,7 @@
             <form method="GET" class="flex flex-wrap items-center gap-2">
                 <input type="hidden" name="vista" value="{{ $view }}">
                 @if($companies->count() > 1)
-                    <select name="empresa" onchange="this.form.submit()" class="rounded-md border-gray-300 text-sm">
+                    <select name="empresa" onchange="this.form.submit()" class="rounded-md border-gray-300 py-1.5 pl-3 pr-8 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
                         @foreach($companies as $c)
                             <option value="{{ $c->id }}" @selected($c->id === $company->id)>{{ $c->name }}</option>
                         @endforeach
@@ -36,7 +36,7 @@
                 @else
                     <input type="hidden" name="empresa" value="{{ $company->id }}">
                 @endif
-                <select name="periodo" onchange="this.form.submit()" class="rounded-md border-gray-300 text-sm">
+                <select name="periodo" onchange="this.form.submit()" class="rounded-md border-gray-300 py-1.5 pl-3 pr-8 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
                     @foreach($periods as $value => $label)
                         <option value="{{ $value }}" @selected($value === $period)>{{ $label }}</option>
                     @endforeach
@@ -50,14 +50,14 @@
                 <a href="{{ route('cascadeo.capture.index', array_filter(['periodo' => $period, 'empresa' => $company->id, 'vista' => $tab === 'metas' ? 'metas' : null])) }}"
                    @class([
                        '-mb-px border-b-2 px-4 py-2 text-sm font-semibold',
-                       'border-[#1A428A] text-[#1A428A]' => $view === $tab,
+                       'border-brand text-brand' => $view === $tab,
                        'border-transparent text-gray-500 hover:text-gray-700' => $view !== $tab,
                    ])>{{ $tabLabel }}</a>
             @endforeach
         </div>
 
         @if($view === 'metas')
-            <div class="rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            <div class="rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 text-sm text-brand-ink">
                 Aquí se define la meta del mes de cada KPI, también la de los automáticos. <strong>La meta capturada aquí manda</strong>:
                 las cargas automáticas (plan del cubo, base de metas) no la cambian. Si borras una meta, la próxima carga automática pone la suya.
                 Los KPIs de flujo (litros, utilidad, gasto…) se comparan contra la meta prorrateada al corte.
@@ -90,11 +90,11 @@
                         No se puede capturar ni subir plantilla para este mes.
                     </p>
                     <form method="POST" action="{{ route('cascadeo.capture.reopen') }}" class="mt-3"
-                          onsubmit="return confirm('¿Reabrir {{ $periodLabel }} para captura?')">
+                          data-confirm="¿Reabrir {{ $periodLabel }} para captura?" data-confirm-button="Sí, reabrir">
                         @csrf
                         <input type="hidden" name="periodo" value="{{ $period }}">
                         <input type="hidden" name="empresa" value="{{ $company->id }}">
-                        <button class="rounded-md border border-[#1A428A] px-4 py-2 text-sm font-semibold text-[#1A428A] hover:bg-blue-50">Reabrir mes</button>
+                        <button class="rounded-md border border-brand bg-white px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-50">Reabrir mes</button>
                     </form>
                 @else
                     <p class="mt-2 text-sm text-gray-700">
@@ -105,11 +105,11 @@
                         Al cerrarlo, nadie podrá capturar este mes hasta reabrirlo. Las cargas desde los cubos sí se siguen recibiendo.
                     </p>
                     <form method="POST" action="{{ route('cascadeo.capture.close') }}" class="mt-3"
-                          onsubmit="return confirm('¿Cerrar {{ $periodLabel }}? Ya no se podrá capturar hasta reabrirlo.')">
+                          data-confirm="¿Cerrar {{ $periodLabel }}? Ya no se podrá capturar hasta reabrirlo." data-confirm-button="Sí, cerrar">
                         @csrf
                         <input type="hidden" name="periodo" value="{{ $period }}">
                         <input type="hidden" name="empresa" value="{{ $company->id }}">
-                        <button class="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">Cerrar mes</button>
+                        <button class="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Cerrar mes</button>
                     </form>
                 @endif
             </div>
@@ -122,7 +122,7 @@
                 </p>
                 <div class="mt-3 flex flex-wrap items-center gap-3 text-sm">
                     <a data-no-guard href="{{ route('cascadeo.capture.template', ['periodo' => $period, 'empresa' => $company->id]) }}"
-                       class="font-semibold text-[#1A428A] hover:underline">Descargar plantilla (KPIs manuales)</a>
+                       class="font-semibold text-brand hover:underline">Descargar plantilla (KPIs manuales)</a>
                     <a data-no-guard href="{{ route('cascadeo.capture.template', ['periodo' => $period, 'empresa' => $company->id, 'todos' => 1]) }}"
                        class="text-gray-500 hover:underline">Incluir también los automáticos</a>
                 </div>
@@ -132,8 +132,9 @@
                         @csrf
                         <input type="hidden" name="periodo" value="{{ $period }}">
                         <input type="hidden" name="empresa" value="{{ $company->id }}">
-                        <input type="file" name="archivo" accept=".csv,text/csv" required class="text-sm">
-                        <button class="rounded-md bg-[#1A428A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#15366f]">Subir plantilla</button>
+                        <input type="file" name="archivo" accept=".csv,text/csv" required
+                               class="text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand hover:file:bg-brand-100">
+                        <button class="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Subir plantilla</button>
                     </form>
                     @error('archivo')
                         <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
@@ -212,9 +213,9 @@
                                                     <input type="text" inputmode="decimal" name="{{ $name }}" value="{{ $value }}"
                                                            aria-label="{{ Scorecard::responsibleName($node) }} · {{ $kpi->display_name }} · {{ $type }}"
                                                            @disabled($isClosed)
-                                                           class="w-32 rounded-md border-gray-300 px-2 py-1 text-right text-sm disabled:bg-gray-100 disabled:text-gray-500">
+                                                           class="w-32 rounded-md border-gray-300 px-2 py-1 text-right text-sm focus:border-brand focus:ring-brand disabled:bg-gray-100 disabled:text-gray-500">
                                                     @if($view === 'metas' && $target)
-                                                        <div class="mt-0.5 text-right text-[10px] {{ $target->origin === 'manual' ? 'text-[#1A428A]' : 'text-gray-400' }}">
+                                                        <div class="mt-0.5 text-right text-[10px] {{ $target->origin === 'manual' ? 'text-brand' : 'text-gray-400' }}">
                                                             {{ $target->originLabel() }}
                                                         </div>
                                                     @endif
@@ -235,14 +236,14 @@
                         <span class="text-sm font-medium text-amber-700">Tienes cambios sin guardar.</span>
                         <div class="flex gap-2">
                             <button type="button" @click="discard()" class="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">Descartar</button>
-                            <button type="submit" class="rounded-md bg-[#1A428A] px-5 py-2 text-sm font-semibold text-white hover:bg-[#15366f]">Guardar</button>
+                            <button type="submit" class="rounded-md bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Guardar</button>
                         </div>
                     </div>
                 </div>
 
                 @unless($isClosed)
                     <div class="flex justify-end" x-show="!dirty">
-                        <button type="submit" class="rounded-md bg-[#1A428A] px-5 py-2 text-sm font-semibold text-white hover:bg-[#15366f]">Guardar</button>
+                        <button type="submit" class="rounded-md bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Guardar</button>
                     </div>
                 @endunless
             </form>
@@ -257,7 +258,7 @@
                 <div class="mt-5 flex flex-wrap justify-end gap-2">
                     <button type="button" @click="pendingHref = null" class="rounded-md px-4 py-2 text-sm text-gray-600 hover:bg-gray-100">Seguir editando</button>
                     <button type="button" @click="discardAndGo()" class="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">Descartar y salir</button>
-                    <button type="button" @click="saveAndGo()" class="rounded-md bg-[#1A428A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#15366f]">Guardar y salir</button>
+                    <button type="button" @click="saveAndGo()" class="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Guardar y salir</button>
                 </div>
             </div>
         </div>
