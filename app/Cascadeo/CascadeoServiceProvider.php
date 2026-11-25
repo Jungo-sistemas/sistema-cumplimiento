@@ -13,7 +13,7 @@ use Illuminate\Support\ServiceProvider;
  *
  * Lo que queda fuera de esta carpeta: config/cascadeo.php, las vistas (resources/views/cascadeo,
  * para que Tailwind las vea; su menú lateral son datos que pinta el layout), los seeders Cascadeo* y el trait
- * HasCascadeo en User. En el selector de arriba aparece como módulo propio (App\Support\ModuleRegistry).
+ * HasCascadeo en User. Es la sección "Cascadeo" del módulo Objetivos de productivo (App\Support\ModuleRegistry).
  */
 class CascadeoServiceProvider extends ServiceProvider
 {
@@ -35,16 +35,28 @@ class CascadeoServiceProvider extends ServiceProvider
             portal: 'objetivos',
             route: 'cascadeo.index',
             routes: ['cascadeo.*'],
-            sections: fn (User $user, \Closure $item) => [[
-                'title' => 'Cascadeo',
-                'items' => array_values(array_filter([
-                    $item('Boleta', 'cascadeo.index', 'chart', request()->routeIs('cascadeo.*') && ! request()->routeIs('cascadeo.capture.*', 'cascadeo.summary')),
-                    $item('Resumen', 'cascadeo.summary', 'layers', request()->routeIs('cascadeo.summary')),
-                    $user->canManageCascadeo()
-                        ? $item('Captura de objetivos', 'cascadeo.capture.index', 'clipboard', request()->routeIs('cascadeo.capture.*'))
-                        : null,
-                ])),
-            ]],
+            sections: function (User $user, \Closure $item) {
+                $rights  = $this->app->make(Services\CaptureRights::class);
+                $pending = $rights->isValidator($user) ? $rights->pendingFor($user)->count() : null;
+
+                return [[
+                    'title' => 'Cascadeo',
+                    'items' => array_values(array_filter([
+                        $item('Boleta', 'cascadeo.index', 'chart', request()->routeIs('cascadeo.index', 'cascadeo.show')),
+                        $item('Resumen', 'cascadeo.summary', 'layers', request()->routeIs('cascadeo.summary')),
+                        $user->canManageCascadeo()
+                            ? $item('Captura de KPIs', 'cascadeo.capture.index', 'clipboard', request()->routeIs('cascadeo.capture.*'))
+                            : null,
+                        // Quien captura reales sin ser admin (gerente de zona, RH…): queda por validar
+                        ! $user->canManageCascadeo() && $rights->capturable($user)->isNotEmpty()
+                            ? $item('Mis capturas', 'cascadeo.submissions.index', 'clipboard', request()->routeIs('cascadeo.submissions.*'))
+                            : null,
+                        $pending !== null
+                            ? $item('Por validar', 'cascadeo.validations.index', 'check', request()->routeIs('cascadeo.validations.*'), $pending > 0 ? ['badge' => $pending] : [])
+                            : null,
+                    ])),
+                ]];
+            },
             allows: fn (User $user) => $user->canAccessCascadeo(),
             exclusive: fn (User $user) => $user->isKpi(),
         );
@@ -60,6 +72,7 @@ class CascadeoServiceProvider extends ServiceProvider
                 Console\Commands\CascadeoMetasCredito::class,
                 Console\Commands\CascadeoMetasNuevos::class,
                 Console\Commands\CascadeoOrganigrama::class,
+                Console\Commands\CascadeoPermisos::class,
                 Console\Commands\CascadeoPlan::class,
                 Console\Commands\CascadeoPlantillaCaptura::class,
                 Console\Commands\CascadeoTemplate::class,

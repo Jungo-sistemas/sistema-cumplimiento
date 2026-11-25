@@ -3,6 +3,10 @@
         @if($vista)
             <input type="hidden" name="vista" value="{{ $vista }}">
         @endif
+        {{-- Filtro de zonas del resumen: se conserva al cambiar de periodo --}}
+        @foreach($zoneIds ?? [] as $zoneId)
+            <input type="hidden" name="zonas[]" value="{{ $zoneId }}">
+        @endforeach
         <label for="periodo" class="sr-only">Periodo</label>
         <select id="periodo" name="periodo" class="cs-select" onchange="this.form.submit()">
             @foreach($periods as $value => $label)

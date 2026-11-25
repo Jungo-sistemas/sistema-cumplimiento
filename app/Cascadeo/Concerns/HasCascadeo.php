@@ -96,14 +96,35 @@ trait HasCascadeo
     }
 
     /**
-     * ¿Ve los litros de los supervisores contra el plan en lugar de contra su meta operativa?
-     * Dirección y región conocen el plan de la Plataforma KPI, no las metas de Comercial
-     * (decisión del 11 nov 2026). Los demás ven la meta y el plan como referencia.
+     * ¿Ve a los supervisores contra el plan de la Plataforma KPI? Sí los perfiles de arriba (gerente
+     * de zona, regional, dirección, admin), que conocen el plan: en el desglose el supervisor sale
+     * contra plan y su meta como referencia. El supervisor no ve su plan: su meta suele ser más
+     * alta (decisiones del 11 y 25 nov 2026). Su calificación siempre es contra su meta.
      */
-    public function cascadeoPlanFirst(): bool
+    public function cascadeoSeesSupervisorPlan(): bool
     {
-        return $this->isKpi()
-            && $this->cascadeoRootNodes()->contains(fn (OrgNode $node) => in_array($node->kind, [OrgNode::KIND_DIRECCION, OrgNode::KIND_REGION], true));
+        $roots = $this->cascadeoRootNodes();
+
+        return $roots->isEmpty() || $roots->contains(fn (OrgNode $node) => $node->kind !== OrgNode::KIND_SUPERVISOR);
+    }
+
+    /**
+     * Zonas medidas que el usuario ve, agrupadas por el nombre de su región, para saltar directo a
+     * una zona (boleta) o filtrar el resumen. Vacío si ve una sola zona o ninguna (gerente de zona,
+     * supervisor): para ellos no tiene caso.
+     *
+     * @return Collection<string, Collection<int, OrgNode>>
+     */
+    public function cascadeoZoneOptions(): Collection
+    {
+        $zones = OrgNode::whereIn('id', $this->visibleOrgNodeIds())
+            ->where('kind', OrgNode::KIND_ZONA)
+            ->measured()
+            ->with(['parent', 'users:id,name'])
+            ->orderBy('id')
+            ->get();
+
+        return $zones->count() > 1 ? $zones->groupBy(fn (OrgNode $zone) => $zone->parent?->name ?? '') : collect();
     }
 
     /** Ids de todos los nodos que el usuario puede ver: sus nodos raíz y todo lo que cuelga de ellos. */

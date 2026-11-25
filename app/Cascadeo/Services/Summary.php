@@ -15,6 +15,12 @@ use Illuminate\Support\Collection;
  */
 class Summary
 {
+    /** @var array<int, mixed>|null ids de nodo permitidos por el filtro de zonas (null = todos) */
+    private ?array $allowed = null;
+
+    /** @var array<int, mixed>|null con filtro: los niveles de arriba, que solo muestran parte de su equipo */
+    private ?array $partial = null;
+
     public function __construct(private Scorecard $scorecard) {}
 
     /**
@@ -25,10 +31,22 @@ class Summary
      *     hidden_columns: int
      * }
      */
-    public function build(User $user, int $year, int $month, bool $annual = false): array
+    public function build(User $user, int $year, int $month, bool $annual = false, array $zoneIds = []): array
     {
         // Muchas boletas de los mismos nodos (una por mes para la tendencia): se leen una sola vez
         $this->scorecard->remember();
+
+        // Filtro de zonas (dirección y regionales): solo esas zonas con su equipo y los niveles
+        // de arriba que las contienen
+        $this->allowed = $this->partial = null;
+        if ($zoneIds) {
+            $zones   = OrgNode::whereIn('id', $zoneIds)->get();
+            $inside  = $zones->flatMap(fn (OrgNode $zone) => $zone->subtreeIds());
+            $above   = $zones->flatMap(fn (OrgNode $zone) => $zone->ancestorIds())->diff($inside);
+            $this->allowed = $inside->merge($above)->flip()->all();
+            // Niveles de arriba con solo parte de su equipo a la vista
+            $this->partial = $above->flip()->all();
+        }
 
         $rows = collect();
         $tree = $user->cascadeoRootNodes()
@@ -60,7 +78,7 @@ class Summary
             // Cumplimiento general de cada mes del año hasta el elegido (en anual: acumulado a cada mes)
             $series = [];
             foreach (range(1, $month) as $m) {
-                $series[$m] = $m === $month ? $card['total'] : $this->scorecard->build($node, $year, $m, $annual, withPlan: false)['total'];
+                $series[$m] = $m === $month ? $card['total'] : $this->scorecard->build($node, $year, $m, $annual, withReference: false)['total'];
             }
             $previous = $series[$month - 1] ?? null;
 
@@ -87,7 +105,9 @@ class Summary
             ->orderByDesc('is_measured')
             ->orderBy('id')
             ->get()
+            ->filter(fn (OrgNode $child) => $this->allowed === null || isset($this->allowed[$child->id]))
             ->map(fn (OrgNode $child) => $this->branch($child, $year, $month, $annual, $depth + 1, $rows))
+            ->values()
             ->all();
 
         // En el árbol se abren por omisión las ramas con datos (con el organigrama completo, la del piloto)
@@ -96,6 +116,10 @@ class Summary
         $entry['team'] = $entry['in_pilot']
             ? self::team($card, collect($entry['children'])->where('in_pilot', true)->pluck('card'))
             : [];
+        // Con filtro de zonas, el resto de un nivel de arriba incluye zonas no elegidas: no se muestra
+        if (isset($this->partial[$node->id])) {
+            $entry['team'] = array_map(fn ($kpi) => ['rest' => null] + $kpi, $entry['team']);
+        }
 
         if (isset($position)) {
             $rows->put($position, $entry);
@@ -132,7 +156,7 @@ class Summary
                         'value' => $match['result'],
                         'share' => Scorecard::shareOf($item, $match),
                         'pct'   => $match['pct'],
-                        // Plan de la Plataforma KPI como referencia (solo litros de supervisores)
+                        // Plan de la Plataforma KPI de cada supervisor (litros), para los perfiles de arriba
                         'plan'     => $match['plan_cut'] ?? null,
                         'plan_pct' => $match['plan_pct'] ?? null,
                     ] : null;

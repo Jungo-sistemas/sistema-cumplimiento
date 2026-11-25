@@ -23,6 +23,11 @@ class CascadeoController extends Controller
         $root = $user->cascadeoRootNodes()->first();
 
         if (! $root) {
+            // Sin nodo propio pero con algo que capturar (RH, proyectos): directo a su captura
+            if (app(\App\Cascadeo\Services\CaptureRights::class)->capturable($user)->isNotEmpty()) {
+                return redirect()->route('cascadeo.submissions.index', $request->only('periodo'));
+            }
+
             return view('cascadeo.empty');
         }
 
@@ -60,7 +65,10 @@ class CascadeoController extends Controller
             'periodLabel' => $period->label(),
             'monthLabel'  => $period->monthLabel(),
             'isRoot'      => $node->id === $request->user()->cascadeoRootNodes()->first()?->id,
-            'planFirst'   => $request->user()->cascadeoPlanFirst(),
+            // Perfiles de arriba: los supervisores también contra el plan (el supervisor no ve el suyo)
+            'planFirst'   => $request->user()->cascadeoSeesSupervisorPlan(),
+            // Dirección y regionales: saltar directo a la boleta de una zona
+            'zoneOptions' => $request->user()->cascadeoZoneOptions(),
         ]);
     }
 }

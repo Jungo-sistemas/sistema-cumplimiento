@@ -152,6 +152,16 @@
         .cs .cs-team-rest .cs-contrib-top{color:var(--cs-muted);font-style:italic;}
         .cs .cs-team-rest .cs-bar > span{background:var(--cs-muted-2);}
         .cs .cs-trend-chart{position:relative;height:190px;}
+
+        /* Filtro de zonas */
+        .cs .cs-zone-filter{position:relative;}
+        .cs .cs-zone-filter > summary{list-style:none;cursor:pointer;}
+        .cs .cs-zone-filter > summary::-webkit-details-marker{display:none;}
+        .cs .cs-zone-panel{position:absolute;right:0;top:calc(100% + 6px);z-index:40;width:320px;max-height:60vh;overflow:auto;background:#fff;border:1px solid var(--cs-line);border-radius:12px;box-shadow:0 10px 30px rgba(39,0,82,.15);padding:12px 14px;}
+        .cs .cs-zone-panel fieldset{margin:0 0 10px;padding:0;border:0;}
+        .cs .cs-zone-panel legend{display:flex;justify-content:space-between;width:100%;font-size:12px;font-weight:600;color:var(--cs-muted);text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px;}
+        .cs .cs-zone-panel label{display:flex;align-items:center;gap:8px;font-size:14px;padding:3px 0;color:var(--cs-ink);}
+        .cs .cs-zone-actions{position:sticky;bottom:-12px;display:flex;justify-content:space-between;align-items:center;background:#fff;padding:8px 0 2px;border-top:1px solid var(--cs-line);}
     </style>
 
     <div class="cs mx-auto max-w-[1200px] py-6" x-data="csSummary" @cs-select.window="select($event.detail)" @keydown.escape.window="selected !== null ? selected = null : (full && toggleFull())">
@@ -173,9 +183,22 @@
                 <a href="{{ route('cascadeo.index', $q) }}" class="cs-btn">
                     <x-cascadeo.icon name="arrow-left" />Volver a mi panel
                 </a>
+                @include('cascadeo.partials.zone-filter')
                 @include('cascadeo.partials.period')
             </div>
         </div>
+
+        @if($zoneIds)
+            <div class="cs-notice mb-4">
+                <x-cascadeo.icon name="info" class="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                    Solo {{ count($zoneIds) === 1 ? 'la zona' : 'las zonas' }}
+                    {{ $zoneOptions->flatten()->whereIn('id', $zoneIds)->map(fn ($z) => Scorecard::placeLabel($z))->join(', ', ' y ') }},
+                    con los niveles de arriba que las contienen (su % es el de todo su equipo).
+                    <a href="{{ route('cascadeo.summary', $q) }}" class="font-semibold underline">Ver todas</a>
+                </span>
+            </div>
+        @endif
 
         <div class="cs-legend">
             @foreach($legend as $tone => $label)

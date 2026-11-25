@@ -2,6 +2,7 @@
 
 use App\Cascadeo\Http\Controllers\CascadeoCaptureController;
 use App\Cascadeo\Http\Controllers\CascadeoController;
+use App\Cascadeo\Http\Controllers\CascadeoSubmissionController;
 use App\Cascadeo\Http\Controllers\CascadeoSummaryController;
 use Illuminate\Support\Facades\Route;
 
@@ -34,6 +35,12 @@ Route::middleware(['web', 'auth', 'license.active', 'kpi.restrict', 'module.acce
         Route::post('/cerrar', [CascadeoCaptureController::class, 'close'])->name('close');
         Route::post('/reabrir', [CascadeoCaptureController::class, 'reopen'])->name('reopen');
     });
+
+    // Captura con validación: quien captura reales sin ser admin, y quien los valida (CaptureRights)
+    Route::get('/cascadeo/mis-capturas', [CascadeoSubmissionController::class, 'index'])->name('cascadeo.submissions.index');
+    Route::post('/cascadeo/mis-capturas', [CascadeoSubmissionController::class, 'store'])->name('cascadeo.submissions.store');
+    Route::get('/cascadeo/validar', [CascadeoSubmissionController::class, 'validations'])->name('cascadeo.validations.index');
+    Route::post('/cascadeo/validar', [CascadeoSubmissionController::class, 'decide'])->name('cascadeo.validations.decide');
 
     Route::get('/cascadeo/{orgNode}', [CascadeoController::class, 'show'])
         ->whereNumber('orgNode')

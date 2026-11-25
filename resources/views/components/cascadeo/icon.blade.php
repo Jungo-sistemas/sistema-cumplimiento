@@ -40,5 +40,8 @@
         @case('tree')
             <rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/>
             @break
+        @case('filter')
+            <path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z"/>
+            @break
     @endswitch
 </svg>

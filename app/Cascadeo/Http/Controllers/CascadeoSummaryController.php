@@ -25,8 +25,18 @@ class CascadeoSummaryController extends Controller
         $period = Period::fromRequest($request);
         $annual = $request->input('vista') === 'anual';
 
+        // Filtro de zonas: solo las que el usuario ve
+        $zoneOptions = $user->cascadeoZoneOptions();
+        $zoneIds     = array_values(array_intersect(
+            array_map('intval', (array) $request->input('zonas', [])),
+            $zoneOptions->flatten()->pluck('id')->all()
+        ));
+
         return view('cascadeo.summary', [
-            'summary'     => $this->summary->build($user, $period->year, $period->month, $annual),
+            'summary'     => $this->summary->build($user, $period->year, $period->month, $annual, $zoneIds),
+            'zoneOptions' => $zoneOptions,
+            'planFirst'   => $user->cascadeoSeesSupervisorPlan(),
+            'zoneIds'     => $zoneIds,
             'annual'      => $annual,
             'vista'       => $annual ? 'anual' : null,
             'periods'     => $period->options(),
