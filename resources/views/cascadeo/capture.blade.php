@@ -6,7 +6,7 @@
     $hasCaptureErrors = session()->has('capture_errors');
 @endphp
 
-<x-layouts.vigia title="Captura de objetivos">
+<x-layouts.vigia title="Captura de KPIs">
     <x-slot name="breadcrumb">
         <a href="{{ route('cascadeo.index', ['periodo' => $period]) }}" class="text-gray-600 hover:underline">Cascadeo de objetivos</a>
         <span class="text-gray-400">›</span>
@@ -19,7 +19,7 @@
         {{-- Encabezado --}}
         <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
-                <h1 class="text-2xl font-semibold text-brand">Captura de objetivos</h1>
+                <h1 class="text-2xl font-semibold text-brand">Captura de KPIs</h1>
                 <p class="mt-1 text-sm text-gray-500">
                     {{ $company->name }} · {{ $periodLabel }} ·
                     {{ $view === 'metas' ? 'Metas del mes de todos los KPIs' : 'Resultados del mes de los KPIs de captura manual' }}

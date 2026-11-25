@@ -468,7 +468,7 @@ class CaptureWorkbookTemplate
             ['c', self::PURPLE_LIGHT, 'Cálculo (no se edita)'],
             ['c', self::GRAY, 'No aplica ese mes'],
             ['h', 'Carga al sistema'],
-            ['t', 'En el Cascadeo: Captura de objetivos → "Subir Excel" (con el año de este archivo). Si hay un error no se guarda nada y se dice qué corregir.'],
+            ['t', 'En el Cascadeo: Captura de KPIs → "Subir Excel" (con el año de este archivo). Si hay un error no se guarda nada y se dice qué corregir.'],
         ];
 
         $r = 4;

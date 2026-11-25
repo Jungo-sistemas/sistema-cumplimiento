@@ -237,10 +237,10 @@ class CascadeoCaptureTest extends TestCase
 
     public function test_capture_link_only_for_admins(): void
     {
-        $this->actingAs($this->admin)->get(route('cascadeo.index'))->assertSee('Captura de objetivos');
+        $this->actingAs($this->admin)->get(route('cascadeo.index'))->assertSee('Captura de KPIs');
 
         $kpiUser = $this->user('kpi', $this->company);
         $kpiUser->orgNodes()->attach($this->sup->id);
-        $this->actingAs($kpiUser)->get(route('cascadeo.index'))->assertDontSee('Captura de objetivos');
+        $this->actingAs($kpiUser)->get(route('cascadeo.index'))->assertDontSee('Captura de KPIs');
     }
 }

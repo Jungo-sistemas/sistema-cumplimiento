@@ -129,7 +129,7 @@ class CascadeoAccessTest extends TestCase
         $this->actingAs($admin)->get(route('cascadeo.index'))
             ->assertOk()
             ->assertSee(route('cascadeo.summary'), false)
-            ->assertSee('Captura de objetivos')
+            ->assertSee('Captura de KPIs')
             ->assertSee(route('coming-soon', ['section' => 'planeacion-estrategica']), false)
             ->assertSee(route('coming-soon', ['section' => 'hoshin']), false)
             ->assertDontSee(route('coming-soon', ['section' => 'cascadeo']), false);
