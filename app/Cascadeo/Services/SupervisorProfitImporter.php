@@ -4,6 +4,7 @@ namespace App\Cascadeo\Services;
 
 use App\Cascadeo\Models\KpiImportRun;
 use App\Cascadeo\Models\KpiProfileKpi;
+use App\Cascadeo\Models\KpiResult;
 use App\Cascadeo\Models\KpiTarget;
 use App\Cascadeo\Models\OrgNode;
 use App\Models\User;
@@ -25,20 +26,26 @@ use RuntimeException;
  *   gasto_operativo      gasto: gasto controlable de GASTOS (tiempo extra, comisiones, combustible,
  *                        mantenimiento, electricidad, agua); meta_gasto con la misma lógica que la
  *                        meta de utilidad
- *   margen_contribucion  margen de contribución de sus medidores, sin meta
+ *   margen_contribucion  margen de contribución de sus medidores; meta = meta_margen_contribucion del
+ *                        JSON (hoy viene null: Finanzas no tiene presupuesto de margen)
  *
- * El supervisor se cruza por num_sup con la external_key de su nodo. En los meses del JSON, un
+ * El supervisor se cruza por num_sup con la external_key de su nodo. En los meses que se cargan, un
  * supervisor medido sin datos (no tenía medidores) queda sin valores: se borra lo de cargas
  * anteriores. Las metas capturadas en pantalla nunca se sobrescriben ni se borran.
+ *
+ * Meses congelados: cada JSON nuevo recalcula las metas de todos sus meses (la parte no asignable
+ * de la zona y los titulares salen de todo el año), así que la operación mensual carga solo el mes
+ * nuevo ($onlyMonths, --meses). Los meses cerrados nunca se tocan.
  */
 class SupervisorProfitImporter
 {
     public function __construct(private KpiValueWriter $writer) {}
 
     /**
-     * @return array{run: KpiImportRun, version: ?string, con_planta: bool, rows: array<int, array>, notes: array<int, string>}
+     * @param array<int, string>|null $onlyMonths meses a cargar (AAAA-MM); null = todos los del JSON
+     * @return array{run: KpiImportRun, version: ?string, con_planta: bool, rows: array<int, array>, notes: array<int, string>, months: array<int, string>, replaced: array<int, string>}
      */
-    public function import(string $path, ?User $user = null, bool $dryRun = false): array
+    public function import(string $path, ?User $user = null, bool $dryRun = false, ?array $onlyMonths = null): array
     {
         if (! is_readable($path)) {
             throw new RuntimeException("No se puede leer el archivo: {$path}");
@@ -64,6 +71,36 @@ class SupervisorProfitImporter
             $months[$ym] = [(int) $m[1], (int) $m[2]];
         }
 
+        if ($onlyMonths !== null) {
+            $missing = array_diff($onlyMonths, array_keys($months));
+            if ($missing) {
+                throw new RuntimeException(sprintf('El JSON no trae %s (trae %s a %s).', implode(', ', $missing), array_key_first($months), array_key_last($months)));
+            }
+            $months = array_intersect_key($months, array_flip($onlyMonths));
+        }
+
+        $notes = [];
+        foreach ($months as $ym => [$year, $month]) {
+            $closed = collect(config('cascadeo.company_ids', []))->contains(fn ($company) => $this->writer->isClosed((int) $company, $year, $month));
+            if ($closed) {
+                $notes[] = "{$ym} está cerrado: no se tocó (un admin debe reabrirlo para recargarlo)";
+                unset($months[$ym]);
+            }
+        }
+
+        // Meses que ya tenían utilidad de alguna carga anterior (se reemplazan, metas incluidas)
+        $replaced = [];
+        $utilidad = $this->writer->definitionId('utilidad_neta');
+        foreach ($months as $ym => [$year, $month]) {
+            $loaded = KpiResult::whereIn('org_node_id', $nodes->pluck('id'))
+                ->where(['kpi_definition_id' => $utilidad, 'year' => $year, 'month' => $month])
+                ->whereNotNull('value')
+                ->exists();
+            if ($loaded) {
+                $replaced[] = $ym;
+            }
+        }
+
         // [nodo][mes] => valores (se suman si el supervisor aparece en dos zonas)
         $values = [];
         foreach ($json['regiones'] as $region) {
@@ -78,13 +115,14 @@ class SupervisorProfitImporter
                             continue;
                         }
                         $acc = &$values[$node->id][$ym];
-                        $acc ??= ['utilidad' => 0.0, 'meta_utilidad' => null, 'gasto' => 0.0, 'meta_gasto' => null, 'margen' => 0.0, 'planta' => 0.0, 'zona' => $zone['zona'] ?? null];
+                        $acc ??= ['utilidad' => 0.0, 'meta_utilidad' => null, 'gasto' => 0.0, 'meta_gasto' => null, 'margen' => 0.0, 'meta_margen' => null, 'planta' => 0.0, 'zona' => $zone['zona'] ?? null];
                         $acc['utilidad']      += (float) ($withPlant ? ($v['utilidad'] ?? 0) : ($v['utilidad_medidores'] ?? $v['utilidad'] ?? 0));
                         $acc['planta']        += (float) ($v['planta'] ?? 0);
                         $acc['gasto']         += (float) ($v['gasto'] ?? 0);
                         $acc['margen']        += (float) ($v['margen_contribucion'] ?? 0);
                         $acc['meta_utilidad']  = self::add($acc['meta_utilidad'], $v['meta_utilidad'] ?? null);
                         $acc['meta_gasto']     = self::add($acc['meta_gasto'], $v['meta_gasto'] ?? null);
+                        $acc['meta_margen']    = self::add($acc['meta_margen'], $v['meta_margen_contribucion'] ?? null);
                         unset($acc);
                     }
                 }
@@ -93,16 +131,15 @@ class SupervisorProfitImporter
 
         $entries = [];
         $rows    = [];
-        $notes   = [];
         foreach ($nodes as $node) {
-            if (! isset($values[$node->id])) {
-                $notes[] = "{$node->name} ({$node->external_key}) no aparece en el JSON: sus meses quedan sin utilidad, gasto ni margen";
+            if ($months && ! isset($values[$node->id])) {
+                $notes[] = "{$node->name} ({$node->external_key}) no aparece en el JSON en los meses cargados: quedan sin utilidad, gasto ni margen";
             }
             foreach ($months as $ym => [$year, $month]) {
                 $v = $values[$node->id][$ym] ?? null;
                 $this->put($entries, $node, 'utilidad_neta', $year, $month, $v ? $v['utilidad'] : null, $v['meta_utilidad'] ?? null);
                 $this->put($entries, $node, 'gasto_operativo', $year, $month, $v ? $v['gasto'] : null, $v['meta_gasto'] ?? null);
-                $this->put($entries, $node, 'margen_contribucion', $year, $month, $v ? $v['margen'] : null, null);
+                $this->put($entries, $node, 'margen_contribucion', $year, $month, $v ? $v['margen'] : null, $v['meta_margen'] ?? null);
                 if ($v) {
                     $rows[] = ['node' => $node, 'month' => $ym] + $v;
                 }
@@ -123,7 +160,10 @@ class SupervisorProfitImporter
             $this->writer->save($entries, KpiTarget::ORIGIN_CUBO, $user, $run);
         }
 
-        return ['run' => $run->refresh(), 'version' => $json['version'] ?? null, 'con_planta' => $withPlant, 'rows' => $rows, 'notes' => $notes];
+        return [
+            'run' => $run->refresh(), 'version' => $json['version'] ?? null, 'con_planta' => $withPlant, 'rows' => $rows, 'notes' => $notes,
+            'months' => array_keys($months), 'replaced' => $replaced,
+        ];
     }
 
     /**

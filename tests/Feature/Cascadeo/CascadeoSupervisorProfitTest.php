@@ -3,6 +3,7 @@
 namespace Tests\Feature\Cascadeo;
 
 use App\Cascadeo\Models\KpiDefinition;
+use App\Cascadeo\Models\KpiPeriodClosure;
 use App\Cascadeo\Models\KpiResult;
 use App\Cascadeo\Models\KpiTarget;
 use App\Cascadeo\Models\OrgNode;
@@ -99,6 +100,59 @@ class CascadeoSupervisorProfitTest extends TestCase
         config(['cascadeo.utilidad_supervisores.con_planta' => true]);
         $this->artisan('cascadeo:utilidad-supervisores', ['archivo' => $this->file])->assertSuccessful();
         $this->assertSame(700.0, $this->value($this->supA, 'utilidad_neta', 8));
+    }
+
+    public function test_margin_target_comes_from_the_json_when_finance_sends_it(): void
+    {
+        // Hoy el JSON trae meta_margen_contribucion = null; cuando Finanzas la mande, se toma
+        $json = json_decode(file_get_contents($this->file), true);
+        $json['regiones'][0]['zonas'][0]['supervisores'][0]['meses']['2026-09']['meta_margen_contribucion'] = 850;
+        $json['regiones'][0]['zonas'][0]['supervisores'][0]['meses']['2026-08']['meta_margen_contribucion'] = null;
+        file_put_contents($this->file, json_encode($json));
+
+        $this->artisan('cascadeo:utilidad-supervisores', ['archivo' => $this->file])->assertSuccessful();
+
+        $this->assertSame(850.0, $this->value($this->supA, 'margen_contribucion', 9, 'target'));
+        $this->assertNull($this->value($this->supA, 'margen_contribucion', 8, 'target'));
+    }
+
+    public function test_months_already_loaded_stay_frozen_with_meses_and_closed_months_are_never_touched(): void
+    {
+        $this->artisan('cascadeo:utilidad-supervisores', ['archivo' => $this->file])->assertSuccessful();
+
+        // JSON del mes siguiente: recalcula las metas de agosto y septiembre
+        $json = json_decode(file_get_contents($this->file), true);
+        $json['meses'][] = '2026-10';
+        $sup = &$json['regiones'][0]['zonas'][0]['supervisores'][0]['meses'];
+        $sup['2026-08']['meta_utilidad'] = 999;
+        $sup['2026-09']['meta_utilidad'] = 999;
+        $sup['2026-10'] = $sup['2026-09'];
+        unset($sup);
+        file_put_contents($this->file, json_encode($json));
+
+        // Solo octubre: agosto y septiembre conservan su meta (400 y 600)
+        $this->artisan('cascadeo:utilidad-supervisores', ['archivo' => $this->file, '--meses' => '2026-10'])
+            ->expectsOutputToContain('Meses que se cargan: 2026-10')
+            ->doesntExpectOutputToContain('Se reemplazan')
+            ->assertSuccessful();
+        $this->assertSame(400.0, $this->value($this->supA, 'utilidad_neta', 8, 'target'));
+        $this->assertSame(600.0, $this->value($this->supA, 'utilidad_neta', 9, 'target'));
+        $this->assertSame(999.0, $this->value($this->supA, 'utilidad_neta', 10, 'target'));
+        $this->assertSame(300.0, $this->value($this->supA, 'utilidad_neta', 10));
+
+        // Un mes que no viene en el JSON es error
+        $this->artisan('cascadeo:utilidad-supervisores', ['archivo' => $this->file, '--meses' => '2026-11'])
+            ->expectsOutputToContain('no trae 2026-11')
+            ->assertFailed();
+
+        // Sin --meses avisa que reemplaza lo ya cargado; septiembre cerrado no se toca
+        KpiPeriodClosure::create(['company_id' => $this->zona->company_id, 'year' => 2026, 'month' => 9, 'closed_at' => now()]);
+        $this->artisan('cascadeo:utilidad-supervisores', ['archivo' => $this->file])
+            ->expectsOutputToContain('2026-09 está cerrado')
+            ->expectsOutputToContain('Se reemplazan meses ya cargados (2026-08, 2026-10)')
+            ->assertSuccessful();
+        $this->assertSame(999.0, $this->value($this->supA, 'utilidad_neta', 8, 'target'));
+        $this->assertSame(600.0, $this->value($this->supA, 'utilidad_neta', 9, 'target'));
     }
 
     public function test_targets_captured_on_screen_are_kept(): void
