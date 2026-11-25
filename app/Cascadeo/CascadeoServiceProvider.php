@@ -58,8 +58,11 @@ class CascadeoServiceProvider extends ServiceProvider
                 Console\Commands\CascadeoMetasCredito::class,
                 Console\Commands\CascadeoMetasNuevos::class,
                 Console\Commands\CascadeoOrganigrama::class,
+                Console\Commands\CascadeoPlan::class,
+                Console\Commands\CascadeoPlantillaCaptura::class,
                 Console\Commands\CascadeoTemplate::class,
                 Console\Commands\CascadeoUtilidadSupervisores::class,
+                Console\Commands\CascadeoUsuarios::class,
             ]);
         }
     }
