@@ -29,6 +29,8 @@ Route::middleware(['web', 'auth', 'license.active', 'kpi.restrict', 'module.acce
         Route::post('/', [CascadeoCaptureController::class, 'save'])->name('save');
         Route::get('/plantilla', [CascadeoCaptureController::class, 'template'])->name('template');
         Route::post('/importar', [CascadeoCaptureController::class, 'import'])->name('import');
+        Route::get('/excel', [CascadeoCaptureController::class, 'workbook'])->name('workbook');
+        Route::post('/excel', [CascadeoCaptureController::class, 'importWorkbook'])->name('workbook.import');
         Route::post('/cerrar', [CascadeoCaptureController::class, 'close'])->name('close');
         Route::post('/reabrir', [CascadeoCaptureController::class, 'reopen'])->name('reopen');
     });

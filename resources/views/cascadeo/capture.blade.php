@@ -78,6 +78,16 @@
                 </ul>
             </div>
         @endif
+        @if(session('capture_warnings'))
+            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <p class="font-semibold">Se guardó, con estos avisos:</p>
+                <ul class="mt-1 list-disc space-y-0.5 pl-5">
+                    @foreach(session('capture_warnings') as $message)
+                        <li>{{ $message }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
 
         {{-- Estado del mes + plantilla --}}
         <div class="grid gap-4 lg:grid-cols-2">
@@ -115,31 +125,44 @@
             </div>
 
             <div class="rounded-xl bg-white p-5 shadow">
-                <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">Captura por plantilla (Excel)</h2>
+                <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">Captura por Excel · {{ $year }}</h2>
                 <p class="mt-2 text-sm text-gray-700">
-                    Descarga la plantilla, llena la columna <strong>valor</strong> y súbela. Las filas vacías se omiten.
-                    Si una sola fila tiene error, no se guarda nada.
+                    Una hoja por zona (gerente y supervisores), una por región y la de dirección, de enero a diciembre.
+                    Se puede bajar y subir todo, una región o una zona: solo se toca lo que trae el archivo.
+                    Si una celda tiene error, no se guarda nada.
                 </p>
-                <div class="mt-3 flex flex-wrap items-center gap-3 text-sm">
-                    <a data-no-guard href="{{ route('cascadeo.capture.template', ['periodo' => $period, 'empresa' => $company->id]) }}"
-                       class="font-semibold text-brand hover:underline">Descargar plantilla (KPIs manuales)</a>
-                    <a data-no-guard href="{{ route('cascadeo.capture.template', ['periodo' => $period, 'empresa' => $company->id, 'todos' => 1]) }}"
-                       class="text-gray-500 hover:underline">Incluir también los automáticos</a>
-                </div>
-                @unless($isClosed)
-                    <form method="POST" action="{{ route('cascadeo.capture.import') }}" enctype="multipart/form-data"
-                          class="mt-3 flex flex-wrap items-center gap-2">
-                        @csrf
-                        <input type="hidden" name="periodo" value="{{ $period }}">
-                        <input type="hidden" name="empresa" value="{{ $company->id }}">
-                        <input type="file" name="archivo" accept=".csv,text/csv" required
-                               class="text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand hover:file:bg-brand-100">
-                        <button class="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Subir plantilla</button>
-                    </form>
-                    @error('archivo')
-                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                    @enderror
-                @endunless
+                <form method="GET" action="{{ route('cascadeo.capture.workbook') }}" class="mt-3 flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="periodo" value="{{ $period }}">
+                    <input type="hidden" name="empresa" value="{{ $company->id }}">
+                    <select name="alcance" aria-label="Qué incluir en el Excel"
+                            class="rounded-md border-gray-300 py-1.5 pl-3 pr-8 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand">
+                        <option value="todo">Todo (dirección, regiones y zonas)</option>
+                        @foreach(['region' => 'Regiones', 'zona' => 'Zonas'] as $kind => $groupLabel)
+                            @if(isset($scopes[$kind]))
+                                <optgroup label="{{ $groupLabel }}">
+                                    @foreach($scopes[$kind] as $scopeNode)
+                                        <option value="{{ $kind }}:{{ $scopeNode->id }}">{{ $scopeNode->name }}</option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
+                        @endforeach
+                    </select>
+                    <button data-no-guard class="rounded-md border border-brand bg-white px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-50">Descargar Excel</button>
+                </form>
+                <form method="POST" action="{{ route('cascadeo.capture.workbook.import') }}" enctype="multipart/form-data"
+                      class="mt-3 flex flex-wrap items-center gap-2">
+                    @csrf
+                    <input type="hidden" name="periodo" value="{{ $period }}">
+                    <input type="hidden" name="empresa" value="{{ $company->id }}">
+                    <input type="hidden" name="vista" value="{{ $view }}">
+                    <input type="file" name="excel" accept=".xlsx" required
+                           class="text-sm text-gray-600 file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand hover:file:bg-brand-100">
+                    <button class="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">Subir Excel</button>
+                </form>
+                @error('excel')
+                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                @enderror
+                <p class="mt-2 text-xs text-gray-500">Los meses cerrados y los meses en que una persona no tenía la ratio se omiten con aviso.</p>
             </div>
         </div>
 

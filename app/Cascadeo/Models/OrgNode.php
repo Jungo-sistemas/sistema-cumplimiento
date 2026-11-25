@@ -138,4 +138,18 @@ class OrgNode extends Model
 
         return $ids->unique()->values();
     }
+
+    /** Ids de los nodos de arriba: padre, abuelo… hasta la raíz. */
+    public function ancestorIds(): Collection
+    {
+        $ids  = collect();
+        $node = $this;
+
+        while ($node->parent_id && ! $ids->contains($node->parent_id)) {
+            $ids->push($node->parent_id);
+            $node = $node->parent;
+        }
+
+        return $ids;
+    }
 }

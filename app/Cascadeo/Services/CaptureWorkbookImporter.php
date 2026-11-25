@@ -69,12 +69,18 @@ class CaptureWorkbookImporter
 
     private int $year;
 
+    /** @var array<int, true> nodos que traen al menos un renglón en el archivo (año en proceso) */
+    private array $inFile = [];
+
+    /** @var array<int, array<string, array<int, float>>>|null reales guardados de los nodos que no vienen en el archivo */
+    private ?array $stored = null;
+
     public function __construct(private KpiValueWriter $writer, private SupervisorLitrosTargets $holders) {}
 
     /**
      * @return array{run: KpiImportRun, results: array<int, array{node: OrgNode, kpi: string, month: int, value: float, source: string}>, warnings: array<int, string>}
      */
-    public function import(string $path, int $year, ?User $user = null, bool $dryRun = false): array
+    public function import(string $path, int $year, ?User $user = null, bool $dryRun = false, ?string $fileName = null): array
     {
         if (! is_readable($path)) {
             throw new RuntimeException("No se puede leer el archivo: {$path}");
@@ -97,7 +103,7 @@ class CaptureWorkbookImporter
         $errors = array_values(array_unique($errors));
 
         $run = KpiImportRun::create([
-            'file_name' => basename($path),
+            'file_name' => $fileName ?? basename($path),
             'origin'    => KpiTarget::ORIGIN_MANUAL,
             'user_id'   => $user?->id,
             'dry_run'   => $dryRun,
@@ -118,8 +124,19 @@ class CaptureWorkbookImporter
     {
         $year = $this->year;
 
-        // Los niveles que se calculan de abajo hacia arriba entran aunque su hoja no venga en el archivo
-        foreach (OrgNode::measured()->whereIn('company_id', config('cascadeo.company_ids', []))->whereIn('kind', array_keys(self::DERIVED))->get() as $node) {
+        // Los niveles que se calculan de abajo hacia arriba entran aunque su hoja no venga en el archivo,
+        // pero solo los que están arriba de algo que sí viene (un archivo de una zona recalcula su
+        // región y la dirección, no las demás). Lo que no viene se toma de lo ya guardado (value()).
+        $this->inFile = array_fill_keys(array_keys($this->data), true);
+        $touched      = $this->inFile;
+        foreach (OrgNode::whereIn('id', array_keys($this->inFile))->get() as $node) {
+            foreach ($node->ancestorIds() as $id) {
+                $touched[$id] = true;
+            }
+        }
+        $this->stored = null;
+
+        foreach (OrgNode::measured()->whereIn('company_id', config('cascadeo.company_ids', []))->whereIn('kind', array_keys(self::DERIVED))->whereIn('id', array_keys($touched))->get() as $node) {
             foreach (self::DERIVED[$node->kind] as $key) {
                 if ($this->writer->catalogRow($node, $key)) {
                     $this->data[$node->id][$key] ??= [];
@@ -294,7 +311,30 @@ class CaptureWorkbookImporter
 
     private function value(OrgNode $node, string $key, string $row, int $m): ?float
     {
-        return $this->data[$node->id][$key][$row][$m] ?? null;
+        $value = $this->data[$node->id][$key][$row][$m] ?? null;
+        if ($value !== null || $row !== 'real') {
+            return $value;
+        }
+
+        // Celda vacía o nodo que no viene en el archivo (carga de una zona o región): su real ya
+        // guardado. Una celda vacía no borra nada, tampoco para calcular los niveles de arriba.
+        return $this->stored()[$node->id][$key][$m] ?? null;
+    }
+
+    /** @return array<int, array<string, array<int, float>>> nodo => kpi => mes => real mensual guardado del año en proceso */
+    private function stored(): array
+    {
+        if ($this->stored !== null) {
+            return $this->stored;
+        }
+
+        $keys = KpiDefinition::whereIn('key', ['accidentes', 'incidentes', 'accidentes_incidentes', 'nps'])->pluck('key', 'id');
+        $this->stored = [];
+        foreach (KpiResult::where('year', $this->year)->where('week', KpiResult::WEEK_MONTHLY)->whereIn('kpi_definition_id', $keys->keys())->get() as $r) {
+            $this->stored[$r->org_node_id][$keys[$r->kpi_definition_id]][$r->month] = (float) $r->value;
+        }
+
+        return $this->stored;
     }
 
     /**

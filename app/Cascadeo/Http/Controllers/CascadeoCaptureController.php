@@ -8,6 +8,8 @@ use App\Cascadeo\Models\KpiProfileKpi;
 use App\Cascadeo\Models\KpiResult;
 use App\Cascadeo\Models\KpiTarget;
 use App\Cascadeo\Models\OrgNode;
+use App\Cascadeo\Services\CaptureWorkbookImporter;
+use App\Cascadeo\Services\CaptureWorkbookTemplate;
 use App\Cascadeo\Services\KpiCsvImporter;
 use App\Cascadeo\Services\KpiCsvTemplate;
 use App\Cascadeo\Services\KpiValueWriter;
@@ -18,6 +20,7 @@ use App\Models\Company;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use RuntimeException;
 
 /**
@@ -81,6 +84,12 @@ class CascadeoCaptureController extends Controller
             'periods'     => $period->options(),
             'period'      => $period->key(),
             'periodLabel' => $period->label(),
+            'year'        => $period->year,
+            // Alcances del Excel de captura: regiones y zonas medidas
+            'scopes'      => OrgNode::measured()->where('company_id', $company->id)
+                ->whereIn('kind', [OrgNode::KIND_REGION, OrgNode::KIND_ZONA])
+                ->orderBy('external_key')->get(['id', 'kind', 'name', 'external_key'])
+                ->groupBy('kind'),
         ]);
     }
 
@@ -200,6 +209,75 @@ class CascadeoCaptureController extends Controller
             'Archivo "%s" cargado: %d metas y %d resultados (%d filas sin valor omitidas).',
             $run->file_name, $run->targets_saved, $run->results_saved, $run->rows_skipped
         ));
+    }
+
+    /** Excel de captura del año: todo, una región (con sus zonas) o una zona (gerente y supervisores). */
+    public function workbook(Request $request, CaptureWorkbookTemplate $template)
+    {
+        $company = $this->company($request);
+        $period  = Period::fromRequest($request);
+        [$scope, $node] = $this->scope($company, (string) $request->input('alcance', CaptureWorkbookTemplate::SCOPE_ALL));
+
+        $out = $template->build([$company->id], $period->year, $scope, $node);
+
+        return response()->streamDownload(
+            fn () => (new Xlsx($out['spreadsheet']))->save('php://output'),
+            $out['filename'],
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
+    }
+
+    /** Sube el Excel de captura (completo, de una región o de una zona): todo o nada. */
+    public function importWorkbook(Request $request, CaptureWorkbookImporter $importer)
+    {
+        $company = $this->company($request);
+        $period  = Period::fromRequest($request);
+        $back    = $this->indexUrl($company, $period, $this->view($request));
+
+        $request->validate([
+            'excel' => ['required', 'file', 'mimes:xlsx', 'max:10240'],
+        ], [
+            'excel.required' => 'Selecciona el Excel de captura.',
+            'excel.mimes'    => 'El archivo debe ser el Excel de captura (.xlsx) que se descarga aquí.',
+        ]);
+
+        $file = $request->file('excel');
+
+        try {
+            $result = $importer->import($file->getRealPath(), $period->year, $request->user(), false, $file->getClientOriginalName());
+        } catch (RuntimeException $e) {
+            return redirect($back)->with('capture_errors', [$e->getMessage()]);
+        }
+
+        $run = $result['run'];
+        if ($run->errors) {
+            return redirect($back)->with('capture_errors', array_merge(
+                ['No se guardó nada. Corrige estos errores y vuelve a subir el Excel:'],
+                $run->errors
+            ));
+        }
+
+        return redirect($back)
+            ->with('success', sprintf('Excel "%s" cargado: %d metas y %d resultados.', $run->file_name, $run->targets_saved, $run->results_saved))
+            ->with('capture_warnings', array_slice($result['warnings'], 0, 30));
+    }
+
+    /**
+     * Alcance del Excel: "todo", "region:{id}" o "zona:{id}" (nodos medidos de la empresa).
+     *
+     * @return array{0: string, 1: ?OrgNode}
+     */
+    private function scope(Company $company, string $value): array
+    {
+        if (! preg_match('/^(region|zona):(\d+)$/', $value, $m)) {
+            return [CaptureWorkbookTemplate::SCOPE_ALL, null];
+        }
+
+        $node = OrgNode::measured()->where('company_id', $company->id)
+            ->where('kind', $m[1] === 'region' ? OrgNode::KIND_REGION : OrgNode::KIND_ZONA)
+            ->findOrFail((int) $m[2]);
+
+        return [$m[1] === 'region' ? CaptureWorkbookTemplate::SCOPE_REGION : CaptureWorkbookTemplate::SCOPE_ZONE, $node];
     }
 
     public function close(Request $request)
