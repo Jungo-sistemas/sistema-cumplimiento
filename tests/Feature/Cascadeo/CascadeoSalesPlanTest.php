@@ -20,7 +20,10 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * Plan de la Plataforma KPI repartido entre supervisores (referencia "vs plan", 11 nov 2026).
+ * Litros contra plan o contra meta (decisiones del 11 y 25 nov 2026): el supervisor se califica
+ * contra su meta operativa y no ve su plan; los perfiles de arriba lo ven contra el plan repartido
+ * (referencia). La zona, la región y la dirección se califican contra el plan de la Plataforma KPI
+ * (su meta de litros, el Monto_Plan del cubo) con la meta operativa de sus supervisores debajo.
  *
  * Zona 06-99, septiembre: plan 1,000 L = ATQ 600 (contado 100, crédito 500) + EC 350 (contado
  * 250, crédito 100) + muelles 50 (contado). Lo que no es ATQ (EC + muelles = 400) se reparte junto.
@@ -157,43 +160,74 @@ class CascadeoSalesPlanTest extends TestCase
         $this->assertSame('atq', $this->ec1->fresh()->segment);
     }
 
-    public function test_scorecard_shows_the_plan_as_reference_and_the_rest_of_the_zone(): void
+    public function test_supervisor_litros_are_only_against_its_target(): void
     {
-        $this->litros($this->zona, 1000, 960);
+        $this->litros($this->atq1, 360, 405);
+
+        $item = app(Scorecard::class)->build($this->atq1, 2026, 9)['items']->firstWhere('key', 'litros_vendidos');
+
+        $this->assertSame(112.5, $item['pct']);         // califica contra su meta
+        $this->assertSame('meta', $item['basis']);
+        $this->assertNull($item['operative']);
+        $this->assertNotSame('Vs plan', $item['tag']);
+        $this->assertEquals(450, $item['plan']);        // su parte del plan (referencia)
+        $this->assertSame(90.0, $item['plan_pct']);     // 405 ÷ 450
+
+        // El supervisor no ve su plan
+        $this->actingAs($this->user($this->atq1))
+            ->get(route('cascadeo.index', ['periodo' => '2026-09']))
+            ->assertOk()
+            ->assertDontSee('Meta operativa:')
+            ->assertDontSee('Plan:');
+
+        // Dirección, al abrir su boleta, sí lo ve como referencia
+        $this->actingAs($this->user($this->dir))
+            ->get(route('cascadeo.show', ['orgNode' => $this->atq1, 'periodo' => '2026-09']))
+            ->assertOk()
+            ->assertSee('Plan: ', false)
+            ->assertSee('90.0%');
+    }
+
+    public function test_zone_and_up_are_scored_against_the_plan_with_the_operative_target_as_reference(): void
+    {
+        $this->litros($this->zona, 1000, 960);   // meta de la zona = plan del cubo
         $this->litros($this->atq1, 360, 405);
         $this->litros($this->atq2, 120, 100);
         $this->litros($this->ec1, 250, 330);
 
         $scorecard = app(Scorecard::class);
-        $item      = $scorecard->build($this->atq1, 2026, 9)['items']->firstWhere('key', 'litros_vendidos');
+        $item      = $scorecard->build($this->zona, 2026, 9)['items']->firstWhere('key', 'litros_vendidos');
 
-        $this->assertSame(112.5, $item['pct']);       // califica contra la meta operativa
-        $this->assertEquals(450, $item['plan']);
-        $this->assertSame(90.0, $item['plan_pct']);   // 405 ÷ 450, solo referencia
+        $this->assertSame(96.0, $item['pct']);           // califica contra el plan
+        $this->assertSame('plan', $item['basis']);
+        $this->assertSame('Vs plan', $item['tag']);
+        // Meta operativa: metas de sus supervisores (730) contra lo que ellos vendieron (835)
+        $this->assertEquals(730, $item['operative']['target']);
+        $this->assertEquals(835, $item['operative']['result']);
+        $this->assertSame(114.4, $item['operative']['pct']);
 
-        $zoneItem = $scorecard->build($this->zona, 2026, 9)['items']->firstWhere('key', 'litros_vendidos');
-        $rest     = Scorecard::remainder($zoneItem, $scorecard->children($this->zona, 2026, 9));
-        $this->assertEquals(125, $rest['value']);     // 960 − 835
-        $this->assertEquals(0, $rest['plan']);        // 1,000 − (450 + 150 + 400)
-    }
+        // La dirección suma a todos los supervisores debajo de ella
+        $dirItem = $scorecard->build($this->dir, 2026, 9)['items']->firstWhere('key', 'litros_vendidos');
+        $this->assertEquals(730, $dirItem['operative']['target']);
 
-    public function test_direction_sees_supervisors_against_the_plan_and_the_zone_manager_sees_both(): void
-    {
-        $this->litros($this->zona, 1000, 960);
-        $this->litros($this->atq1, 360, 405);
+        // El resto de la zona ya no lleva plan repartido
+        $rest = Scorecard::remainder($item, $scorecard->children($this->zona, 2026, 9));
+        $this->assertEquals(125, $rest['value']);        // 960 − 835
+        $this->assertEquals(0, $rest['plan']);           // 1,000 − (450 + 150 + 400)
 
-        // Gerente de zona: cumplimiento contra meta y el plan como referencia
+        // Gerente de zona: plan y, debajo, la meta operativa; sus supervisores contra plan con su meta debajo
         $this->actingAs($this->user($this->zona))
             ->get(route('cascadeo.index', ['periodo' => '2026-09']))
             ->assertOk()
-            ->assertSee('Plan: ', false)
-            ->assertSee('90.0%')
-            ->assertDontSee('Venta de su ratio (litros) vs plan');
+            ->assertSee('Meta operativa:')
+            ->assertSee('114.4%')
+            ->assertSee('Venta de su ratio (litros) vs plan')
+            ->assertSee('Meta: ', false);
 
-        // Dirección: el desglose de la zona muestra a los supervisores contra el plan
+        // Dirección: en el desglose, la región contra el plan
         $this->actingAs($this->user($this->dir))
-            ->get(route('cascadeo.show', ['orgNode' => $this->zona, 'periodo' => '2026-09']))
+            ->get(route('cascadeo.index', ['periodo' => '2026-09']))
             ->assertOk()
-            ->assertSee('Venta de su ratio (litros) vs plan');
+            ->assertSee('vs plan');
     }
 }

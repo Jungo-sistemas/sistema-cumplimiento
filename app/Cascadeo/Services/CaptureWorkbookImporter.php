@@ -45,7 +45,8 @@ class CaptureWorkbookImporter
     /** KPIs que se calculan con los datos del nivel de abajo (ver resolve). */
     private const DERIVED = [
         OrgNode::KIND_ZONA      => ['accidentes', 'incidentes', 'nps'],
-        OrgNode::KIND_REGION    => ['accidentes_incidentes', 'nps'],
+        // Centro y Este juntan accidentes e incidentes; Sur los trae por separado (su ficha)
+        OrgNode::KIND_REGION    => ['accidentes_incidentes', 'accidentes', 'incidentes', 'nps'],
         OrgNode::KIND_DIRECCION => ['accidentes', 'incidentes'],
     ];
 
@@ -219,7 +220,7 @@ class CaptureWorkbookImporter
         $result = match (true) {
             $node->kind === OrgNode::KIND_ZONA && in_array($key, ['accidentes', 'incidentes'], true)
                 => $this->sum($node, $key, $m, $direct, $this->supervisors($node, $m)->map(fn ($s) => [$s->name, $this->resolve($s, $key, $m)])),
-            $node->kind === OrgNode::KIND_DIRECCION && in_array($key, ['accidentes', 'incidentes'], true)
+            in_array($node->kind, [OrgNode::KIND_DIRECCION, OrgNode::KIND_REGION], true) && in_array($key, ['accidentes', 'incidentes'], true)
                 => $this->sum($node, $key, $m, $direct, $this->zones($node)->map(fn ($z) => [$z->name, $this->resolve($z, $key, $m)])),
             $node->kind === OrgNode::KIND_REGION && $key === 'accidentes_incidentes'
                 => $this->sum($node, $key, $m, $direct, $this->zones($node)->flatMap(fn ($z) => [

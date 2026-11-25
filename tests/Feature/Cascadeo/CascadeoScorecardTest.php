@@ -179,10 +179,10 @@ class CascadeoScorecardTest extends TestCase
         KpiTarget::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $litros, 'year' => 2026, 'month' => 9, 'target' => 26000]);
         KpiResult::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $litros, 'year' => 2026, 'month' => 9, 'week' => 2, 'value' => 11000]);
 
-        // NPS (no es de flujo) con valor mensual: sin prorrateo
-        $nps = KpiDefinition::where('key', 'nps')->value('id');
-        KpiTarget::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $nps, 'year' => 2026, 'month' => 9, 'target' => 70]);
-        KpiResult::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $nps, 'year' => 2026, 'month' => 9, 'week' => 0, 'value' => 63]);
+        // SLA (no es de flujo) con valor mensual: sin prorrateo
+        $sla = KpiDefinition::where('key', 'sla_surtido')->value('id');
+        KpiTarget::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $sla, 'year' => 2026, 'month' => 9, 'target' => 70]);
+        KpiResult::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $sla, 'year' => 2026, 'month' => 9, 'week' => 0, 'value' => 63]);
 
         $items = app(Scorecard::class)->build($this->supA, 2026, 9)['items']->keyBy('key');
 
@@ -191,8 +191,23 @@ class CascadeoScorecardTest extends TestCase
         $this->assertTrue($items['litros_vendidos']['prorated']);
         $this->assertNull($items['litros_vendidos']['tag']); // litros totales (contado + crédito): sin etiqueta
 
-        $this->assertFalse($items['nps']['prorated']);
-        $this->assertSame(90.0, $items['nps']['pct']);
+        $this->assertFalse($items['sla_surtido']['prorated']);
+        $this->assertSame(90.0, $items['sla_surtido']['pct']);
+    }
+
+    public function test_kpis_not_measured_yet_do_not_count_even_with_data(): void
+    {
+        // NPS: "todavía no se mide" (cascadeo.kpis_no_medidos)
+        $nps = KpiDefinition::where('key', 'nps')->value('id');
+        KpiTarget::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $nps, 'year' => 2026, 'month' => 9, 'target' => 70]);
+        KpiResult::create(['org_node_id' => $this->supA->id, 'kpi_definition_id' => $nps, 'year' => 2026, 'month' => 9, 'week' => 0, 'value' => 63]);
+
+        $item = app(Scorecard::class)->build($this->supA, 2026, 9)['items']->firstWhere('key', 'nps');
+
+        $this->assertNull($item['pct']);
+        $this->assertSame('No se mide', $item['tag']);
+        $this->assertSame('No se mide', $item['status']['label']);
+        $this->assertEquals(63, $item['result']);   // el real se sigue viendo
     }
 
     public function test_annual_view_accumulates_from_january_to_the_selected_month(): void

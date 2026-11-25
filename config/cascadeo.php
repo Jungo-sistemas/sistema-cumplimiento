@@ -94,6 +94,45 @@ return [
     'kpis_conteo' => ['accidentes', 'incidentes', 'accidentes_incidentes'],
 
     /*
+    | KPIs de la ficha que todavía no se miden (Excel de permisos del piloto: "No usar en piloto";
+    | NPS: "todavía no se mide"). Se muestran como "No se mide" y no entran en la calificación
+    | aunque tengan meta o resultado; su peso se reparte entre los demás. Decisión del 25 nov 2026.
+    */
+    'kpis_no_medidos' => [
+        'contingencias_fiscales', 'obligaciones_fiscales',
+        'cumplimiento_regulatorio', 'cumplimiento_en_tiempo',
+        'nps',
+    ],
+
+    /*
+    | KPIs que se calculan con las boletas de sus reportes directos, no se capturan:
+    | "Cumplimiento de objetivos individuales" de dirección = promedio del cumplimiento general de
+    | sus regiones (Excel de permisos: "automatizar con la suma de sus reportes directos").
+    */
+    'kpis_de_reportes_directos' => ['cumplimiento_objetivos'],
+
+    /*
+    | Quién captura y quién valida los reales de captura manual (Excel de permisos del piloto,
+    | 25 nov 2026). Las metas solo las captura el admin. Lo que captura alguien que no es admin
+    | queda "por validar" y no cuenta en la boleta hasta que se valida.
+    |
+    |   por_nivel     KPI => nivel: el responsable de un nodo de ese nivel captura ese KPI en su
+    |                 nodo y en los de abajo (el gerente de zona, accidentes e incidentes de sus
+    |                 supervisores; la zona, la región y la dirección se suman solas al validar).
+    |   valida_nivel  los responsables de ese nivel validan todo lo de su rama (dirección: Fede).
+    |
+    | A personas sin nodo (p. ej. RH para rotación y cobertura, o quien sube los proyectos MDI) se
+    | les da permiso con cascadeo:permisos. El admin de la empresa también valida.
+    */
+    'captura' => [
+        'por_nivel' => [
+            'accidentes' => 'zona',
+            'incidentes' => 'zona',
+        ],
+        'valida_nivel' => 'direccion',
+    ],
+
+    /*
     |--------------------------------------------------------------------------
     | Prorrateo de metas
     |--------------------------------------------------------------------------
@@ -218,6 +257,17 @@ return [
     */
 
     'litros_supervisor_contado' => false,
+
+    /*
+    | Ficha (perfil del catálogo) de cada región, por la parte de su clave después del guion
+    | ("06-ESTE" → "ESTE"). Fichas Objetivos Individuales MDI (versión final, nov 2026): Este y Sur
+    | tienen la suya; Centro y las que no aparecen aquí (Administración: Monclova y Laredo, sin
+    | gerente regional) usan la de Región Centro.
+    */
+    'fichas_region' => [
+        'ESTE' => 'region_este',
+        'SUR'  => 'region_sur',
+    ],
 
     /*
     |--------------------------------------------------------------------------

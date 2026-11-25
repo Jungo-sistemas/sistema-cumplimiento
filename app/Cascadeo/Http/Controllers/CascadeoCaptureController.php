@@ -41,6 +41,8 @@ class CascadeoCaptureController extends Controller
     private const PROFILE_ORDER = [
         OrgNode::PROFILE_DIRECCION,
         OrgNode::PROFILE_REGION,
+        OrgNode::PROFILE_REGION_ESTE,
+        OrgNode::PROFILE_REGION_SUR,
         OrgNode::PROFILE_ZONA,
         OrgNode::PROFILE_SUPERVISOR_ATQ,
         OrgNode::PROFILE_SUPERVISOR_EC,
@@ -348,7 +350,9 @@ class CascadeoCaptureController extends Controller
 
                 return [
                     'profile' => $profile,
-                    'label'   => Scorecard::levelLabel($nodes[$profile]->first()),
+                    // Las regiones tienen ficha propia: "Gerente regional · Este"
+                    'label'   => Scorecard::levelLabel($nodes[$profile]->first())
+                        . (in_array($profile, OrgNode::REGION_PROFILES, true) ? ' · ' . $nodes[$profile]->map(fn ($n) => Scorecard::placeLabel($n))->join(', ') : ''),
                     'nodes'   => $nodes[$profile],
                     'kpis'    => $kpis,
                 ];

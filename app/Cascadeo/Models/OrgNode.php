@@ -20,7 +20,12 @@ class OrgNode extends Model
     public const KIND_SUPERVISOR = 'supervisor';
 
     public const PROFILE_DIRECCION      = 'direccion';
-    public const PROFILE_REGION         = 'region';
+    public const PROFILE_REGION         = 'region';        // ficha de Región Centro (y de las regiones sin ficha propia)
+    public const PROFILE_REGION_ESTE    = 'region_este';
+    public const PROFILE_REGION_SUR     = 'region_sur';
+
+    /** Perfiles de gerente regional (cada región puede tener su ficha: cascadeo.fichas_region). */
+    public const REGION_PROFILES = [self::PROFILE_REGION, self::PROFILE_REGION_ESTE, self::PROFILE_REGION_SUR];
     public const PROFILE_ZONA           = 'zona';
     public const PROFILE_SUPERVISOR_ATQ = 'supervisor_atq';
     public const PROFILE_SUPERVISOR_EC  = 'supervisor_ec';
@@ -93,13 +98,16 @@ class OrgNode extends Model
     /**
      * Perfil del catálogo de KPIs (cascadeo_profile_kpis.profile) que aplica a este nodo. Los
      * supervisores se separan por segmento porque el PDF les asigna KPIs distintos; un
-     * supervisor sin segmento no tiene catálogo (null).
+     * supervisor sin segmento no tiene catálogo (null). Cada región usa la ficha que le toca en
+     * cascadeo.fichas_region (por la parte de su clave después del guion: "06-ESTE" → "ESTE");
+     * las que no aparecen ahí, la de Región Centro.
      */
     public function cascadeoProfile(): ?string
     {
         return match ($this->kind) {
             self::KIND_DIRECCION  => self::PROFILE_DIRECCION,
-            self::KIND_REGION     => self::PROFILE_REGION,
+            self::KIND_REGION     => config('cascadeo.fichas_region', [])[mb_strtoupper(\Illuminate\Support\Str::after((string) $this->external_key, '-'))]
+                ?? self::PROFILE_REGION,
             self::KIND_ZONA       => self::PROFILE_ZONA,
             self::KIND_SUPERVISOR => match ($this->segment) {
                 'atq'   => self::PROFILE_SUPERVISOR_ATQ,

@@ -159,8 +159,8 @@ class CascadeoImportTest extends TestCase
 
         $path = $this->csv(
             "tipo,anio,mes,corte,nodo_id,kpi,valor\n"
-            . "meta,2026,9,,{$this->supAtq->id},nps,70\n"
-            . "resultado,2026,9,,{$this->supAtq->id},nps,63\n"
+            . "meta,2026,9,,{$this->supAtq->id},sla_surtido,70\n"
+            . "resultado,2026,9,,{$this->supAtq->id},sla_surtido,63\n"
         );
         $this->artisan('cascadeo:import', ['archivo' => $path])->assertSuccessful();
 

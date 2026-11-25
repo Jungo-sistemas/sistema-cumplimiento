@@ -17,10 +17,14 @@ use Illuminate\Support\Facades\DB;
  *   amarillo → se obtiene de los cubos (falta desarrollo a ese nivel) → auto
  *   beige    → sin fuente, captura individual  → manual
  *
- * Ajustes respecto al Excel (por validar en la presentación de avance):
- *   - Supervisor ATQ: accidentes e incidentes al 5 % cada uno (el Excel trae 10 % y suma 110 %).
- *   - Supervisor EC: se usan los pesos de las filas (suman 100 %); la celda TOTAL del Excel dice 95 %.
- *   - Región: las metas de referencia son las de la hoja "Región Centro" (piloto).
+ * Versión final de las fichas (revisada el 25 nov 2026). Ajustes respecto al Excel:
+ *   - Supervisor ATQ: accidentes e incidentes al 5 % cada uno (el Excel trae 10 % y 10 % y suma
+ *     110 %; decisión del 25 nov). Es el bloque "Supervisor de ATQs y EC" del Excel.
+ *   - Supervisor EC y Región Sur: se usan los pesos de las filas (suman 100 %); la fórmula TOTAL
+ *     del Excel deja fuera el último renglón y dice 95 %.
+ *   - Regiones: Centro, Este y Sur tienen su ficha; Administración (Monclova y Laredo, sin gerente
+ *     regional) usa la de Centro por mientras (cascadeo.fichas_region).
+ *   - Nuevos clientes: solo litros a crédito (la ficha dice "Litros de nuevos clientes").
  *
  * Idempotente: actualiza por (perfil, KPI) y desactiva lo que ya no esté en el catálogo.
  */
@@ -46,14 +50,25 @@ class CascadeoKpiCatalogSeeder extends Seeder
         'accidentes_incidentes'     => ['Número de accidentes e incidentes', D::UNIT_UNIDADES, D::DIRECTION_LOWER],
         'contingencias_fiscales'    => ['Contingencias fiscales resueltas', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
         'obligaciones_fiscales'     => ['Obligaciones fiscales al día', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
-        'brechas_regulatorias'      => ['Brechas regulatorias cerradas', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
-        'permisos_regulatorios'     => ['Permisos regulatorios vigentes', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
+        'cumplimiento_regulatorio'  => ['Índice de cumplimiento regulatorio global', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
+        'cumplimiento_en_tiempo'    => ['Cumplimiento regulatorio en tiempo', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
         'rotacion_personal'         => ['Rotación de personal operativo', D::UNIT_PORCENTAJE, D::DIRECTION_LOWER],
         'cobertura_posiciones'      => ['Cobertura de posiciones clave', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
         'cumplimiento_objetivos'    => ['Cumplimiento de objetivos individuales', D::UNIT_PORCENTAJE, D::DIRECTION_HIGHER],
         'proyecto_mdi_479'          => ['Calificación del proyecto MDI-479 (Comodatos)', D::UNIT_PUNTOS, D::DIRECTION_HIGHER],
         'proyecto_mdi_470'          => ['Calificación del proyecto MDI-470 (Venta Cero)', D::UNIT_PUNTOS, D::DIRECTION_HIGHER],
         'proyecto_mdi_472'          => ['Calificación del proyecto MDI-472 (Crédito)', D::UNIT_PUNTOS, D::DIRECTION_HIGHER],
+        'proyecto_mdi_508'          => ['Calificación del proyecto MDI-508 (Gasto Operativo)', D::UNIT_PUNTOS, D::DIRECTION_HIGHER],
+    ];
+
+    /**
+     * Claves que cambiaron de nombre (vieja => nueva). Se renombra la definición, así sus metas y
+     * resultados se conservan. Fichas finales (nov 2026): el cumplimiento regulatorio de dirección
+     * pasó de "brechas cerradas / permisos vigentes" a "índice global / cumplimiento en tiempo".
+     */
+    private const RENAMED = [
+        'brechas_regulatorias'  => 'cumplimiento_regulatorio',
+        'permisos_regulatorios' => 'cumplimiento_en_tiempo',
     ];
 
     private const AUTO   = P::SOURCE_AUTO;
@@ -66,6 +81,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
     private const NPS_PALANCAS  = ['Tickets recibidos de clientes (quejas)'];
     private const NUEVOS_GERENTE = ['Número de prospectos', '% de conversión de etapas de negociación', 'Cumplimiento al volumen por cliente nuevo'];
     private const PROYECTO      = ['Cumplimiento de tareas'];
+    private const SEGURIDAD_REGION = ['Cumplimiento de programa de seguridad', 'Calificación de auditorías de mantenimiento y seguridad'];
 
     /**
      * perfil => [objetivo => [[kpi, nombre visible, peso, origen, meta de referencia, [palancas]], ...]]
@@ -107,13 +123,14 @@ class CascadeoKpiCatalogSeeder extends Seeder
                     ['obligaciones_fiscales', 'Obligaciones fiscales al día', 5, self::MANUAL, '100%', ['Revisar calendario fiscal', 'Revisar controles volumétricos al día']],
                 ],
                 'Garantizar el cumplimiento regulatorio' => [
-                    ['brechas_regulatorias', 'Brechas regulatorias cerradas', 5, self::MANUAL, '100%', ['Revisar avance del plan de cierre']],
-                    ['permisos_regulatorios', 'Permisos regulatorios vigentes', 5, self::MANUAL, '100%', ['Revisar días a vencimiento de permisos']],
+                    ['cumplimiento_regulatorio', 'Índice de cumplimiento global (obligaciones cumplidas / aplicables)', 5, self::MANUAL, '100%', ['Revisar estatus de obligaciones aplicables']],
+                    ['cumplimiento_en_tiempo', 'Cumplimiento en tiempo (cumplidas antes del vencimiento / vencidas en el periodo)', 5, self::MANUAL, '100%', ['Revisar días a vencimiento de permisos']],
                 ],
                 'Completar la estructura organizacional y garantizar el cumplimiento de sus objetivos' => [
                     ['rotacion_personal', 'Rotación de personal operativo', 5, self::MANUAL, '≤ meta', ['Revisar ausentismo', 'Revisar encuesta de clima laboral']],
                     ['cobertura_posiciones', 'Cobertura de posiciones clave', 5, self::MANUAL, '100%', ['Revisar tiempo de cobertura de vacantes', 'Revisar pipeline de candidatos']],
-                    ['cumplimiento_objetivos', 'Cumplimiento de objetivos individuales', 5, self::MANUAL, '90%', [
+                    // Se calcula con el general de sus reportes directos (cascadeo.kpis_de_reportes_directos)
+                    ['cumplimiento_objetivos', 'Cumplimiento de objetivos individuales', 5, self::AUTO, '90%', [
                         'Seguimiento a resultados de cumplimiento de objetivos individuales de reportes directos',
                     ]],
                 ],
@@ -143,9 +160,61 @@ class CascadeoKpiCatalogSeeder extends Seeder
                     ['nps', 'NPS de la región', 5, self::MANUAL, '≥ meta', self::NPS_PALANCAS],
                 ],
                 'Sostener la operación segura en la región' => [
-                    ['accidentes_incidentes', 'Número de accidentes e incidentes en la región', 12, self::MANUAL, '0', [
-                        'Cumplimiento de programa de seguridad', 'Calificación de auditorías de mantenimiento y seguridad',
+                    ['accidentes_incidentes', 'Número de accidentes e incidentes en la región', 12, self::MANUAL, '0', self::SEGURIDAD_REGION],
+                ],
+            ],
+
+            // Mismos KPIs y palancas que Centro; cambian pesos, números y su proyecto (MDI-508)
+            OrgNode::PROFILE_REGION_ESTE => [
+                'Entregar el resultado financiero de la región' => [
+                    ['utilidad_neta', 'Utilidad neta de la región', 20, self::AUTO, '$38.7 M (Región Este)', []],
+                    ['margen_contribucion', 'Margen de contribución de la región', 10, self::AUTO, '≥ meta', [
+                        'Descuentos (centavos/litro)', '% eficiencia', 'Mix de la región (crédito vs contado)',
                     ]],
+                ],
+                'Crecimiento mediante mayor venta en puntos actuales de la región' => [
+                    ['litros_vendidos', 'Litros vendidos de la región', 20, self::AUTO, '62.6 M litros (Región Este)', [
+                        'Venta cero de la región', 'Visitas a clientes top', 'Visitas a clientes con mayor variación de consumo',
+                    ]],
+                    ['litros_nuevos_clientes', 'Litros de crédito de nuevos clientes de la región', 10, self::AUTO, 'Por definir', self::NUEVOS_GERENTE],
+                ],
+                'Operar la región con eficiencia y buen servicio' => [
+                    ['gasto_operativo_por_litro', 'Gasto operativo de la región vs ppto (por litro)', 10, self::AUTO, '≤ ppto', [
+                        '% cumplimiento de mantenimiento preventivo', 'Litros de autoconsumo por ATQ', 'Mantenimiento de instalaciones de EC', 'Horas extra en EC',
+                    ]],
+                    ['proyecto_mdi_508', 'Calificación del proyecto MDI-508 (Gasto Operativo)', 10, self::MANUAL, '100', self::PROYECTO],
+                    ['sla_surtido', 'SLA de surtido de la región', 5, self::MANUAL, 'Por definir', self::SLA_PALANCAS],
+                    ['nps', 'NPS de la región', 5, self::MANUAL, '≥ meta', self::NPS_PALANCAS],
+                ],
+                'Sostener la operación segura en la región' => [
+                    ['accidentes_incidentes', 'Número de accidentes e incidentes en la región', 10, self::MANUAL, '0', self::SEGURIDAD_REGION],
+                ],
+            ],
+
+            // Sin proyecto MDI-### (por confirmar en la ficha); accidentes e incidentes por separado
+            OrgNode::PROFILE_REGION_SUR => [
+                'Entregar el resultado financiero de la región' => [
+                    ['utilidad_neta', 'Utilidad neta de la región', 30, self::AUTO, '$32.4 M (Región Sur)', []],
+                    ['margen_contribucion', 'Margen de contribución de la región', 10, self::AUTO, '≥ meta', [
+                        'Descuentos (centavos/litro)', '% eficiencia', 'Mix de la región (crédito vs contado)',
+                    ]],
+                ],
+                'Crecimiento mediante mayor venta en puntos actuales de la región' => [
+                    ['litros_vendidos', 'Litros vendidos de la región', 20, self::AUTO, '68.7 M litros (Región Sur)', [
+                        'Venta cero de la región', 'Visitas a clientes top', 'Visitas a clientes con mayor variación de consumo',
+                    ]],
+                    ['litros_nuevos_clientes', 'Litros de crédito de nuevos clientes de la región', 10, self::AUTO, 'Por definir', self::NUEVOS_GERENTE],
+                ],
+                'Operar la región con eficiencia y buen servicio' => [
+                    ['gasto_operativo_por_litro', 'Gasto operativo de la región (por litro)', 10, self::AUTO, '≤ ppto', [
+                        '% cumplimiento de mantenimiento preventivo', 'Litros de autoconsumo por ATQ', 'Cumplimiento de mantenimiento de instalaciones de EC', 'Horas extra en EC',
+                    ]],
+                    ['sla_surtido', 'SLA de surtido de la región', 5, self::MANUAL, 'Por definir', self::SLA_PALANCAS],
+                    ['nps', 'NPS de la región', 5, self::MANUAL, '≥ meta', self::NPS_PALANCAS],
+                ],
+                'Sostener la operación segura en la región' => [
+                    ['accidentes', 'Número de accidentes en la región', 5, self::MANUAL, '0', self::SEGURIDAD_REGION],
+                    ['incidentes', 'Número de incidentes en la región', 5, self::MANUAL, 'Por definir', self::SEGURIDAD_REGION],
                 ],
             ],
 
@@ -230,6 +299,12 @@ class CascadeoKpiCatalogSeeder extends Seeder
     {
         DB::transaction(function () {
             $definitionIds = [];
+
+            foreach (self::RENAMED as $old => $new) {
+                if (! D::where('key', $new)->exists()) {
+                    D::where('key', $old)->update(['key' => $new]);
+                }
+            }
 
             foreach (self::DEFINITIONS as $key => [$name, $unit, $direction]) {
                 $definitionIds[$key] = D::updateOrCreate(

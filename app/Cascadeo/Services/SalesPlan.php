@@ -16,7 +16,9 @@ use Illuminate\Support\Facades\DB;
  * El plan es el que conoce dirección: se hace una vez al año por zona y no se ajusta. La zona,
  * la región y la dirección ya se califican contra él (es el Monto_Plan del cubo). El supervisor
  * se califica contra su meta operativa (contado + crédito de Comercial), que se ajusta cada mes;
- * el plan del supervisor es solo referencia ("vs plan"), decisión del 11 nov 2026.
+ * el plan del supervisor es solo referencia ("vs plan"), decisión del 11 nov 2026. Lo ven los
+ * perfiles de arriba (gerente de zona, regional, dirección, admin), que conocen el plan; el propio
+ * supervisor no, porque su meta suele ser más alta (decisión del 25 nov 2026).
  *
  * Reparto (método B): el plan de cada segmento de la zona (ATQ, EC) se divide entre los
  * supervisores de ese segmento, el contado según su meta de contado y el crédito según su meta

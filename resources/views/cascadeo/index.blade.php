@@ -54,6 +54,7 @@
                 <a href="{{ route('cascadeo.summary', $q) }}" class="cs-btn">
                     <x-cascadeo.icon name="tree" />Ver resumen
                 </a>
+                @include('cascadeo.partials.zone-jump')
                 @include('cascadeo.partials.period')
             </div>
         </div>
@@ -198,13 +199,20 @@
                                             <span class="cs-tbd">Por definir</span>
                                         @else
                                             {{ Scorecard::format($item['target'], $item['unit']) }}
+                                            @if($item['basis'] === 'plan')
+                                                <div class="text-[11px]" style="color:var(--cs-muted)" title="Plan de venta de la Plataforma KPI">plan</div>
+                                            @endif
                                             @if($item['prorated'])
                                                 <div class="text-[11px]" style="color:var(--cs-muted)" title="Meta prorrateada por días hábiles (lunes a sábado) al último corte cargado">
                                                     al corte: {{ Scorecard::format($item['target_cut'], $item['unit']) }}
                                                 </div>
                                             @endif
                                         @endif
-                                        @if($card['node']->kind === 'supervisor' && $item['plan'] !== null)
+                                        @if($item['operative'])
+                                            @include('cascadeo.partials.operative-ref', ['operative' => $item['operative'], 'unit' => $item['unit']])
+                                        @endif
+                                        {{-- Boleta de un supervisor vista por un perfil de arriba: su plan como referencia --}}
+                                        @if($planFirst && ($item['plan'] ?? null) !== null)
                                             @include('cascadeo.partials.plan-ref', ['plan' => $item['plan'], 'pct' => $item['plan_pct'], 'unit' => $item['unit']])
                                         @endif
                                     </td>
@@ -251,7 +259,7 @@
                                             </div>
                                             <div>
                                                 <span class="cs-label-upper">Origen del dato</span>
-                                                <p class="text-sm">{{ $item['source'] === 'manual' ? 'Captura manual' : 'Cubos de datos' }}</p>
+                                                <p class="text-sm">{{ $item['origin_note'] ?? ($item['source'] === 'manual' ? 'Captura manual' : 'Cubos de datos') }}</p>
                                             </div>
                                         </div>
 
@@ -357,10 +365,13 @@
                                                                 $info      = $match
                                                                     ? ['label' => $match['name'], 'result' => Scorecard::format($match['result'], $match['unit']), 'pct' => $match['pct'], 'status' => $match['status']]
                                                                     : ['label' => 'Cumplimiento general', 'result' => $child['total'] !== null ? number_format($child['total'], 1) . '%' : '—', 'pct' => $child['total'], 'status' => $child['status']];
-                                                                // Plan de la Plataforma KPI (litros del supervisor): dirección y región lo ven como el
-                                                                // cumplimiento; los demás, como referencia bajo el resultado.
-                                                                $childPlan = $match && ($match['plan'] ?? null) !== null && $child['node']->kind === 'supervisor';
-                                                                if ($childPlan && $planFirst && $match['plan_pct'] !== null) {
+                                                                // Litros: zona hacia arriba contra el plan. Los supervisores, para los perfiles de
+                                                                // arriba, también contra plan (su meta debajo); el supervisor no ve su plan.
+                                                                if ($match && ($match['basis'] ?? null) === 'plan') {
+                                                                    $info['label'] .= ' vs plan';
+                                                                }
+                                                                $childPlan = $planFirst && $match && ($match['plan'] ?? null) !== null && $match['plan_pct'] !== null;
+                                                                if ($childPlan) {
                                                                     $info = ['label' => preg_replace('/ vs meta$/', '', $match['name']) . ' vs plan', 'pct' => $match['plan_pct'], 'status' => $match['plan_status']] + $info;
                                                                 }
                                                             @endphp
@@ -379,7 +390,8 @@
                                                                         <div class="text-xs" style="color:var(--cs-muted)">{{ number_format($share, 1) }}% del total</div>
                                                                     @endif
                                                                     @if($childPlan)
-                                                                        @include('cascadeo.partials.plan-ref', ['plan' => $match['plan'], 'pct' => $planFirst ? null : $match['plan_pct'], 'unit' => $match['unit']])
+                                                                        @include('cascadeo.partials.plan-ref', ['plan' => $match['plan_cut'], 'pct' => null, 'unit' => $match['unit']])
+                                                                        @include('cascadeo.partials.plan-ref', ['label' => 'Meta', 'plan' => $match['target_cut'], 'pct' => $match['pct'], 'unit' => $match['unit']])
                                                                     @endif
                                                                 </td>
                                                                 <td class="num cs-cumpl cs-{{ $info['status']['color'] }}">
@@ -410,7 +422,7 @@
                                                                 <td class="num text-sm">
                                                                     {{ Scorecard::format($rest['value'], $item['unit']) }}
                                                                     <div class="text-xs" style="color:var(--cs-muted)">{{ number_format($rest['share'], 1) }}% del total</div>
-                                                                    @if($rest['plan'] !== null)
+                                                                    @if($planFirst && $rest['plan'] !== null)
                                                                         @include('cascadeo.partials.plan-ref', ['plan' => $rest['plan'], 'pct' => null, 'unit' => $item['unit']])
                                                                     @endif
                                                                 </td>

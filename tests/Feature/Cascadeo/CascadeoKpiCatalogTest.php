@@ -42,7 +42,7 @@ class CascadeoKpiCatalogTest extends TestCase
             ->groupBy('profile')
             ->map(fn ($rows) => (float) $rows->sum('weight'));
 
-        $this->assertCount(5, $totals);
+        $this->assertCount(7, $totals);   // dirección, 3 fichas de región, zona y 2 de supervisor
 
         foreach ($totals as $profile => $total) {
             $this->assertEqualsWithDelta(100.0, $total, 0.001, "Las ponderaciones de {$profile} no suman 100");
@@ -56,6 +56,38 @@ class CascadeoKpiCatalogTest extends TestCase
         $this->assertSame(9, $this->node(OrgNode::KIND_ZONA)->kpiCatalog()->count());
         $this->assertSame(9, $this->node(OrgNode::KIND_SUPERVISOR, 'atq')->kpiCatalog()->count());
         $this->assertSame(8, $this->node(OrgNode::KIND_SUPERVISOR, 'ec')->kpiCatalog()->count());
+    }
+
+    public function test_each_region_gets_its_own_ficha_and_the_rest_use_centro(): void
+    {
+        $region = fn (string $key) => tap($this->node(OrgNode::KIND_REGION), fn ($n) => $n->update(['external_key' => $key]));
+
+        $this->assertSame(OrgNode::PROFILE_REGION, $region('06-CENTRO')->cascadeoProfile());
+        $this->assertSame(OrgNode::PROFILE_REGION, $region('06-ADMINISTRACION')->cascadeoProfile());
+        $this->assertSame(OrgNode::PROFILE_REGION_ESTE, $region('06-ESTE')->cascadeoProfile());
+        $this->assertSame(OrgNode::PROFILE_REGION_SUR, $region('06-SUR')->cascadeoProfile());
+
+        $este = $region('06-ESTE')->kpiCatalog();
+        $this->assertSame(10.0, (float) $este->firstWhere('definition.key', 'proyecto_mdi_508')->weight);
+        $this->assertNull($este->firstWhere('definition.key', 'proyecto_mdi_479'));
+
+        $sur = $region('06-SUR')->kpiCatalog()->pluck('weight', 'definition.key')->map(fn ($w) => (float) $w);
+        $this->assertSame(30.0, $sur['utilidad_neta']);
+        $this->assertSame(5.0, $sur['accidentes']);
+        $this->assertSame(5.0, $sur['incidentes']);
+        $this->assertArrayNotHasKey('accidentes_incidentes', $sur->all());
+    }
+
+    public function test_renamed_kpis_keep_their_data(): void
+    {
+        // Una base con la clave vieja (antes de las fichas finales) conserva el id al renombrar
+        $old = KpiDefinition::where('key', 'cumplimiento_regulatorio')->first();
+        $old->update(['key' => 'brechas_regulatorias']);
+
+        $this->seed(CascadeoKpiCatalogSeeder::class);
+
+        $this->assertSame($old->id, KpiDefinition::where('key', 'cumplimiento_regulatorio')->value('id'));
+        $this->assertFalse(KpiDefinition::where('key', 'brechas_regulatorias')->exists());
     }
 
     public function test_supervisor_without_segment_has_no_catalog(): void
@@ -78,7 +110,7 @@ class CascadeoKpiCatalogTest extends TestCase
     {
         $sources = fn (string $profile) => KpiProfileKpi::where('profile', $profile)->pluck('source')->countBy()->all();
 
-        $this->assertSame(['auto' => 6, 'manual' => 12], $sources(OrgNode::PROFILE_DIRECCION));
+        $this->assertSame(['auto' => 7, 'manual' => 11], $sources(OrgNode::PROFILE_DIRECCION));   // cumplimiento de objetivos: de sus reportes directos
         $this->assertSame(['auto' => 5, 'manual' => 4], $sources(OrgNode::PROFILE_SUPERVISOR_ATQ));
         // En EC el gasto operativo era captura manual (beige en el Excel); ahora sale del reporte de Finanzas.
         $this->assertSame(['auto' => 5, 'manual' => 3], $sources(OrgNode::PROFILE_SUPERVISOR_EC));
@@ -112,6 +144,6 @@ class CascadeoKpiCatalogTest extends TestCase
         $this->seed(CascadeoKpiCatalogSeeder::class);
 
         $this->assertSame($before, KpiProfileKpi::count());
-        $this->assertSame(26, KpiDefinition::count());
+        $this->assertSame(27, KpiDefinition::count());
     }
 }
