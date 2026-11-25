@@ -92,13 +92,17 @@ class CascadeoMetasNuevos extends Command
                 if (isset($r['sum_of'])) {
                     $notes->prepend("suma de {$r['sum_of']} zona(s)");
                 }
+                if (isset($r['cohort_rate'])) {
+                    $notes->prepend('por camada: ' . number_format($r['cohort_rate'], 0) . ' L nuevos por mes × número de mes');
+                }
 
                 return [
                     $r['node']->name . ' (' . $r['node']->kind . ')',
                     $r['node']->external_key,
                     $r['base'] ? collect($r['base'])->map(fn ($v, $m) => $mes($m) . ' ' . number_format($v, 0))->implode(' · ') : '—',
                     $r['average'] !== null ? number_format($r['average'], 0) : '—',
-                    $r['meta'] !== null ? number_format($r['meta'], 0) : 'sin meta (no tiene real en los meses base)',
+                    isset($r['cohort_rate']) ? 'ene ' . number_format($r['by_month'][1] ?? 0, 0) . ' → dic ' . number_format($r['by_month'][12] ?? $r['meta'], 0)
+                        : ($r['meta'] !== null ? number_format($r['meta'], 0) : 'sin meta (no tiene real en los meses base)'),
                     collect($r['months'])->filter(fn ($s) => $s === NewCustomerTargets::OK)->keys()->map($mes)->implode(', ') ?: '—',
                     $notes->implode('; '),
                 ];

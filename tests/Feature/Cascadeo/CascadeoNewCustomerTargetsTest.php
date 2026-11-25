@@ -107,6 +107,38 @@ class CascadeoNewCustomerTargetsTest extends TestCase
         $this->assertStringContainsString('promedio feb–ago + 10 %, solo crédito', $target->originLabel());
     }
 
+    public function test_region_and_direction_targets_grow_by_monthly_cohort(): void
+    {
+        // Detalle de clientes nuevos de la zona: X entra en febrero (1,000 L) y sigue; Y entra en
+        // abril (3,000 L) y se va; Z entra en junio (500 L). Camadas feb–ago: 1,000, 0, 3,000, 0, 500, 0, 0
+        $detail = [
+            2 => [['cliente' => 'X', 'litros' => 1000]],
+            3 => [['cliente' => 'X', 'litros' => 1200]],
+            4 => [['cliente' => 'X', 'litros' => 900], ['cliente' => 'Y', 'litros' => 3000]],
+            5 => [['cliente' => 'X', 'litros' => 1000]],
+            6 => [['cliente' => 'X', 'litros' => 1000], ['cliente' => 'Z', 'litros' => 500]],
+            7 => [['cliente' => 'X', 'litros' => 1000], ['cliente' => 'Z', 'litros' => 400]],
+            8 => [['cliente' => 'X', 'litros' => 1000], ['cliente' => 'Z', 'litros' => 600]],
+        ];
+        foreach ($detail as $m => $rows) {
+            \App\Cascadeo\Models\KpiLeverValue::create([
+                'org_node_id' => $this->zona->id, 'lever_key' => \App\Cascadeo\Services\Levers::CLIENTES_NUEVOS, 'year' => 2026, 'month' => $m,
+                'summary' => ['clientes' => count($rows), 'litros' => array_sum(array_column($rows, 'litros'))], 'detail' => $rows, 'origin' => 'cubo',
+            ]);
+        }
+
+        $this->artisan('cascadeo:metas-nuevos', ['anio' => 2026])->expectsOutputToContain('por camada')->assertSuccessful();
+
+        // Ritmo = (1,000 + 0 + 3,000 + 0 + 500 + 0 + 0) ÷ 7 × 1.10 = 707 L por mes; meta = ritmo × mes
+        $targets = $this->targets($this->region);
+        $this->assertSame(700.0, $targets[1]);
+        $this->assertSame(2800.0, $targets[4]);
+        $this->assertSame(8500.0, $targets[12]);
+
+        // La zona sigue con su promedio plano
+        $this->assertSame(array_fill(1, 12, 2200.0), $this->targets($this->zona));
+    }
+
     public function test_reruns_replace_their_own_targets_but_keep_captures_and_closed_months(): void
     {
         $this->manualTarget($this->supA, 3, 999, 'Captura en pantalla');                                // capturada: se conserva

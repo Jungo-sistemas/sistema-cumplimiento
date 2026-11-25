@@ -3,6 +3,7 @@
 namespace App\Cascadeo\Services;
 
 use App\Cascadeo\Models\KpiImportRun;
+use App\Cascadeo\Models\KpiLeverValue;
 use App\Cascadeo\Models\KpiResult;
 use App\Cascadeo\Models\KpiTarget;
 use App\Cascadeo\Models\OrgNode;
@@ -18,7 +19,9 @@ use RuntimeException;
  *                       (10 %), redondeado a cientos; la misma meta en todos los meses que se cargan.
  *                       Solo cuentan los meses base con resultado (un supervisor que llegó en julio
  *                       promedia julio y agosto). --meta=clave=litros fija la de un nodo.
- *   región y dirección  suma de las metas de sus zonas medidas, mes por mes.
+ *   región y dirección  por camada (13 nov 2026): ritmo × número de mes, con ritmo = litros promedio
+ *                       que trae la camada de clientes nuevos de un mes base (sus zonas) + incremento.
+ *                       Sin detalle de clientes, la suma de las metas de sus zonas.
  *
  * Al supervisor solo se le pone meta en los meses en que tenía la ratio (SupervisorLitrosTargets::heldBy):
  * con el cubo del mes ya cargado, si tiene litros; con el cubo aún sin cargar (meses por venir), sí.
@@ -86,15 +89,24 @@ class NewCustomerTargets
             $rows[] = $row;
         }
 
-        // 2) Región y dirección: suma de las metas de sus zonas medidas
+        // 2) Región y dirección: meta por camada (13 nov 2026). Con muchos clientes, cada mes entra una
+        //    camada de clientes nuevos y las anteriores siguen sumando ("nuevo todo el año"), así que
+        //    la meta crece con los meses: ritmo × número de mes, con ritmo = litros promedio que trae
+        //    la camada de un mes base + incremento. Sin detalle de clientes, la suma de sus zonas.
         $zones = $nodes->where('kind', OrgNode::KIND_ZONA);
         foreach ($nodes->whereIn('kind', [OrgNode::KIND_REGION, OrgNode::KIND_DIRECCION]) as $node) {
             $subtree = $node->subtreeIds();
             $mine    = $zones->filter(fn (OrgNode $z) => $subtree->contains($z->id));
-            $row     = ['node' => $node, 'base' => [], 'average' => null, 'meta' => null, 'fixed' => false, 'sum_of' => $mine->count(), 'months' => [], 'by_month' => []];
+            $cohorts = $this->cohorts($mine->pluck('id')->all(), $year);
+            $inBase  = array_intersect_key($cohorts, array_flip($base));
+            $rate    = $inBase ? array_sum($inBase) / count($inBase) * (1 + $increase / 100) : null;
+            $row     = ['node' => $node, 'base' => $inBase, 'average' => $inBase ? array_sum($inBase) / count($inBase) : null, 'meta' => null, 'fixed' => false, 'months' => [], 'by_month' => []]
+                + ($rate ? ['cohort_rate' => $rate] : ['sum_of' => $mine->count()]);
 
             foreach ($months as $m) {
-                $sum = $mine->sum(fn (OrgNode $z) => $zoneMeta[$z->id][$m] ?? 0);
+                $sum = $rate
+                    ? round($rate * $m, -2)
+                    : $mine->sum(fn (OrgNode $z) => $zoneMeta[$z->id][$m] ?? 0);
                 if ($sum <= 0) {
                     continue;
                 }
@@ -110,7 +122,7 @@ class NewCustomerTargets
         }
 
         $run = KpiImportRun::create([
-            'file_name' => sprintf('%s %d (promedio %s + %s %%, solo crédito)', self::RUN_PREFIX, $year, self::range($base), rtrim(rtrim(number_format($increase, 2), '0'), '.')),
+            'file_name' => sprintf('%s %d (promedio %s + %s %%, solo crédito; región y dirección por camada)', self::RUN_PREFIX, $year, self::range($base), rtrim(rtrim(number_format($increase, 2), '0'), '.')),
             'origin'    => KpiTarget::ORIGIN_MANUAL,
             'user_id'   => $user?->id,
             'dry_run'   => $dryRun,
@@ -125,6 +137,40 @@ class NewCustomerTargets
         }
 
         return ['run' => $run->refresh(), 'rows' => $rows, 'unknown' => $unknown, 'saved' => $saved];
+    }
+
+    /**
+     * Camada de cada mes: litros a crédito que dieron, en el mes en que entraron, los clientes que
+     * fueron nuevos ese mes, en estas zonas. Sale del detalle de la palanca de clientes nuevos que
+     * guarda el cubo (un renglón por cliente y mes); el mes de entrada es el primero en que aparece.
+     *
+     * @param  array<int, int>  $zoneIds
+     * @return array<int, float> mes => litros de la camada (solo meses con cubo cargado)
+     */
+    private function cohorts(array $zoneIds, int $year): array
+    {
+        $byMonth = [];
+        foreach (KpiLeverValue::whereIn('org_node_id', $zoneIds)->where(['lever_key' => Levers::CLIENTES_NUEVOS, 'year' => $year])->get() as $lever) {
+            $byMonth[$lever->month] ??= [];
+            foreach ($lever->detail ?? [] as $r) {
+                $byMonth[$lever->month][$r['cliente']] = ($byMonth[$lever->month][$r['cliente']] ?? 0) + (float) ($r['litros'] ?? 0);
+            }
+        }
+        ksort($byMonth);
+
+        $seen    = [];
+        $cohorts = [];
+        foreach ($byMonth as $m => $clients) {
+            $cohorts[$m] = 0.0;
+            foreach ($clients as $client => $liters) {
+                if (! isset($seen[$client])) {
+                    $seen[$client] = $m;
+                    $cohorts[$m] += $liters;
+                }
+            }
+        }
+
+        return $cohorts;
     }
 
     /** @return array<int, float> mes => real del último corte, solo meses con resultado */
