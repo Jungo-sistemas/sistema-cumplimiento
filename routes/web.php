@@ -13,6 +13,7 @@ use App\Http\Controllers\AssetRequirementDocumentController;
 use App\Http\Controllers\AssetExtraDocumentController;
 use App\Http\Controllers\RequirementAuditLogController;
 use App\Http\Controllers\AuditeeController;
+use App\Http\Controllers\AuditorController;
 use App\Http\Controllers\GestionController;
 use App\Http\Controllers\RequirementHistoryController;
 use App\Http\Controllers\DashboardController;
@@ -36,12 +37,6 @@ use App\Http\Controllers\MyApprovalsController;
 use App\Http\Controllers\ProcessReportController;
 use App\Http\Controllers\RegulationShareController;
 use App\Http\Controllers\RegulationPublicViewController;
-use App\Models\Regulation;
-use App\Notifications\ApprovalOverdueEscalationNotification;
-use App\Notifications\ApprovalReminderNotification;
-use App\Notifications\ApprovalRequestedNotification;
-use App\Notifications\RegulationApprovedNotification;
-use App\Notifications\RegulationRejectedNotification;
 
 Route::get('/', function () {
     return auth()->check()
@@ -50,8 +45,12 @@ Route::get('/', function () {
 });
 
 Route::get('/dashboard', [ComplianceDashboardController::class, 'index'])
-    ->middleware(['auth', 'verified', 'license.active', 'kpi.restrict'])
+    ->middleware(['auth', 'verified', 'license.active', 'kpi.restrict', 'module.access'])
     ->name('dashboard');
+
+Route::get('/dashboard/cumplimiento/exportar', [ComplianceDashboardController::class, 'exportLevel'])
+    ->middleware(['auth', 'verified', 'license.active', 'kpi.restrict'])
+    ->name('dashboard.level.export');
 
 // Lo llama resources/js/app.js cada 10 min mientras el usuario está trabajando en la página, para
 // que la sesión no expire a media captura (wizard, editor) y salga "Page Expired" al enviar.
@@ -59,9 +58,25 @@ Route::get('/session/keep-alive', fn () => response()->json(['token' => csrf_tok
     ->middleware('auth')
     ->name('session.keepAlive');
 
+// Solo en desarrollo (APP_ENV=local) y con sesión: vista previa de todos los correos con datos de
+// ejemplo (App\Support\EmailPreviews). En producción estas rutas no existen.
+if (app()->environment('local')) {
+    Route::middleware('auth')->group(function () {
+        Route::get('/dev/correos', [\App\Http\Controllers\EmailPreviewController::class, 'index'])->name('dev.emails');
+        Route::get('/dev/correos/{key}', [\App\Http\Controllers\EmailPreviewController::class, 'show'])
+            ->where('key', '[a-z0-9-]+')
+            ->name('dev.emails.show');
+    });
+}
+
 Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->group(function () {
 
     // Cascadeo de objetivos: sus rutas las registra App\Cascadeo\CascadeoServiceProvider
+
+    // Secciones del menú que todavía no se construyen (App\Support\PortalModules::COMING_SOON).
+    Route::get('/proximamente/{section}', \App\Http\Controllers\ComingSoonController::class)
+        ->where('section', '[a-z-]+')
+        ->name('coming-soon');
 
     /*
     |--------------------------------------------------------------------------
@@ -151,6 +166,10 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     Route::post('/investment-requests', [InvestmentRequestController::class, 'store'])
         ->name('investment-requests.store');
 
+    // Antes del comodín {investmentRequest}.
+    Route::get('/investment-requests/mis-aprobaciones', [InvestmentRequestController::class, 'myApprovals'])
+        ->name('investment-requests.my-approvals');
+
     Route::get('/investment-requests/{investmentRequest}', [InvestmentRequestController::class, 'show'])
         ->name('investment-requests.show');
 
@@ -173,10 +192,14 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     */
     Route::prefix('mi-espacio')->name('mi-espacio.')->controller(AuditeeController::class)->group(function () {
         Route::get('/', 'home')->name('home');
-        Route::get('/solicitudes', 'requests')->name('requests');
         Route::get('/documentos', 'documents')->name('documents');
+        Route::get('/documentos/{regulation}', 'showDocument')->whereNumber('regulation')->name('documents.show');
         Route::get('/auditorias', 'audits')->name('audits');
-        Route::get('/actividades', 'activities')->name('activities');
+        Route::get('/hallazgos', 'findings')->name('findings');
+        Route::get('/hallazgos/{finding}', 'showFinding')->whereNumber('finding')->name('findings.show');
+        Route::post('/hallazgos/{finding}/causa-raiz', 'submitRootCause')->whereNumber('finding')->name('findings.root-cause');
+        Route::post('/hallazgos/{finding}/evidencia', 'submitEvidence')->whereNumber('finding')->name('findings.evidence');
+        Route::get('/hallazgos/archivos/{file}', 'downloadFindingFile')->whereNumber('file')->name('findings.file');
         Route::get('/ayuda', 'help')->name('help');
     });
 
@@ -192,12 +215,24 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     | Auditorías (vista del auditor)
     |--------------------------------------------------------------------------
     */
-    Route::prefix('auditorias')->name('auditorias.')->group(function () {
-        Route::view('/', 'auditorias.home')->name('home');
-        Route::view('/lista', 'auditorias.audits')->name('audits.index');
-        Route::view('/{audit}/checklist', 'auditorias.checklist')->whereNumber('audit')->name('audits.checklist');
-        Route::view('/{audit}/resultado', 'auditorias.result')->whereNumber('audit')->name('audits.result');
-        Route::view('/hallazgos', 'auditorias.findings')->name('findings.index');
+    Route::prefix('auditorias')->name('auditorias.')->middleware('can:auditorias')->group(function () {
+        Route::controller(AuditorController::class)->group(function () {
+            Route::get('/', 'home')->name('home');
+            Route::get('/lista', 'index')->name('audits.index');
+            Route::post('/lista', 'store')->name('audits.store');
+            Route::post('/{audit}/fecha', 'schedule')->whereNumber('audit')->name('audits.schedule');
+            Route::get('/{audit}/checklist', 'checklist')->whereNumber('audit')->name('audits.checklist');
+            Route::post('/{audit}/checklist', 'saveChecklist')->whereNumber('audit')->name('audits.checklist.save');
+            Route::post('/{audit}/finalizar', 'finalize')->whereNumber('audit')->name('audits.finalize');
+            Route::post('/{audit}/criterios', 'addItem')->whereNumber('audit')->name('audits.items.store');
+            Route::delete('/{audit}/criterios/{item}', 'deleteItem')->whereNumber(['audit', 'item'])->name('audits.items.destroy');
+            Route::post('/{audit}/criterios/{item}/soportes', 'uploadSupport')->whereNumber(['audit', 'item'])->name('audits.items.support');
+            Route::delete('/soportes/{file}', 'deleteSupport')->whereNumber('file')->name('support.destroy');
+            Route::get('/soportes/{file}', 'downloadSupport')->whereNumber('file')->name('support.download');
+            Route::get('/{audit}/resultado', 'result')->whereNumber('audit')->name('audits.result');
+            Route::get('/hallazgos', 'findings')->name('findings.index');
+            Route::post('/hallazgos/{finding}/revision', 'reviewFinding')->whereNumber('finding')->name('findings.review');
+        });
         Route::view('/ayuda', 'auditorias.help')->name('help');
         Route::get('/indicadores', function () {
             abort_unless(auth()->user()->isAdmin(), 403);
@@ -231,6 +266,9 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
 
     Route::get('/processes/cargar', [RegulationController::class, 'cargar'])
         ->name('processes.cargar');
+
+    Route::get('/processes/cargar/desactualizados', [RegulationController::class, 'searchOutdated'])
+        ->name('processes.cargar.outdated');
 
     Route::post('/processes/cargar', [RegulationController::class, 'storeCargar'])
         ->name('processes.storeCargar');
@@ -518,133 +556,5 @@ Route::post('/invitation/{token}', [UserInvitationController::class, 'store'])
 // Ver RegulationPublicViewController.
 Route::get('/p/{regulation}/{token}', [RegulationPublicViewController::class, 'show'])
     ->name('processes.public-view');
-
-/*
-|--------------------------------------------------------------------------
-| Previsualización de correos (solo entorno local)
-|--------------------------------------------------------------------------
-| Renderiza la vista real de cada notificación de aprobación con datos de un
-| reglamento existente en la base de datos local, sin enviar ningún correo.
-| Este bloque no se registra fuera de local, así que nunca queda expuesto.
-*/
-if (app()->environment('local')) {
-    Route::middleware('auth')->prefix('dev/mail-preview')->name('dev.mail-preview.')->group(function () {
-        $emails = [
-            'approval-requested'          => 'Aprobación requerida',
-            'approval-reminder'           => 'Recordatorio de aprobación',
-            'approval-overdue-escalation' => 'Escalación por aprobación vencida',
-            'regulation-approved'         => 'Documento aprobado',
-            'regulation-rejected'         => 'Documento rechazado',
-            'approval-step-unassigned'    => 'Flujo detenido — puesto sin asignar',
-        ];
-
-        Route::get('/', function () use ($emails) {
-            $regulation = Regulation::latest()->first();
-
-            $links = collect($emails)
-                ->map(fn ($label, $slug) => '<li><a href="' . route("dev.mail-preview.$slug") . '">' . $label . '</a></li>')
-                ->implode('');
-
-            $notice = $regulation
-                ? "Usando el reglamento #{$regulation->id}: {$regulation->name}"
-                : 'No hay reglamentos en la base de datos local — crea uno de prueba primero.';
-
-            return "<h1>Previsualización de correos — Procesos</h1><p>{$notice}</p><ul>{$links}</ul>";
-        })->name('index');
-
-        Route::get('/approval-requested', function () {
-            $regulation = Regulation::with('company')->latest()->first();
-            abort_unless($regulation, 404, 'No hay reglamentos para previsualizar.');
-
-            $notifiable = $regulation->approvals()->whereNotNull('user_id')->with('user')->first()?->user
-                ?? auth()->user();
-
-            $mail = (new ApprovalRequestedNotification($regulation))->toMail($notifiable);
-            $viewData = $mail->viewData;
-
-            // Si el reglamento elegido todavía no tiene aprobaciones reales, se rellena con datos
-            // de ejemplo solo para poder ver la tabla "Ya revisado y aprobado por" en el preview.
-            if ($viewData['previousApprovers']->isEmpty()) {
-                $viewData['previousApprovers'] = collect([
-                    (new \App\Models\RegulationApproval(['decided_at' => now()->subDays(3)]))
-                        ->setRelation('user', new \App\Models\User(['name' => 'Juan Pérez (ejemplo)']))
-                        ->setRelation('jobPosition', new \App\Models\JobPosition(['name' => 'Líder de Proceso (ejemplo)'])),
-                    (new \App\Models\RegulationApproval(['decided_at' => now()->subDay()]))
-                        ->setRelation('user', new \App\Models\User(['name' => 'María López (ejemplo)']))
-                        ->setRelation('jobPosition', new \App\Models\JobPosition(['name' => 'Jefe de Área (ejemplo)'])),
-                ]);
-            }
-
-            return view($mail->view, $viewData);
-        })->name('approval-requested');
-
-        Route::get('/approval-reminder', function () {
-            $regulation = Regulation::with('company')->latest()->first();
-            abort_unless($regulation, 404, 'No hay reglamentos para previsualizar.');
-
-            $notifiable = $regulation->approvals()->whereNotNull('user_id')->with('user')->first()?->user
-                ?? auth()->user();
-
-            $mail = (new ApprovalReminderNotification(
-                $regulation,
-                (int) request('days', 7),
-                (int) request('n', 1),
-            ))->toMail($notifiable);
-
-            return view($mail->view, $mail->viewData);
-        })->name('approval-reminder');
-
-        Route::get('/approval-overdue-escalation', function () {
-            $regulation = Regulation::with('company')->latest()->first();
-            abort_unless($regulation, 404, 'No hay reglamentos para previsualizar.');
-
-            $pendingUser = $regulation->approvals()->whereNotNull('user_id')->with('user')->first()?->user
-                ?? auth()->user();
-
-            $mail = (new ApprovalOverdueEscalationNotification(
-                $regulation,
-                $pendingUser,
-                (int) request('days', 21),
-            ))->toMail(auth()->user());
-
-            return view($mail->view, $mail->viewData);
-        })->name('approval-overdue-escalation');
-
-        Route::get('/regulation-approved', function () {
-            $regulation = Regulation::with('company')->latest()->first();
-            abort_unless($regulation, 404, 'No hay reglamentos para previsualizar.');
-
-            $mail = (new RegulationApprovedNotification($regulation))->toMail(auth()->user());
-
-            return view($mail->view, $mail->viewData);
-        })->name('regulation-approved');
-
-        Route::get('/regulation-rejected', function () {
-            $regulation = Regulation::with('company')->latest()->first();
-            abort_unless($regulation, 404, 'No hay reglamentos para previsualizar.');
-
-            $mail = (new RegulationRejectedNotification(
-                $regulation,
-                request('comments', 'Falta actualizar el anexo B con la firma del responsable.'),
-                auth()->user(),
-            ))->toMail(auth()->user());
-
-            return view($mail->view, $mail->viewData);
-        })->name('regulation-rejected');
-
-        Route::get('/approval-step-unassigned', function () {
-            $regulation = Regulation::with('company')->latest()->first();
-            abort_unless($regulation, 404, 'No hay reglamentos para previsualizar.');
-
-            $mail = (new \App\Notifications\ApprovalStepUnassignedNotification(
-                $regulation,
-                (int) request('step', 2),
-                [request('position', 'Gerente')],
-            ))->toMail(auth()->user());
-
-            return view($mail->view, $mail->viewData);
-        })->name('approval-step-unassigned');
-    });
-}
 
 require __DIR__ . '/auth.php';

@@ -104,52 +104,71 @@ class CascadeoAccessTest extends TestCase
     public function test_switched_off_module_is_hidden_for_everyone(): void
     {
         $superadmin = $this->makeUser('superadmin', null, 'global');
-        $this->actingAs($superadmin)->get(route('superadmin.dashboard'))->assertSee('Cascadeo de objetivos');
+        // El superadmin no tiene selector: el Cascadeo va en su menú, debajo de Sistema
+        $this->actingAs($superadmin)->get(route('superadmin.dashboard'))->assertSee(route('cascadeo.summary'), false);
 
         config(['cascadeo.enabled' => false]);
 
         $this->assertFalse($this->makeUser('kpi', $this->mdi)->isKpi());
         $this->assertFalse($this->makeUser('admin', $this->mdi)->canManageCascadeo());
         $this->assertFalse($superadmin->canAccessCascadeo());
-        $this->actingAs($superadmin)->get(route('superadmin.dashboard'))->assertOk()->assertDontSee('Cascadeo de objetivos');
+        $this->actingAs($superadmin)->get(route('superadmin.dashboard'))->assertOk()->assertDontSee(route('cascadeo.summary'), false);
     }
 
-    public function test_cascadeo_is_its_own_module_in_the_selector(): void
+    public function test_cascadeo_is_the_cascadeo_section_of_objetivos(): void
     {
         $admin = $this->makeUser('admin', $this->mdi);
 
-        // En Cumplimiento: el Cascadeo solo aparece en el selector, no en el menú lateral
+        // En Regulatorio: Objetivos en el selector lleva al Cascadeo; su menú no sale ahí
         $this->actingAs($admin)->get(route('assets.index'))
             ->assertOk()
             ->assertSee(route('cascadeo.index'), false)
             ->assertDontSee(route('cascadeo.summary'), false);
 
-        // En el Cascadeo: su propio menú, sin los enlaces de Cumplimiento
+        // En el Cascadeo: el menú de Objetivos, con la sección Cascadeo real en lugar de su "Próximamente"
         $this->actingAs($admin)->get(route('cascadeo.index'))
             ->assertOk()
             ->assertSee(route('cascadeo.summary'), false)
             ->assertSee('Captura de objetivos')
-            ->assertDontSee('Energético');
+            ->assertSee(route('coming-soon', ['section' => 'planeacion-estrategica']), false)
+            ->assertSee(route('coming-soon', ['section' => 'hoshin']), false)
+            ->assertDontSee(route('coming-soon', ['section' => 'cascadeo']), false);
 
-        // Quien no tiene acceso al Cascadeo no lo ve en el selector
-        $this->actingAs($this->makeUser('operative', $this->mdi))->get(route('assets.index'))
+        // Quien no tiene acceso al Cascadeo ve el "Próximamente" de productivo
+        $this->actingAs($this->makeUser('operative', $this->mdi))->get(route('coming-soon', ['section' => 'hoshin']))
             ->assertOk()
-            ->assertDontSee(route('cascadeo.index'), false);
+            ->assertDontSee(route('cascadeo.index'), false)
+            ->assertSee(route('coming-soon', ['section' => 'cascadeo']), false);
     }
 
-    public function test_cascadeo_access_does_not_depend_on_module_access(): void
+    public function test_admin_without_objetivos_does_not_see_cascadeo(): void
     {
-        // Un usuario kpi marcado "Solo Procesos" entra igual: el Cascadeo usa sus propias reglas
-        $kpi = $this->makeUser('kpi', $this->mdi);
-        $kpi->update(['module_access' => 'procesos']);
+        // Los módulos del portal se asignan por usuario: sin Objetivos, sin Cascadeo en el menú
+        $admin = $this->makeUser('admin', $this->mdi);
+        $admin->update(['portal_modules' => ['regulatorio']]);
 
-        // y en el selector solo ve el Cascadeo (ni Procesos ni Cumplimiento)
+        $this->actingAs($admin)->get(route('assets.index'))
+            ->assertOk()
+            ->assertDontSee(route('cascadeo.index'), false);
+
+        // ni entrando directo por la URL
+        $this->actingAs($admin)->get(route('cascadeo.index'))->assertForbidden();
+        $this->assertFalse($admin->canManageCascadeo());
+    }
+
+    public function test_kpi_user_only_sees_objetivos(): void
+    {
+        $kpi = $this->makeUser('kpi', $this->mdi);
+
+        // Selector solo con Objetivos (ni Regulatorio, ni Procesos y Auditorías); Planeación y Hoshin
+        // siguen como "Próximamente" y se pueden abrir
         $this->actingAs($kpi)->get(route('cascadeo.index'))
             ->assertOk()
             ->assertSee(route('cascadeo.summary'), false)
-            ->assertDontSee(route('gestion.home'), false)
-            ->assertDontSee('>Cumplimiento<', false)
-            ->assertDontSee('Energético');
+            ->assertDontSee(route('assets.index'), false)
+            ->assertDontSee(route('mi-espacio.home'), false)
+            ->assertDontSee('Procesos y Auditorías');
+        $this->actingAs($kpi)->get(route('coming-soon', ['section' => 'hoshin']))->assertOk();
     }
 
     public function test_cascadeo_seeder_does_not_touch_job_positions(): void

@@ -53,11 +53,7 @@ class UserController extends Controller
             ->paginate(10)
             ->withQueryString();
 
-        $allowedRoleSlugs = ($authUser->hasGroupScope() || $authUser->isGlobalScope())
-            ? ['admin', 'operative', 'readonly', 'auditor']
-            : ['operative', 'readonly', 'auditor'];
-
-        $roles = Role::whereIn('slug', $allowedRoleSlugs)->orderBy('name')->get();
+        $roles = Role::whereIn('slug', $this->assignableRoleSlugs($authUser))->orderBy('name')->get();
 
         $adminRoleId = $roles->where('slug', 'admin')->first()?->id;
 
@@ -78,7 +74,7 @@ class UserController extends Controller
             ->when(! $authUser->hasGroupScope() && ! $authUser->hasMultipleCompanies() && ! $authUser->isGlobalScope(),
                 fn ($q) => $q->where('id', $authUser->company_id))
             ->orderBy('name')
-            ->get(['id', 'group_id', 'name'])
+            ->get(['id', 'group_id', 'name', 'process_name', 'show_in_processes'])
             ->groupBy('group_id')
             ->map->values();
 
@@ -99,12 +95,7 @@ class UserController extends Controller
 
         $authUser = auth()->user();
 
-        $canAssignAdmin = $authUser->hasGroupScope() || $authUser->isGlobalScope();
-        $allowedRoleSlugs = $canAssignAdmin
-            ? ['admin', 'operative', 'readonly', 'auditor']
-            : ['operative', 'readonly', 'auditor'];
-
-        $roles = Role::whereIn('slug', $allowedRoleSlugs)->orderBy('name')->get();
+        $roles = Role::whereIn('slug', $this->assignableRoleSlugs($authUser))->orderBy('name')->get();
 
         $groups = Group::query()
             ->when(! $authUser->isGlobalScope(), fn ($q) => $q->where('id', $authUser->group_id))
@@ -149,8 +140,7 @@ class UserController extends Controller
 
         $role = Role::findOrFail($request->role_id);
 
-        abort_if($role->slug === 'superadmin', 403);
-        abort_if($role->slug === 'admin' && ! $authUser->hasGroupScope() && ! $authUser->isGlobalScope(), 403);
+        abort_unless(in_array($role->slug, $this->assignableRoleSlugs($authUser), true), 403);
 
         $request->validate([
             'company_id'   => ['nullable', 'array'],
@@ -166,14 +156,40 @@ class UserController extends Controller
             $request->group_id ?? $authUser->group_id,
         );
 
-        if ($role->slug === 'admin') {
-            $request->validate(['module_access' => ['nullable', 'in:all,cumplimiento,procesos']]);
-            $moduleAccess = in_array($request->module_access, ['all', 'cumplimiento', 'procesos'])
-                ? $request->module_access
-                : 'all';
-        } else {
-            $request->validate(['module_access' => ['required', 'in:all,cumplimiento,procesos']]);
-            $moduleAccess = $role->slug === 'auditor' ? 'procesos' : $request->module_access;
+        [$moduleAccess, $portalModules] = $this->resolveModuleAccess($request, $authUser, $role);
+
+        // Un admin nuevo elige, área por área, de cuáles recibe los avisos de administración
+        // (solicitudes de acceso, escalamientos…). Solo cuentan las áreas a las que tiene acceso.
+        $notificationModules = null;
+        $notifyModules = null;
+        if ($role->slug === 'admin' && $request->has('notify_modules')) {
+            // Una pastilla por módulo: solo cuentan los módulos que tendrá el admin nuevo.
+            $userModules = $portalModules === null
+                ? array_keys(\App\Support\PortalModules::LABELS)
+                : array_merge($portalModules, ['procesos']);
+            $userModules = array_values(array_filter($userModules, fn ($m) => $m !== 'procesos'
+                ? in_array($moduleAccess, ['all', 'cumplimiento'], true)
+                : in_array($moduleAccess, ['all', 'procesos'], true)));
+            $notifyModules = array_values(array_intersect($userModules, (array) $request->input('notify_modules', [])));
+
+            $cumplimiento = array_intersect(\App\Support\PortalModules::cumplimientoModules(), $notifyModules) !== [];
+            $procesos = in_array('procesos', $notifyModules, true);
+            $notificationModules = match (true) {
+                $cumplimiento && $procesos => 'all',
+                $cumplimiento              => 'cumplimiento',
+                $procesos                  => 'procesos',
+                default                    => 'none',
+            };
+        } elseif ($role->slug === 'admin') {
+            $areas = array_intersect(
+                (array) $request->input('notify_areas', []),
+                $moduleAccess === 'all' ? ['cumplimiento', 'procesos'] : [$moduleAccess],
+            );
+            $notificationModules = match (true) {
+                count($areas) === 2 => 'all',
+                count($areas) === 1 => reset($areas),
+                default             => 'none',
+            };
         }
 
         $user = User::create([
@@ -184,6 +200,11 @@ class UserController extends Controller
             'group_id'          => $groupId,
             'scope_level'       => $scopeLevel,
             'module_access'     => $moduleAccess,
+            'portal_modules'    => $portalModules,
+            'notification_modules' => $notificationModules,
+            'notify_modules'    => $notifyModules,
+            // Solo quien administra Procesos (y Auditorías) designa quién recibe estos avisos.
+            'receives_audit_alerts' => $authUser->canAssignProcesosAccess() && $request->boolean('receives_audit_alerts'),
             'password'          => null,
             'status'            => 'invited',
             'invite_token'      => Str::random(64),
@@ -195,7 +216,8 @@ class UserController extends Controller
             $user->companies()->sync($companiesToSync);
         }
 
-        if ($request->filled('job_position_id')) {
+        // Los puestos solo sirven para Procesos (flujos de aprobación, carpeta Dirección).
+        if ($request->filled('job_position_id') && $authUser->canAssignProcesosAccess()) {
             $user->jobPositions()->attach($request->job_position_id);
         }
 
@@ -204,6 +226,70 @@ class UserController extends Controller
         return redirect()
             ->route('users.index')
             ->with('success', 'Invitación enviada correctamente.');
+    }
+
+    /**
+     * Roles que este admin puede asignar: Administrador solo con alcance de grupo (o global);
+     * Auditor solo si él tiene Procesos (es un rol exclusivo de ese módulo).
+     *
+     * @return list<string>
+     */
+    private function assignableRoleSlugs(User $authUser): array
+    {
+        return array_values(array_filter([
+            ($authUser->hasGroupScope() || $authUser->isGlobalScope()) ? 'admin' : null,
+            'operative',
+            'readonly',
+            $authUser->canAssignProcesosAccess() ? 'auditor' : null,
+        ]));
+    }
+
+    /**
+     * Módulos del usuario creado o editado: [module_access, portal_modules]. Llegan como casillas
+     * modules[] (los seis de PortalModules) y solo pueden ser de los que tiene quien los asigna. El
+     * auditor siempre es "Solo Procesos". Sin casillas se acepta el module_access de antes.
+     *
+     * @return array{0: string, 1: ?array}
+     */
+    private function resolveModuleAccess(Request $request, User $authUser, Role $role): array
+    {
+        if ($role->slug === 'auditor') {
+            return ['procesos', null];
+        }
+
+        if ($request->has('modules')) {
+            $request->validate(
+                [
+                    'modules'   => ['required', 'array', 'min:1'],
+                    'modules.*' => ['in:' . implode(',', $authUser->grantablePortalModules())],
+                ],
+                [
+                    'modules.required' => 'Marca al menos un módulo.',
+                    'modules.min'      => 'Marca al menos un módulo.',
+                    'modules.*.in'     => 'Solo puedes dar acceso a los módulos que tú tienes.',
+                ]
+            );
+
+            $selection = \App\Support\PortalModules::fromSelection($request->input('modules'));
+
+            return [$selection['module_access'], $selection['portal_modules']];
+        }
+
+        $allowed = $authUser->assignableModuleAccess();
+
+        $request->validate(
+            ['module_access' => ['nullable', 'in:' . implode(',', $allowed)]],
+            ['module_access.in' => 'Solo puedes dar acceso a los módulos que tú administras.']
+        );
+
+        $access = $request->filled('module_access') ? $request->module_access : $allowed[0];
+
+        // Un admin con solo algunos módulos de Cumplimiento no puede dar los que no tiene.
+        $portal = $authUser->isSuperAdmin() || $access === 'procesos'
+            ? null
+            : \App\Support\PortalModules::fromSelection(array_merge($authUser->grantablePortalModules(), ['procesos']))['portal_modules'];
+
+        return [$access, $portal];
     }
 
     /**
@@ -274,6 +360,12 @@ class UserController extends Controller
             return back()->with('error', 'Solo el superadministrador puede editar a otros administradores.');
         }
 
+        // Un usuario con acceso a un área que no es la tuya (p. ej. "Ambos módulos" para un admin
+        // de Cumplimiento) solo lo edita un admin de ambos módulos o el superadmin.
+        if (! $authUser->canManageUser($user)) {
+            return back()->with('error', 'Este usuario tiene acceso a un área que no administras: solo lo puede editar un administrador de ambos módulos o el superadministrador.');
+        }
+
         $request->validate([
             'name'             => ['sometimes', 'required', 'string', 'max:255'],
             'role_id'          => ['required', 'exists:roles,id'],
@@ -286,8 +378,7 @@ class UserController extends Controller
 
         $role = Role::findOrFail($request->role_id);
 
-        abort_if($role->slug === 'superadmin', 403);
-        abort_if($role->slug === 'admin' && ! $authUser->hasGroupScope() && ! $authUser->isGlobalScope(), 403);
+        abort_unless(in_array($role->slug, $this->assignableRoleSlugs($authUser), true), 403);
 
         // Un admin puede quedarse con alcance de grupo completo (igual que antes, dejando las
         // empresas sin seleccionar) o reducirse a una/varias empresas específicas, igual que
@@ -299,11 +390,7 @@ class UserController extends Controller
             $user->group_id,
         );
 
-        $moduleAccess = $role->slug === 'auditor'
-            ? 'procesos'
-            : (in_array($request->module_access, ['all', 'cumplimiento', 'procesos'])
-                ? $request->module_access
-                : 'all');
+        [$moduleAccess, $portalModules] = $this->resolveModuleAccess($request, $authUser, $role);
 
         $user->update([
             'name'          => $request->filled('name') ? trim($request->name) : $user->name,
@@ -312,11 +399,20 @@ class UserController extends Controller
             'group_id'      => $groupId,
             'scope_level'   => $scopeLevel,
             'module_access' => $moduleAccess,
+            'portal_modules' => $portalModules,
         ]);
+
+        // Avisos de auditorías: solo los cambia quien administra Procesos y si el formulario los trae.
+        if ($authUser->canAssignProcesosAccess() && $request->has('receives_audit_alerts')) {
+            $user->update(['receives_audit_alerts' => $request->boolean('receives_audit_alerts')]);
+        }
 
         $user->companies()->sync($companiesToSync);
 
-        $user->jobPositions()->sync($request->input('job_position_id', []));
+        // Quien no tiene Procesos no ve los puestos: se quedan como estaban.
+        if ($authUser->canAssignProcesosAccess()) {
+            $user->jobPositions()->sync($request->input('job_position_id', []));
+        }
 
         return redirect()
             ->route('users.index')
@@ -369,11 +465,15 @@ class UserController extends Controller
             return back()->with('error', 'Solo el superadministrador puede eliminar administradores.');
         }
 
+        if (! $authUser->canManageUser($user)) {
+            return back()->with('error', 'Solo puedes eliminar usuarios de tu área.');
+        }
+
         $user->delete();
 
         return redirect()
             ->route('users.index')
-            ->with('success', 'Usuario eliminado correctamente.');
+            ->with('success', $user->deletedMessage());
     }
 
     /**
@@ -393,6 +493,10 @@ class UserController extends Controller
 
         if (! $authUser->isGlobalScope() && ! $canManageTarget) {
             abort(403);
+        }
+
+        if (! $authUser->canManageUser($user)) {
+            return back()->with('error', 'Solo puedes reenviar la invitación a usuarios de tu área.');
         }
 
         if ($user->status !== 'invited') {

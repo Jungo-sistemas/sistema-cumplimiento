@@ -26,15 +26,17 @@ class CascadeoServiceProvider extends ServiceProvider
         $this->loadRoutesFrom(__DIR__ . '/routes.php');
         $this->loadMigrationsFrom(__DIR__ . '/database/migrations');
 
-        // Módulo propio en el selector de arriba. Quién entra lo decide canAccessCascadeo() (los
-        // controladores la aplican), no users.module_access; el rol kpi solo ve este módulo.
+        // Sección "Cascadeo" del módulo Objetivos de productivo (App\Support\PortalModules): sustituye
+        // a su "Próximamente". Quién entra lo decide canAccessCascadeo() (los controladores la
+        // aplican) más tener Objetivos asignado; el rol kpi solo ve Objetivos.
         $this->app->make(ModuleRegistry::class)->register(
             key: 'cascadeo',
             label: 'Cascadeo',
+            portal: 'objetivos',
             route: 'cascadeo.index',
             routes: ['cascadeo.*'],
             sections: fn (User $user, \Closure $item) => [[
-                'title' => 'Cascadeo de objetivos',
+                'title' => 'Cascadeo',
                 'items' => array_values(array_filter([
                     $item('Boleta', 'cascadeo.index', 'chart', request()->routeIs('cascadeo.*') && ! request()->routeIs('cascadeo.capture.*', 'cascadeo.summary')),
                     $item('Resumen', 'cascadeo.summary', 'layers', request()->routeIs('cascadeo.summary')),

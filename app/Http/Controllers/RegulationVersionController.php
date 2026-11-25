@@ -129,8 +129,10 @@ class RegulationVersionController extends Controller
             ->where('user_id', $user->id)
             ->exists();
 
-        // A quien mencionan en la versión vigente le sale en Mis documentos: también la puede abrir.
-        $isMentioned = (bool) $regulation->currentVersion?->mentionsUser($user);
+        // A quien mencionan le sale en Mis documentos: también puede abrir esa versión (la vigente
+        // o, en Mi espacio, la última aprobada).
+        $isMentioned = (bool) $regulation->currentVersion?->mentionsUser($user)
+            || ($version->approved_at && $version->mentionsUser($user));
 
         abort_unless(
             $user->canAccessCompany($regulation->company) || $hasPendingApproval || $hasShare || $isMentioned,
@@ -144,22 +146,7 @@ class RegulationVersionController extends Controller
      */
     private function headerLogo(RegulationVersion $version): ?array
     {
-        $disk = Storage::disk('private');
-        $extractor = app(DocxHeaderLogo::class);
-
-        $candidates = $version->regulation->versions()
-            ->where('version_number', '<=', $version->version_number)
-            ->orderByDesc('version_number')
-            ->pluck('file_path');
-
-        foreach ($candidates as $path) {
-            if ($path && str_ends_with(strtolower($path), '.docx') && $disk->exists($path)
-                && ($logo = $extractor->extract($disk->path($path)))) {
-                return $logo;
-            }
-        }
-
-        return null;
+        return app(\App\Services\RegulationDocxHeaderRefresher::class)->logoFor($version);
     }
 
     private function isLockedByOther(RegulationVersion $version, int $userId): bool
@@ -597,7 +584,18 @@ class RegulationVersionController extends Controller
         // regresa null en vez de lanzar, así que esto nunca bloquea el guardado de la versión.
         $changesTable = $changeTableService->generate($changeJustification, $changeDescription, $version->body_html, $html);
 
-        DB::transaction(function () use ($regulation, $version, $tmp, $user, $changeDescription, $changeJustification, $changesTable, $next, $html, $keepsDocxLayout) {
+        $duplicate = DB::transaction(function () use ($regulation, $version, $tmp, $user, $changeDescription, $changeJustification, $changesTable, $next, $html, $keepsDocxLayout) {
+            // El guardado tarda varios segundos (Word + IA): un doble clic o un reenvío del
+            // navegador mandaba dos peticiones que pasaban los controles de arriba antes de que la
+            // primera terminara, y quedaban dos versiones con el mismo número (P-SAV-019, 19-nov).
+            // Se serializa sobre el proceso y, si la versión que se editaba ya no es la actual o
+            // ya no tiene el bloqueo, es que otra petición ya guardó: esta se descarta.
+            Regulation::withoutGlobalScopes()->whereKey($regulation->id)->lockForUpdate()->first();
+            $fresh = RegulationVersion::whereKey($version->id)->first(['id', 'is_current', 'editing_by']);
+            if (! $fresh || ! $fresh->is_current || (int) $fresh->editing_by !== (int) $user->id) {
+                return true;
+            }
+
             $regulation->versions()->where('is_current', true)->update(['is_current' => false]);
 
             $rawName     = pathinfo($version->original_name ?? 'documento.docx', PATHINFO_FILENAME);
@@ -628,9 +626,17 @@ class RegulationVersionController extends Controller
 
             // Release lock and clear draft on the original version
             $this->clearLock($version, false);
+
+            return false;
         });
 
         @unlink($tmp);
+
+        if ($duplicate) {
+            return redirect()
+                ->route('processes.show', $regulation)
+                ->with('success', 'El documento ya se había guardado como nueva versión.');
+        }
 
         // Si el reglamento estaba rechazado, esta edición libre es (se asume) la corrección —
         // avisar a los admins que ya pueden reiniciar el flujo.
@@ -754,7 +760,16 @@ class RegulationVersionController extends Controller
             $downloadBtn = $regulation->allowsDownload()
                 ? '<a href="' . route('regulation-versions.download', $version) . '" class="dl-btn">&#8595; Descargar</a>'
                 : '';
-            $backUrl     = route('processes.show', $regulation);
+            // Desde Mi espacio (solo consulta) la flecha regresa a su ficha, no a la de Procesos.
+            $backUrl     = request()->query('from') === 'mi-espacio'
+                ? route('mi-espacio.documents.show', $regulation)
+                : route('processes.show', $regulation);
+            // ?embed=1: se muestra dentro de un iframe (ficha de Mi espacio) que ya trae nombre y
+            // Descargar — sin barra ni flecha. Antes la flecha cargaba la página completa DENTRO del
+            // iframe y se veía el sistema duplicado.
+            $embedCss = request()->boolean('embed')
+                ? '<style>body{padding-top:0 !important}#topbar{display:none !important}</style>'
+                : '';
             $versionLabel = 'v' . $version->version_number;
             $regCode      = htmlspecialchars($regulation->code ?? '');
             $regName      = htmlspecialchars($regulation->name);
@@ -854,11 +869,12 @@ class RegulationVersionController extends Controller
   #legend ul a:hover { text-decoration: underline; }
 </style>
 <link rel="stylesheet" href="{$paginationCssUrl}">
+{$embedCss}
 </head>
 <body>
 
 <div id="topbar">
-  <a href="{$backUrl}" class="back" title="Volver">&#8592;</a>
+  <a href="{$backUrl}" class="back" title="Volver" target="_top">&#8592;</a>
   <div class="doc-info">
     <div class="doc-name">{$regName}</div>
     <div class="doc-meta">{$regCode} &nbsp;·&nbsp; {$versionLabel} &nbsp;·&nbsp; {$name}</div>

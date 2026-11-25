@@ -102,6 +102,8 @@ class UserProvisioner
                             'scope_level'       => 'company',
                             'role_id'           => $roleId,
                             'module_access'     => 'cumplimiento',
+                            // Solo el módulo Objetivos del portal (App\Support\PortalModules), donde vive el Cascadeo
+                            'portal_modules'    => ['objetivos'],
                             'status'            => 'active',
                             'email_verified_at' => now(),
                         ]);

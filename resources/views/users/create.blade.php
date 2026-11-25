@@ -11,6 +11,8 @@
         $adminRoleId      = $roles->where('slug', 'admin')->first()?->id;
         $auditorRoleId    = $roles->where('slug', 'auditor')->first()?->id;
         $companiesByGroup = $companies->groupBy('group_id')->map->values();
+        // Solo los módulos de quien crea: un admin de Cumplimiento crea usuarios de Cumplimiento.
+        $moduleOptions = auth()->user()->grantablePortalModules();
     @endphp
 
     <script>
@@ -26,12 +28,40 @@
             auditorRoleId: '{{ $auditorRoleId }}',
             companiesByGroup: @json($companiesByGroup),
             positionsByGroup: @json($positionsByGroup),
+            // Módulos marcados; de entrada, todos los que puede dar quien crea.
+            selectedModules: @js(array_values((array) old('modules', $moduleOptions))),
+            // Área que dan los módulos marcados (de ella dependen empresas y avisos).
+            get moduleAccess() {
+                const procesos = this.selectedModules.includes('procesos');
+                const otros = this.selectedModules.some(m => m !== 'procesos');
+                return procesos && otros ? 'all' : (procesos ? 'procesos' : 'cumplimiento');
+            },
+            init() {
+                // Al cambiar de módulo se quitan las empresas que ya no salen en ese lado.
+                this.$watch('companyModule', () => {
+                    const ids = this.availableCompanies.map(c => String(c.id));
+                    this.selectedCompanyIds = this.selectedCompanyIds.filter(id => ids.includes(id));
+                });
+            },
             get isAdmin() { return this.selectedRole === this.adminRoleId; },
             get isAuditor() { return this.selectedRole === this.auditorRoleId; },
             get needsCompany() { return this.selectedRole !== ''; },
+            // El auditor solo está en Procesos aunque el selector diga otra cosa.
+            get companyModule() { return this.isAuditor ? 'procesos' : this.moduleAccess; },
+            // Solo Procesos: las empresas que salen en Procesos. Cumplimiento o ambos: todas.
             get availableCompanies() {
                 if (!this.selectedGroup) return [];
-                return this.companiesByGroup[this.selectedGroup] ?? [];
+                const list = this.companiesByGroup[this.selectedGroup] ?? [];
+                return this.companyModule === 'procesos' ? list.filter(c => c.show_in_processes && !c.otras) : list;
+            },
+            // Nombre según el módulo: en Procesos algunas se llaman distinto (VIDENCI → SAVSA).
+            companyLabel(c) {
+                const procesos = c.process_name || c.name;
+                if (this.companyModule === 'procesos') return procesos;
+                if (this.companyModule === 'all' && procesos !== c.name && c.show_in_processes) {
+                    return c.name + ' · ' + procesos + ' en Procesos';
+                }
+                return c.name;
             },
             get availablePositions() {
                 if (!this.selectedGroup) return [];
@@ -41,10 +71,12 @@
                 const q = this.companySearch.trim().toLowerCase();
                 return this.availableCompanies
                     .filter(c => !this.selectedCompanyIds.includes(String(c.id)))
-                    .filter(c => !q || c.name.toLowerCase().includes(q));
+                    // Se encuentra por cualquiera de sus dos nombres (VIDENCI o SAVSA).
+                    .filter(c => !q || [c.name, c.process_name].some(n => (n || '').toLowerCase().includes(q)));
             },
             companyName(id) {
-                return this.availableCompanies.find(c => String(c.id) === String(id))?.name ?? '—';
+                const c = this.availableCompanies.find(c => String(c.id) === String(id));
+                return c ? this.companyLabel(c) : '—';
             },
             addCompany(id) {
                 id = String(id);
@@ -73,7 +105,10 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('users.store') }}" class="mt-6 space-y-6">
+        {{-- El correo de invitación se manda en la misma petición y tarda unos segundos: sin bloquear
+             el botón, un segundo clic llegaba cuando el usuario ya existía y salía "email already taken". --}}
+        <form method="POST" action="{{ route('users.store') }}" class="mt-6 space-y-6"
+              x-data="{ submitting: false }" @submit="if (submitting) { $event.preventDefault() } else { submitting = true }">
             @csrf
 
             {{-- ── DATOS BÁSICOS ─────────────────────────────────────────── --}}
@@ -132,10 +167,12 @@
                             <span class="font-medium text-gray-700">Solo lectura</span><br>
                             Solo consulta. No puede crear ni modificar.
                         </div>
+                        @if(auth()->user()->canAssignProcesosAccess())
                         <div class="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2">
                             <span class="font-medium text-gray-700">Auditor</span><br>
                             Evalúa y califica procedimientos. Exclusivo del módulo Procesos.
                         </div>
+                        @endif
                     </div>
                 </div>
             </div>
@@ -143,6 +180,8 @@
             <hr class="border-gray-100">
 
             {{-- ── PUESTO EN LA ORGANIZACIÓN ─────────────────────────────── --}}
+            {{-- Los puestos son de Procesos (flujos de aprobación): solo los asigna quien tiene Procesos. --}}
+            @if(auth()->user()->canAssignProcesosAccess())
             <div class="space-y-4" x-show="selectedRole !== ''" x-transition>
                 <div>
                     <h2 class="text-xs font-semibold uppercase tracking-wide text-gray-400">Puesto en la organización</h2>
@@ -180,6 +219,34 @@
             </div>
 
             <hr class="border-gray-100" x-show="selectedRole !== ''" x-transition>
+            @endif
+
+            {{-- ── MÓDULOS ── antes de las empresas: la lista de empresas se arma según el módulo
+                 (en Procesos algunas se llaman distinto, p. ej. VIDENCI → SAVSA, y otras no salen). --}}
+            <div x-show="selectedRole !== ''" x-transition class="space-y-2">
+                <label class="block text-sm font-medium text-gray-700">
+                    <span x-text="isAuditor ? 'Módulo' : 'Módulos visibles'"></span>
+                </label>
+
+                <template x-if="isAuditor">
+                    <div>
+                        <input type="hidden" name="module_access" value="procesos">
+                        <div class="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">
+                            Solo Procesos y Auditorías
+                        </div>
+                    </div>
+                </template>
+
+                <template x-if="!isAuditor">
+                    <div>
+                        @include('users.partials.module-checkboxes', ['model' => 'selectedModules', 'options' => $moduleOptions])
+                    </div>
+                </template>
+
+                <p class="text-xs text-gray-400" x-show="isAuditor">
+                    El auditor solo entra a Procesos y Auditorías; no ve los demás módulos.
+                </p>
+            </div>
 
             {{-- ── ALCANCE Y EMPRESA ─────────────────────────────────────── --}}
             @if($singleCompany)
@@ -261,7 +328,7 @@
                                 <template x-for="company in companySearchResults" :key="company.id">
                                     <div @click="addCompany(company.id)"
                                          class="px-3 py-2 text-sm text-gray-700 cursor-pointer hover:bg-gray-50"
-                                         x-text="company.name"></div>
+                                         x-text="companyLabel(company)"></div>
                                 </template>
                             </div>
 
@@ -289,38 +356,72 @@
 
             @endif
 
-            {{-- Módulos / Vista predeterminada --}}
+            {{-- Notificaciones --}}
             <div x-show="selectedRole !== ''" x-transition class="space-y-2">
-                <label class="block text-sm font-medium text-gray-700">
-                    <span x-text="isAdmin ? 'Vista predeterminada' : (isAuditor ? 'Módulo' : 'Módulos visibles')"></span>
-                    <span x-show="!isAdmin && !isAuditor" class="text-red-500">*</span>
-                </label>
-
-                <template x-if="isAuditor">
-                    <div>
-                        <input type="hidden" name="module_access" value="procesos">
-                        <div class="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">
-                            Solo Procesos
-                        </div>
+                {{--
+                    Notificaciones, una casilla por área. Cumplimiento y Procesos (avisos de
+                    administración) solo para un admin y solo de las áreas que tiene; Auditorías la
+                    designa quien administra Procesos. Sus avisos personales le llegan siempre.
+                --}}
+                @php
+                    $oldNotify = array_values((array) old('notify_modules', array_keys(\App\Support\PortalModules::LABELS)));
+                    $canAudit = auth()->user()->canAssignProcesosAccess();
+                @endphp
+                {{-- Pastillas compactas: una por módulo que tendrá (avisos de administración, solo
+                     admins; los módulos nuevos aún no mandan avisos pero ya queda la preferencia) y
+                     Auditorías. "Todas" prende o apaga las que aplican a este usuario. --}}
+                <div x-data="{
+                        notifyAreas: @js($oldNotify),
+                        notifyAudit: @js((bool) old('receives_audit_alerts')),
+                        canAudit: @js($canAudit),
+                        labels: { fiscal: 'Fiscal', regulatorio: 'Regulatorio', objetivos: 'Objetivos', procesos: 'Procesos', flujos: 'Flujos', cursos: 'Cursos', auditorias: 'Auditorías' },
+                        get notifyOptions() {
+                            // En el orden del menú, solo los módulos marcados arriba.
+                            const o = Object.keys(this.labels).filter(k => k !== 'auditorias' && this.isAdmin && this.selectedModules.includes(k));
+                            if (this.canAudit) o.push('auditorias');
+                            return o;
+                        },
+                        isOn(k) { return k === 'auditorias' ? this.notifyAudit : this.notifyAreas.includes(k); },
+                        toggle(k) {
+                            if (k === 'auditorias') { this.notifyAudit = ! this.notifyAudit; return; }
+                            this.notifyAreas = this.isOn(k) ? this.notifyAreas.filter(a => a !== k) : [...this.notifyAreas, k];
+                        },
+                        get allOn() { return this.notifyOptions.every(k => this.isOn(k)); },
+                        toggleAll() {
+                            const on = ! this.allOn;
+                            this.notifyOptions.forEach(k => { if (this.isOn(k) !== on) this.toggle(k); });
+                        },
+                     }"
+                     x-show="notifyOptions.length > 0" class="mt-3">
+                    <p class="mb-1.5 text-sm font-medium text-gray-700">Notificaciones</p>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" x-show="notifyOptions.length > 1" @click="toggleAll()" :aria-pressed="allOn"
+                                :class="allOn ? 'border-brand bg-brand text-white' : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50'"
+                                class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors">
+                            <x-icon name="check" class="h-3.5 w-3.5" x-show="allOn" />
+                            Todas
+                        </button>
+                        <template x-for="k in notifyOptions" :key="k">
+                            <button type="button" @click="toggle(k)" :aria-pressed="isOn(k)"
+                                    :class="isOn(k) ? 'border-brand bg-brand/10 text-brand' : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50'"
+                                    class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors">
+                                <x-icon name="check" class="h-3.5 w-3.5" x-show="isOn(k)" />
+                                <span x-text="labels[k]"></span>
+                            </button>
+                        </template>
                     </div>
-                </template>
-
-                <template x-if="!isAuditor">
-                    <select name="module_access"
-                            class="w-full rounded-md border-gray-300 focus:border-brand focus:ring-brand text-sm">
-                        <option value="all"         {{ old('module_access', 'all') === 'all'         ? 'selected' : '' }}>Ambos módulos</option>
-                        <option value="cumplimiento" {{ old('module_access') === 'cumplimiento'       ? 'selected' : '' }}>Solo Cumplimiento</option>
-                        <option value="procesos"     {{ old('module_access') === 'procesos'           ? 'selected' : '' }}>Solo Procesos</option>
-                    </select>
-                </template>
-
-                <p class="text-xs text-gray-400"
-                   x-text="isAdmin
-                       ? 'El administrador accede a todo; esto solo define el módulo de inicio al entrar al sistema.'
-                       : (isAuditor
-                           ? 'El auditor solo tiene acceso al módulo de Procesos.'
-                           : 'Define a qué sección del sistema tendrá acceso este usuario.')">
-                </p>
+                    <template x-for="k in notifyAreas.filter(a => notifyOptions.includes(a))" :key="k">
+                        <input type="hidden" name="notify_modules[]" :value="k">
+                    </template>
+                    @if($canAudit)
+                        <input type="hidden" name="receives_audit_alerts" :value="notifyAudit ? 1 : 0">
+                    @endif
+                    <p class="mt-1.5 text-xs text-gray-400">
+                        <span x-show="notifyOptions.some(k => k !== 'auditorias')">Módulos: solicitudes de acceso, escalamientos y avisos a administradores de ese módulo.</span>
+                        <span x-show="canAudit">Auditorías: hallazgos críticos y plazos vencidos del grupo.</span>
+                        Sus avisos personales le llegan siempre.
+                    </p>
+                </div>
             </div>
 
             <div class="flex justify-end gap-3 pt-2">
@@ -328,9 +429,10 @@
                    class="px-4 py-2 rounded-md border border-gray-300 text-gray-700 font-semibold hover:bg-gray-50">
                     Cancelar
                 </a>
-                <button type="submit"
-                        class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark">
-                    Enviar invitación
+                <button type="submit" :disabled="submitting"
+                        class="px-4 py-2 rounded-md bg-brand text-white font-semibold hover:bg-brand-dark disabled:opacity-60 disabled:cursor-wait">
+                    <span x-show="! submitting">Enviar invitación</span>
+                    <span x-show="submitting" x-cloak>Enviando invitación…</span>
                 </button>
             </div>
         </form>

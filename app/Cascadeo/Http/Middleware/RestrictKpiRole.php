@@ -20,6 +20,7 @@ class RestrictKpiRole
     private const ALLOWED_ROUTES = [
         'cascadeo.*',
         'profile.*',
+        'coming-soon', // los "Próximamente" de Objetivos (Planeación Estratégica, Hoshin) en su menú
     ];
 
     public function handle(Request $request, Closure $next): Response

@@ -19,8 +19,10 @@ trait HasCascadeo
     }
 
     /**
-     * Acceso al módulo "Cascadeo de objetivos": superadmin siempre; admin y rol kpi solo si
-     * pueden ver alguna de las empresas habilitadas en config/cascadeo.php.
+     * Acceso al Cascadeo (sección de Objetivos): superadmin siempre; admin y rol kpi solo si
+     * pueden ver alguna de las empresas habilitadas en config/cascadeo.php. El admin además
+     * necesita tener asignado el módulo Objetivos del portal (App\Support\PortalModules); el rol
+     * kpi no, porque Objetivos es lo único que ve.
      */
     public function canAccessCascadeo(): bool
     {
@@ -32,7 +34,7 @@ trait HasCascadeo
             return true;
         }
 
-        if (! $this->isAdmin() && ! $this->isKpi()) {
+        if (! $this->isKpi() && ! ($this->isAdmin() && $this->canEnterPortalModule('objetivos'))) {
             return false;
         }
 
@@ -40,12 +42,13 @@ trait HasCascadeo
     }
 
     /**
-     * Captura de metas y resultados y cierre de mes: solo el admin de la empresa (no el
-     * superadmin, que se reserva para lo que afecta a todas las empresas).
+     * Captura de metas y resultados y cierre de mes: solo el admin de la empresa con Objetivos (no
+     * el superadmin, que se reserva para lo que afecta a todas las empresas).
      */
     public function canManageCascadeo(): bool
     {
-        return config('cascadeo.enabled') && $this->role?->slug === 'admin' && $this->cascadeoCompanies()->isNotEmpty();
+        return config('cascadeo.enabled') && $this->role?->slug === 'admin'
+            && $this->canEnterPortalModule('objetivos') && $this->cascadeoCompanies()->isNotEmpty();
     }
 
     /** Empresas con el Cascadeo habilitado (config/cascadeo.php) a las que el usuario tiene acceso. */

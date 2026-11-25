@@ -3,6 +3,7 @@
         <span class="text-gray-700 font-medium">Usuarios</span>
     </x-slot>
 
+    @include('users.partials.company-names-js')
     <script>
     function editUserData() {
         return {
@@ -14,8 +15,9 @@
             editRole: '',
             editGroup: '',
             editCompanyIds: [],
-            editModuleAccess: 'all',
+            editModules: [],
             editPositionIds: [],
+            editAuditAlerts: false,
             companySearch: '',
             companySearchOpen: false,
             adminRoleId: '{{ $adminRoleId ?? '' }}',
@@ -36,10 +38,12 @@
                 const q = this.companySearch.trim().toLowerCase();
                 return this.availableCompanies
                     .filter(c => !this.editCompanyIds.includes(String(c.id)))
-                    .filter(c => !q || c.name.toLowerCase().includes(q));
+                    .filter(c => companyMatches(c, q));
             },
+            companyLabel: companyFullLabel,
             companyName(id) {
-                return this.availableCompanies.find(c => String(c.id) === String(id))?.name ?? '—';
+                const c = this.availableCompanies.find(c => String(c.id) === String(id));
+                return c ? companyFullLabel(c) : '—';
             },
             addCompany(id) {
                 id = String(id);
@@ -50,15 +54,16 @@
             removeCompany(id) {
                 this.editCompanyIds = this.editCompanyIds.filter(x => x !== String(id));
             },
-            openEdit(id, name, roleId, groupId, companyIds, moduleAccess, positionIds) {
+            openEdit(id, name, roleId, groupId, companyIds, modules, positionIds, auditAlerts) {
                 this.editUserId = id;
                 this.editUserName = name;
                 this.editName = name;
                 this.editRole = String(roleId ?? '');
                 this.editGroup = String(groupId ?? '');
                 this.editCompanyIds = (companyIds ?? []).map(String);
-                this.editModuleAccess = moduleAccess || 'all';
+                this.editModules = [...(modules ?? [])];
                 this.editPositionIds = (positionIds ?? []).map(String);
+                this.editAuditAlerts = !! auditAlerts;
                 this.editOpen = true;
             }
         };
@@ -75,7 +80,7 @@
          x-transition:leave="transition ease-in duration-150"
          x-transition:leave-start="opacity-100"
          x-transition:leave-end="opacity-0"
-         class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 px-4"
+         class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 px-4 py-4"
          style="display:none;"
          @click.self="editOpen = false"
          @keydown.escape.window="editOpen = false">
@@ -83,10 +88,10 @@
         <div x-transition:enter="transition ease-out duration-200"
              x-transition:enter-start="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
              x-transition:enter-end="opacity-100 translate-y-0 sm:scale-100"
-             class="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden">
+             class="flex max-h-full w-full max-w-lg flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
 
-            {{-- Header --}}
-            <div class="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50">
+            {{-- Header (fijo; el contenido hace scroll si no cabe en la pantalla) --}}
+            <div class="flex shrink-0 items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50">
                 <div>
                     <p class="text-xs font-medium text-gray-400 uppercase tracking-wider mb-0.5">Editar usuario</p>
                     <h2 class="text-base font-semibold text-gray-900" x-text="editUserName"></h2>
@@ -100,11 +105,11 @@
             </div>
 
             <template x-if="editUserId">
-                <form method="POST" :action="`/users/${editUserId}`">
+                <form method="POST" :action="`/users/${editUserId}`" class="flex min-h-0 flex-1 flex-col">
                     @csrf
                     @method('PATCH')
 
-                    <div class="px-6 py-5 space-y-4">
+                    <div class="min-h-0 flex-1 overflow-y-auto px-6 py-5 space-y-4">
 
                         {{-- Nombre --}}
                         <div>
@@ -162,7 +167,7 @@
                                     <template x-for="company in companySearchResults" :key="company.id">
                                         <div @click="addCompany(company.id)"
                                              class="px-3 py-2 text-sm text-gray-700 cursor-pointer hover:bg-gray-50"
-                                             x-text="company.name"></div>
+                                             x-text="companyLabel(company)"></div>
                                     </template>
                                 </div>
 
@@ -186,7 +191,8 @@
                             </p>
                         </div>
 
-                        {{-- Puestos --}}
+                        {{-- Puestos: son de Procesos, solo los cambia quien tiene Procesos --}}
+                        @if(auth()->user()->canAssignProcesosAccess())
                         <div x-show="!isAdminEdit">
                             <label class="block text-sm font-medium text-gray-700 mb-1.5">Puestos</label>
                             <div class="w-full rounded-lg border border-gray-300 divide-y divide-gray-100 max-h-44 overflow-y-auto">
@@ -203,44 +209,46 @@
                                 Sin puestos disponibles para este usuario.
                             </p>
                         </div>
+                        @endif
 
-                        {{-- Vista predeterminada / Módulos --}}
+                        {{-- Módulos --}}
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1.5">
-                                <span x-text="isAdminEdit ? 'Vista predeterminada' : (isAuditorEdit ? 'Módulo' : 'Módulos visibles')"></span>
+                                <span x-text="isAuditorEdit ? 'Módulo' : 'Módulos visibles'"></span>
                             </label>
 
                             <template x-if="isAuditorEdit">
                                 <div>
                                     <input type="hidden" name="module_access" value="procesos">
                                     <div class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-500">
-                                        Solo Procesos
+                                        Solo Procesos y Auditorías
                                     </div>
                                 </div>
                             </template>
 
                             <template x-if="!isAuditorEdit">
-                                <select name="module_access" x-model="editModuleAccess"
-                                    class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm bg-white focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 transition-colors">
-                                    <option value="all">Ambos módulos</option>
-                                    <option value="cumplimiento">Solo Cumplimiento</option>
-                                    <option value="procesos">Solo Procesos</option>
-                                </select>
+                                <div>
+                                    @include('users.partials.module-checkboxes', ['model' => 'editModules', 'options' => auth()->user()->grantablePortalModules()])
+                                </div>
                             </template>
-
-                            <p class="mt-1 text-xs text-gray-400"
-                               x-text="isAdminEdit
-                                   ? 'Define el módulo de inicio (el admin accede a todo).'
-                                   : (isAuditorEdit
-                                       ? 'El auditor solo tiene acceso al módulo de Procesos.'
-                                       : 'Define a qué módulo tendrá acceso este usuario.')">
-                            </p>
+                            @if(auth()->user()->canAssignProcesosAccess())
+                            {{-- Avisos de auditorías: hallazgos críticos y plazos vencidos (aparte de sus avisos personales) --}}
+                            <input type="hidden" name="receives_audit_alerts" value="0">
+                            <label class="mt-3 flex items-start gap-2 rounded-lg border border-gray-200 px-3 py-2.5 text-sm cursor-pointer">
+                                <input type="checkbox" name="receives_audit_alerts" value="1" x-model="editAuditAlerts"
+                                       class="mt-0.5 rounded border-gray-300 text-brand focus:ring-brand/40">
+                                <span class="text-gray-700">
+                                    Recibir los avisos de auditorías
+                                    <span class="block text-xs text-gray-400">Hallazgos críticos y plazos vencidos de los hallazgos del grupo.</span>
+                                </span>
+                            </label>
+                            @endif
                         </div>
 
                     </div>
 
                     {{-- Footer --}}
-                    <div class="flex items-center justify-end gap-2 px-6 py-4 border-t border-gray-100 bg-gray-50">
+                    <div class="flex shrink-0 items-center justify-end gap-2 px-6 py-4 border-t border-gray-100 bg-gray-50">
                         <button type="button" @click="editOpen = false"
                             class="px-4 py-2 rounded-lg border border-gray-300 text-gray-600 text-sm font-medium hover:bg-gray-100 transition-colors">
                             Cancelar
@@ -257,7 +265,7 @@
 
     {{-- Modal: el admin cambia su propio nombre --}}
     <div x-show="selfNameOpen" x-transition.opacity
-         class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 px-4"
+         class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 px-4 py-4"
          style="display:none;"
          @click.self="selfNameOpen = false"
          @keydown.escape.window="selfNameOpen = false">
@@ -376,10 +384,19 @@
                             <td class="px-4 py-3">{{ $user->name }}</td>
                             <td class="px-4 py-3">{{ $user->email }}</td>
                             <td class="px-4 py-3">
-                                @if($user->hasMultipleCompanies())
+                                {{-- Sin empresa = acceso a todas (grupo). Si es de empresa y no tiene
+                                     ninguna (p. ej. se eliminó la suya), no ve procesos: se avisa. --}}
+                                @if($user->scope_level === 'group')
+                                    <span class="text-gray-500">Todas</span>
+                                @elseif($user->hasMultipleCompanies() && $user->companies->isNotEmpty())
                                     {{ $user->companies->pluck('name')->join(', ') }}
+                                @elseif($user->company)
+                                    {{ $user->company->name }}
+                                @elseif(in_array($user->scope_level, ['company', 'companies'], true))
+                                    <span class="inline-flex rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800"
+                                          title="No ve procesos hasta que se le asigne una empresa">Sin empresa</span>
                                 @else
-                                    {{ $user->company->name ?? '-' }}
+                                    -
                                 @endif
                             </td>
                             <td class="px-4 py-3">{{ $user->role->name ?? '-' }}</td>
@@ -424,14 +441,15 @@
                                 <td class="px-4 py-3 text-right">
                                     @if($user->id !== auth()->id())
                                         <div class="inline-flex gap-2">
-                                            @if(!$user->isAdmin() || auth()->user()->isSuperAdmin())
+                                            @php $canManage = auth()->user()->canManageUser($user); @endphp
+                                            @if($canManage)
                                             <button type="button"
-                                                @click="openEdit({{ $user->id }}, '{{ $user->name }}', '{{ $user->role_id }}', '{{ $user->group_id ?? '' }}', @json($user->hasMultipleCompanies() ? $user->companies->pluck('id') : array_filter([$user->company_id])), '{{ $user->module_access ?? 'all' }}', @json($user->jobPositions->pluck('id')))"
+                                                @click="openEdit({{ $user->id }}, '{{ $user->name }}', '{{ $user->role_id }}', '{{ $user->group_id ?? '' }}', @json($user->hasMultipleCompanies() ? $user->companies->pluck('id') : array_filter([$user->company_id])), {{ Js::from($user->portalModules()) }}, @json($user->jobPositions->pluck('id')), @json((bool) $user->receives_audit_alerts))"
                                                 class="whitespace-nowrap px-3 py-1.5 rounded-md bg-brand text-white text-sm font-semibold hover:bg-brand-dark">
                                                 Editar
                                             </button>
                                             @endif
-                                            @if($user->status === 'invited' && (!$user->isAdmin() || auth()->user()->isSuperAdmin()))
+                                            @if($user->status === 'invited' && $canManage)
                                             <form method="POST"
                                                   action="{{ route('users.resend-invitation', $user) }}"
                                                   data-confirm="¿Reenviar la invitación a {{ $user->email }}?" data-confirm-button="Sí, reenviar">
@@ -442,10 +460,10 @@
                                                 </button>
                                             </form>
                                             @endif
-                                            @if(!$user->isAdmin() || auth()->user()->isSuperAdmin())
+                                            @if($canManage)
                                             <form method="POST"
                                                   action="{{ route('users.destroy', $user) }}"
-                                                  data-confirm="¿Seguro que quieres eliminar este usuario?" data-confirm-danger data-confirm-button="Sí, eliminar">
+                                                  data-confirm="¿Seguro que quieres eliminar este usuario? Si participa en flujos de aprobación abiertos, esos procesos se reinician y quedan sin asignar." data-confirm-danger data-confirm-button="Sí, eliminar">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit"
@@ -453,6 +471,10 @@
                                                     Eliminar
                                                 </button>
                                             </form>
+                                            @elseif(! $user->isAdmin())
+                                            <span class="text-xs text-gray-400" title="Tiene acceso a un área que no administras: lo edita un admin de ambos módulos o el superadministrador.">
+                                                Otra área
+                                            </span>
                                             @endif
                                         </div>
                                     @else

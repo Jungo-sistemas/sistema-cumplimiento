@@ -50,6 +50,8 @@ class Regulation extends Model
         'outdated'              => 'Desactualizado',
     ];
 
+    public const CODE_TAKEN_MESSAGE = 'Ya existe otro proceso con ese código.';
+
     protected $fillable = [
         'group_id',
         'company_id',
@@ -80,12 +82,15 @@ class Regulation extends Model
         'change_summary_uploaded_at',
         'obsoleted_at',
         'obsoleted_by',
+        'replaced_by_id',
     ];
 
     protected $casts = [
         'details'                     => 'array',
         'previous_details'            => 'array',
         'flow_user_map'               => 'array',
+        // Pasos con los que arrancó su flujo de aprobación (ApprovalFlowService::flowFor()).
+        'flow_steps'                  => 'array',
         'is_annex'                    => 'boolean',
         'is_legacy'                   => 'boolean',
         'permanently_delete_at'       => 'datetime',
@@ -99,8 +104,9 @@ class Regulation extends Model
         // Procesos confidenciales (los de la empresa DIRECCIÓN, Company::is_restricted): para quien no puede verlos no existen —
         // ni en listados, tableros, reportes o menciones, ni abriéndolos por URL (404). Sin usuario
         // (comandos, colas, enlace público sin sesión) no se filtra nada.
+        // Auth::hasUser(): mismo motivo que en Company (no disparar la carga del usuario desde aquí).
         static::addGlobalScope('restricted', function (Builder $query) {
-            if (Auth::user()?->canSeeRestrictedProcesses() === false) {
+            if (Auth::hasUser() && Auth::user()->canSeeRestrictedProcesses() === false) {
                 $query->whereNotIn($query->qualifyColumn('company_id'), DB::table('companies')->select('id')->where('is_restricted', true));
             }
         });
@@ -111,6 +117,22 @@ class Regulation extends Model
                 throw new AuthorizationException('No tienes acceso a esta carpeta.');
             }
         });
+
+        // Al quedar aprobado (por flujo, directo o cargado ya aprobado) o como documento viejo de
+        // referencia, la versión vigente es la publicada: es la que se muestra en Mi espacio aunque
+        // después se edite y la nueva siga en revisión.
+        static::saved(function (Regulation $regulation) {
+            if (in_array($regulation->approval_status, ['approved', 'outdated'], true)
+                && ($regulation->wasRecentlyCreated || $regulation->wasChanged('approval_status'))) {
+                $regulation->markCurrentVersionApproved();
+            }
+        });
+    }
+
+    /** Marca la versión vigente como la aprobada (si aún no lo está). */
+    public function markCurrentVersionApproved(): void
+    {
+        $this->versions()->reorder()->where('is_current', true)->whereNull('approved_at')->update(['approved_at' => now()]);
     }
 
     /*
@@ -152,6 +174,48 @@ class Regulation extends Model
     public function obsoletedBy()
     {
         return $this->belongsTo(User::class, 'obsoleted_by');
+    }
+
+    /** Documento que sustituyó a este desactualizado al cargar su versión nueva. */
+    public function replacedBy()
+    {
+        return $this->belongsTo(Regulation::class, 'replaced_by_id')->withTrashed();
+    }
+
+    /** Código normalizado como se guarda: mayúsculas, sin espacios sobrantes; vacío = sin código. */
+    public static function normalizeCode(?string $code): ?string
+    {
+        $code = Str::upper(trim((string) $code));
+
+        return $code === '' ? null : $code;
+    }
+
+    /**
+     * El código es único dentro del grupo entre los documentos vivos — los de la papelera y los de
+     * Obsoleto no cuentan (ver índice regulations_group_code_unique). Compara contra el código ya
+     * normalizado.
+     */
+    public static function uniqueCodeRule(int $groupId, ?int $ignoreId = null): \Illuminate\Validation\Rules\Unique
+    {
+        return \Illuminate\Validation\Rule::unique('regulations', 'code')
+            ->where('group_id', $groupId)
+            ->whereNull('deleted_at')
+            ->whereNull('obsoleted_at')
+            ->ignore($ignoreId);
+    }
+
+    /** Mismo criterio que uniqueCodeRule(), para revisarlo fuera de un validador. */
+    public static function codeTaken(int $groupId, ?string $code, ?int $ignoreId = null): bool
+    {
+        $code = self::normalizeCode($code);
+
+        return $code !== null && DB::table('regulations')
+            ->where('group_id', $groupId)
+            ->where('code', $code)
+            ->whereNull('deleted_at')
+            ->whereNull('obsoleted_at')
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->exists();
     }
 
     public function directApprovedBy()
@@ -254,6 +318,18 @@ class Regulation extends Model
         return $this->hasOne(RegulationVersion::class)
             ->where('is_current', true)
             ->latestOfMany();
+    }
+
+    /**
+     * Última versión aprobada: la que se publica en Mi espacio. Si el proceso se está editando, la
+     * vigente (currentVersion) es la que está en revisión y esta sigue siendo la anterior.
+     */
+    public function publishedVersion()
+    {
+        return $this->hasOne(RegulationVersion::class)->ofMany(
+            ['version_number' => 'max'],
+            fn ($q) => $q->whereNotNull('approved_at')
+        );
     }
 
     /*
@@ -410,7 +486,7 @@ class Regulation extends Model
      */
     public function onlyWizardEditFor(User $user): bool
     {
-        return $this->isOutdated() && ! $user->isAdmin();
+        return $this->isOutdated() && ! $user->isProcessAdmin();
     }
 
     public function approvalStatusLabel(): string
@@ -453,7 +529,8 @@ class Regulation extends Model
             return false;
         }
 
-        if (! $user->canAccessCompany($this->company)) {
+        // Sin Gestión de Procesos (solo lectura, o admin/operativo "Solo Cumplimiento") solo se consulta.
+        if (! $user->hasProcesosGestion() || ! $user->canAccessCompany($this->company)) {
             return false;
         }
 
@@ -476,6 +553,7 @@ class Regulation extends Model
     public function canRequestAccessFrom(User $user): bool
     {
         return $user->isOperative()
+            && $user->hasProcesosGestion()
             && $user->canAccessCompany($this->company)
             && ! $this->isResponsable($user);
     }

@@ -2,121 +2,351 @@
 
 namespace Tests\Feature;
 
+use App\Models\Audit;
+use App\Models\AuditChecklistItem;
+use App\Models\AuditFinding;
+use App\Models\Company;
 use App\Models\Group;
+use App\Models\ProcessType;
+use App\Models\Regulation;
 use App\Models\Role;
 use App\Models\User;
+use App\Notifications\AuditFindingAssignedNotification;
+use App\Services\AuditFindingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
- * Vista del auditor (Gestión de Auditorías). Por ahora las pantallas usan datos de ejemplo;
- * estas pruebas cuidan que carguen y que los cálculos sigan dando lo mismo.
+ * Vista del auditor (menú Auditorías) con datos reales: programar, checklist, resultado y hallazgos.
+ * El recorrido completo junto con el auditado está en AuditWorkflowEndToEndTest.
  */
 class AuditorViewTest extends TestCase
 {
     use RefreshDatabase;
 
+    private Group $group;
+    private Company $company;
     private User $auditor;
+    private User $ana;
+    private User $luis;
+    private Regulation $regulation;
 
     protected function setUp(): void
     {
         parent::setUp();
+        Notification::fake();
+        Storage::fake('private');
+        $this->travelTo(Carbon::create(2026, 11, 17, 10, 0));
 
-        $group = Group::create(['name' => 'Test', 'slug' => 'test', 'is_active' => true]);
+        $this->group = Group::create(['name' => 'Test', 'slug' => 'test', 'is_active' => true]);
+        $this->company = Company::create(['name' => 'ALCOM', 'group_id' => $this->group->id]);
 
-        $this->auditor = User::factory()->create([
-            'name' => 'Daniel Ruiz', 'group_id' => $group->id, 'scope_level' => 'group', 'status' => 'active',
-            'role_id' => Role::create(['name' => 'Auditor', 'slug' => 'auditor'])->id,
+        $this->auditor = $this->user('Daniel Ruiz', 'auditor');
+        $this->ana = $this->user('Ana Torres', 'operative');
+        $this->luis = $this->user('Luis Ramos', 'operative');
+
+        $type = ProcessType::create(['group_id' => $this->group->id, 'name' => 'Operaciones', 'is_active' => true]);
+        $this->regulation = Regulation::create([
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'process_type_id' => $type->id,
+            'code' => 'ALC-300', 'name' => 'Carga de autotanques', 'is_active' => true, 'approval_status' => 'approved',
         ]);
     }
 
-        public function test_todas_las_pantallas_del_auditor_cargan(): void
+    private function user(string $name, string $slug): User
     {
+        return User::factory()->create([
+            'name' => $name, 'group_id' => $this->group->id, 'company_id' => $this->company->id,
+            'scope_level' => 'group', 'status' => 'active',
+            'role_id' => Role::firstOrCreate(['slug' => $slug], ['name' => ucfirst($slug)])->id,
+        ]);
+    }
+
+    private function audit(array $attributes = []): Audit
+    {
+        $audit = Audit::create($attributes + [
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'regulation_id' => $this->regulation->id,
+            'auditor_id' => $this->auditor->id, 'planned_for' => '2026-11-01', 'scheduled_at' => '2026-11-17 09:00:00',
+        ]);
+        $audit->auditees()->attach([$this->ana->id, $this->luis->id]);
+
+        return $audit;
+    }
+
+    /** Abre el checklist (crea sus criterios) y regresa los criterios. */
+    private function openChecklist(Audit $audit)
+    {
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk();
+
+        return $audit->checklistItems()->get();
+    }
+
+    private function finding(array $extra = []): array
+    {
+        return $extra + ['titulo' => 'Bitácora sin firma', 'descripcion' => 'Falta la firma.', 'severidad' => 'no_critico', 'responsable_id' => $this->ana->id];
+    }
+
+    public function test_todas_las_pantallas_del_auditor_cargan(): void
+    {
+        $captura = $this->audit();
+        $programada = $this->audit(['scheduled_at' => '2026-11-25 10:00:00']);
+        $sinFecha = $this->audit(['scheduled_at' => null]);
+        $finalizada = $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now(), 'result' => '80 / 100', 'score' => 80]);
+        app(AuditFindingService::class)->register($finalizada, $this->ana, 'Hallazgo de prueba', 'Detalle');
+
         foreach ([
             route('auditorias.home'),
             route('auditorias.audits.index'), route('auditorias.audits.index', ['tab' => 'finalizadas']),
-            route('auditorias.audits.checklist', 1), route('auditorias.audits.checklist', 2),
-            route('auditorias.audits.result', 3), route('auditorias.audits.result', 4),
+            route('auditorias.audits.checklist', $captura), route('auditorias.audits.checklist', $programada),
+            route('auditorias.audits.checklist', $sinFecha), route('auditorias.audits.result', $finalizada),
             route('auditorias.findings.index'), route('auditorias.findings.index', ['tab' => 'causas']),
+            route('auditorias.findings.index', ['tab' => 'evidencias']),
             route('auditorias.help'),
         ] as $url) {
-            $this->actingAs($this->auditor)->get($url)->assertOk();
+            $html = $this->actingAs($this->auditor)->get($url)->assertOk()->getContent();
+            // Cada <div> que se abre se cierra. Si falta o sobra uno, la página carga pero se acomoda raro.
+            $this->assertSame(substr_count($html, '<div'), substr_count($html, '</div>'), "Hay un <div> de más o de menos en $url");
         }
+    }
+
+    public function test_el_auditor_entra_a_su_inicio_de_auditorias(): void
+    {
+        $this->actingAs($this->auditor)->get(route('gestion.home'))->assertRedirect(route('auditorias.home'));
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))
+            ->assertSee('href="' . route('auditorias.home') . '"', false);
+    }
+
+    public function test_el_auditor_no_entra_a_cumplimiento_aunque_tenga_todas_las_areas(): void
+    {
+        $this->auditor->forceFill(['module_access' => 'all'])->saveQuietly(); // dato viejo
+        $this->assertSame(['procesos'], $this->auditor->fresh()->accessibleModules());
+
+        $this->actingAs($this->auditor)->get(route('dashboard'))->assertRedirect();
+        $this->actingAs($this->auditor)->get(route('assets.index'))->assertRedirect();
+        $this->actingAs($this->auditor)->get(route('auditorias.home'))
+            ->assertOk()->assertDontSee('href="' . route('dashboard') . '"', false);
+
+        // Al guardarlo (alta o edición en Usuarios) queda como solo Procesos.
+        $this->auditor->update(['module_access' => 'cumplimiento']);
+        $this->assertSame('procesos', $this->auditor->fresh()->module_access);
+    }
+
+    public function test_al_iniciar_sesion_el_auditor_llega_a_auditorias(): void
+    {
+        $this->auditor->update(['two_factor_code' => \Illuminate\Support\Facades\Hash::make('123456'), 'two_factor_expires_at' => now()->addMinutes(10)]);
+
+        $this->withSession(['two_factor_pending_user_id' => $this->auditor->id])
+            ->post(route('two-factor.store'), ['code' => '123456'])
+            ->assertRedirect(route('auditorias.home'));
+    }
+
+    public function test_solo_auditores_y_admins_entran_y_cada_auditor_ve_las_suyas(): void
+    {
+        $audit = $this->audit();
+        $otroAuditor = $this->user('Otro Auditor', 'auditor');
+        $admin = $this->user('Alma Admin', 'admin');
+
+        $this->actingAs($this->ana)->get(route('auditorias.audits.checklist', $audit))->assertForbidden();
+        $this->actingAs($otroAuditor)->get(route('auditorias.audits.checklist', $audit))->assertForbidden();
+        $this->actingAs($otroAuditor)->get(route('auditorias.audits.index'))->assertDontSee('Ana Torres, Luis Ramos');
+        $this->actingAs($admin)->get(route('auditorias.audits.checklist', $audit))->assertOk()->assertSee('Solo el auditor asignado');
+        $this->actingAs($admin)->postJson(route('auditorias.audits.checklist.save', $audit), [])->assertForbidden();
     }
 
     public function test_una_auditoria_que_no_existe_da_404(): void
     {
         $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', 99))->assertNotFound();
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 1))->assertNotFound();
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 99))->assertNotFound();
     }
 
-    public function test_el_resultado_calcula_la_calificacion_final(): void
+    public function test_programar_auditoria_y_nadie_se_audita_a_si_mismo(): void
     {
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 3))->assertSee('85 / 100');
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 4))->assertSee('92 / 100');
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.store'), [
+            'regulation_id' => $this->regulation->id, 'auditees' => [$this->auditor->id],
+        ])->assertSessionHasErrors('auditees');
+
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.store'), [
+            'regulation_id' => $this->regulation->id, 'auditees' => [$this->ana->id], 'fecha' => '2026-11-16', 'hora' => '10:00',
+        ])->assertSessionHasErrors('fecha'); // ya pasó
+
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.store'), [
+            'regulation_id' => $this->regulation->id, 'auditees' => [$this->ana->id],
+        ])->assertSessionHas('success');
+
+        $audit = Audit::sole();
+        $this->assertNull($audit->scheduled_at);
+        $this->assertSame(Audit::STAGE_UNSCHEDULED, $audit->auditorStage());
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))->assertSee('Sin fecha')->assertSee('Poner fecha');
+    }
+
+    public function test_el_admin_elige_al_auditor(): void
+    {
+        $admin = $this->user('Alma Admin', 'admin');
+
+        $this->actingAs($admin)->post(route('auditorias.audits.store'), [
+            'regulation_id' => $this->regulation->id, 'auditees' => [$this->ana->id], 'auditor_id' => $this->auditor->id,
+        ])->assertSessionHas('success');
+
+        $this->assertSame($this->auditor->id, Audit::sole()->auditor_id);
     }
 
     public function test_solo_la_auditoria_en_captura_se_puede_llenar(): void
     {
-        // Auditoría 1 está "En captura": trae los soportes, el botón de hallazgos y la ventana.
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', 1))
-            ->assertSee('Soporte de la revisión (opcional)')
-            ->assertSee('Registrar hallazgo')
-            ->assertSee('Conclusiones de la auditoría');
+        $programada = $this->audit(['scheduled_at' => '2026-11-25 10:00:00']);
 
-        // Auditoría 2 está "Programada": se consulta, pero no se captura.
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', 2))
-            ->assertDontSee('Soporte de la revisión (opcional)')
-            ->assertDontSee('Registrar hallazgo')
-            ->assertSee('Conclusiones de la auditoría');
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $programada))
+            ->assertOk()->assertSee('Programada')->assertDontSee('Guardar avance')->assertDontSee('Registrar hallazgo');
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.checklist.save', $programada), [])->assertStatus(422);
+
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $this->audit()))
+            ->assertOk()->assertSee('En captura')->assertSee('Guardar avance')->assertSee('Registrar hallazgo');
     }
 
-    public function test_los_hallazgos_se_registran_por_criterio_solo_en_auditorias_abiertas(): void
+    public function test_la_primera_pregunta_es_si_el_auditado_conoce_sus_procedimientos(): void
     {
-        // Auditoría 1 (En captura): un botón en cada uno de sus 3 criterios.
-        $checklist = $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', 1));
-        $this->assertSame(3, substr_count($checklist->getContent(), 'Registra los hallazgos que identifiques en este criterio.'));
+        $items = $this->openChecklist($this->audit());
 
-        // En una auditoría finalizada y en la lista de Hallazgos ya no se registran.
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 3))->assertDontSee('Registrar hallazgo');
-        $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertDontSee('Registrar hallazgo');
+        $this->assertSame('El auditado conoce sus procedimientos y sabe dónde consultarlos.', $items->first()->text);
+        $this->assertTrue($items->first()->isFixed());
     }
 
-    public function test_el_resultado_muestra_sus_hallazgos(): void
+    public function test_criterios_propios_se_agregan_y_quitan_pero_no_los_del_proceso(): void
     {
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 3))
-            ->assertSee('Contenedores de residuos sin etiqueta');
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 4))
-            ->assertSee('No se registraron hallazgos en esta auditoría.');
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.items.store', $audit), ['text' => ''])->assertStatus(422);
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.items.store', $audit), ['text' => 'Extintor vigente'])->assertOk();
+        $propio = $audit->checklistItems()->where('source', AuditChecklistItem::SOURCE_AUDITOR)->sole();
+
+        $this->actingAs($this->auditor)->deleteJson(route('auditorias.audits.items.destroy', [$audit, $fija]))->assertForbidden();
+        $this->actingAs($this->auditor)->deleteJson(route('auditorias.audits.items.destroy', [$audit, $propio]))->assertOk();
+        $this->assertSame(1, $audit->checklistItems()->count());
     }
 
-    public function test_parcial_sale_en_que_necesitas_corregir(): void
+    public function test_el_soporte_de_la_revision_se_sube_y_se_quita(): void
     {
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 3))
-            ->assertSeeInOrder(['Qué necesitas corregir', 'Parcial', 'Hallazgos registrados por el auditor']);
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+
+        $subido = $this->actingAs($this->auditor)->post(route('auditorias.audits.items.support', [$audit, $fija]), [
+            'file' => UploadedFile::fake()->image('image.jpg'), 'name' => 'Foto de las 10.15.jpg',
+        ], ['Accept' => 'application/json'])->assertOk()->json();
+
+        $this->assertSame('Foto de las 10.15.jpg', $subido['name']);
+        $this->actingAs($this->auditor)->get($subido['url'])->assertOk();
+        $this->actingAs($this->ana)->get($subido['url'])->assertForbidden();
+
+        $this->actingAs($this->auditor)->deleteJson(route('auditorias.support.destroy', $subido['id']))->assertOk();
+        $this->assertSame(0, $fija->files()->count());
+    }
+
+    public function test_los_hallazgos_son_borrador_hasta_finalizar(): void
+    {
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.checklist.save', $audit), [
+            'items' => [['id' => $fija->id, 'result' => 'no_cumple', 'findings' => [
+                $this->finding(),
+                $this->finding(['responsable_id' => $this->auditor->id]), // no es auditado: se descarta
+                $this->finding(['severidad' => 'mayor']),                 // clasificación inválida: se descarta
+            ]]],
+        ])->assertOk();
+
+        $this->assertCount(1, $fija->fresh()->draft_findings);
+        $this->assertSame(0, AuditFinding::count());
+        Notification::assertNothingSent();
+    }
+
+    public function test_para_finalizar_todo_capturado_asistencia_y_hallazgos(): void
+    {
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+        $finalizar = fn (array $data) => $this->actingAs($this->auditor)->postJson(route('auditorias.audits.finalize', $audit), $data);
+
+        $finalizar(['attendance' => [$this->auditor->id, $this->ana->id]])
+            ->assertStatus(422)->assertJsonFragment(['Captura el resultado de cada criterio.']);
+        $finalizar(['items' => [['id' => $fija->id, 'result' => 'cumple']], 'attendance' => [$this->ana->id]])
+            ->assertStatus(422)->assertJsonFragment(['Marca en la lista de asistencia al auditor y al menos a un auditado.']);
+        $finalizar(['items' => [['id' => $fija->id, 'result' => 'parcial']], 'attendance' => [$this->auditor->id, $this->ana->id]])
+            ->assertStatus(422)->assertJsonFragment(['Registra un hallazgo en cada criterio con No cumple o Parcial.']);
+
+        $finalizar(['items' => [['id' => $fija->id, 'result' => 'parcial', 'findings' => [$this->finding()]]], 'attendance' => [$this->auditor->id, $this->ana->id]])
+            ->assertOk();
+
+        $this->assertSame('50 / 100', $audit->fresh()->result);
+        Notification::assertSentTo($this->ana, AuditFindingAssignedNotification::class);
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.checklist.save', $audit), [])->assertStatus(422); // ya no se edita
     }
 
     public function test_no_aplica_no_cuenta_en_la_calificacion(): void
     {
-        // Auditoría 4: cuentan 95 y 89 (promedio 92). Si "No aplica" contara como 0, daría 61.
-        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', 4))
-            ->assertSee('92 / 100')
-            ->assertSee('No aplica');
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.items.store', $audit), ['text' => 'Extintor vigente']);
+        $propio = $audit->checklistItems()->where('source', AuditChecklistItem::SOURCE_AUDITOR)->sole();
+
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.finalize', $audit), [
+            'items' => [['id' => $fija->id, 'result' => 'cumple'], ['id' => $propio->id, 'result' => 'no_aplica']],
+            'attendance' => [$this->auditor->id, $this->ana->id],
+        ])->assertOk();
+
+        $this->assertSame(100, $audit->fresh()->score);
     }
 
-    public function test_hallazgos_marca_los_vencidos_segun_la_fecha(): void
+    public function test_el_resultado_muestra_asistencia_conclusiones_y_hallazgos(): void
     {
-        $this->travelTo('2026-11-03');
-        $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertSee('Vencido');
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.finalize', $audit), [
+            'items' => [['id' => $fija->id, 'result' => 'no_cumple', 'observations' => 'No supo dónde consultarlo.', 'findings' => [$this->finding(['severidad' => 'critico'])]]],
+            'attendance' => [$this->auditor->id, $this->ana->id],
+            'conclusions' => 'Hay que capacitar al equipo.',
+        ])->assertOk();
 
-        $this->travelTo('2026-09-01');
-        $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertDontSee('Vencido');
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.result', $audit))
+            ->assertOk()
+            ->assertSee('0 / 100')
+            ->assertSee('No supo dónde consultarlo.')
+            ->assertSee('Hay que capacitar al equipo.')
+            ->assertSee('Bitácora sin firma')->assertSee('Crítico')
+            ->assertSee('2 de 3 asistieron')->assertSee('No asistió');
     }
 
-    public function test_hallazgos_filtra_por_empresa(): void
+    public function test_los_hallazgos_se_revisan_en_dos_vueltas(): void
     {
-        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['empresa' => 'Vigía']))
-            ->assertSee('Registro de temperatura sin capturar')
-            ->assertDontSee('Bitácora de maniobras sin firma del supervisor');
+        $audit = $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now()]);
+        $service = app(AuditFindingService::class);
+        $finding = $service->register($audit, $this->ana, 'Bitácora sin firma', 'Falta la firma.');
+
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['tab' => 'causas']))->assertDontSee('Bitácora sin firma');
+
+        $service->submitRootCause($finding, $this->ana, 'No sabía.', 'Capacitar.');
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['tab' => 'causas']))
+            ->assertSee('Bitácora sin firma')->assertSee('Revisar causa raíz');
+        $this->actingAs($this->auditor)->post(route('auditorias.findings.review', $finding), ['decision' => 'aprobar'])->assertSessionHas('success');
+
+        $service->submitEvidence($finding->fresh(), $this->ana, [UploadedFile::fake()->create('evidencia.pdf', 10, 'application/pdf')]);
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['tab' => 'evidencias']))
+            ->assertSee('Revisar evidencia')->assertSee('evidencia.pdf');
+        $this->actingAs($this->auditor)->post(route('auditorias.findings.review', $finding), ['decision' => 'aprobar']);
+
+        $this->assertSame(AuditFinding::STATUS_CLOSED, $finding->fresh()->status);
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['seguimiento' => 'cerrada']))->assertSee('Cerrado');
+    }
+
+    public function test_hallazgos_marca_los_vencidos_y_filtra(): void
+    {
+        $audit = $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now()]);
+        app(AuditFindingService::class)->register($audit, $this->ana, 'Hallazgo viejo', 'Detalle');
+        $this->travelTo(Carbon::create(2026, 11, 30, 9, 0));
+
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertSee('Hallazgo viejo')->assertSee('Vencido');
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['empresa' => 'Otra']))->assertDontSee('Hallazgo viejo');
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['q' => 'ana torres']))->assertSee('Hallazgo viejo');
     }
 }
