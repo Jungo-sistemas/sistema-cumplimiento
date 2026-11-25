@@ -26,6 +26,11 @@ use RuntimeException;
  * El supervisor se cruza con su nodo por el correo de la persona asignada: igual, o con el mismo
  * usuario antes de la @ (las cuentas del piloto son @example.com); si no, por nombre.
  *
+ * Archivo de todas las zonas (con zona_id y zona): un supervisor con ratios en dos zonas suma sus
+ * metas del mes (su real del cubo también es de todas sus zonas); los renglones sin supervisor
+ * (NULL) son puestos vacantes y se omiten sin error; la columna "tipo" (ATQ/EC) fija el segmento
+ * del nodo, que decide su ficha (11 nov 2026).
+ *
  * La boleta es de la PERSONA. La base de metas trabaja por puesto (perfil) y pone el nombre de
  * quien lo ocupa hoy, así que trae metas de meses en que esa persona todavía no era la
  * supervisora (p. ej. los meses en que la ratio estaba a nombre de otro supervisor en FTP).
@@ -47,13 +52,21 @@ class ContadoTargetImporter
     {
         $supervisors = $this->supervisors();
 
-        $rows   = [];
-        $values = [];
-        $errors = [];
+        $rows     = [];
+        $values   = [];   // "nodo-mes" => meta (un supervisor con ratios en dos zonas suma las dos)
+        $errors   = [];
+        $segments = [];   // nodo => [mes => atq|ec] según la columna "tipo" (el puesto)
 
         foreach ($this->readCsv($path, self::REQUIRED, $month) as $line => $row) {
             $m    = $row['_month'];
             $meta = KpiValueWriter::parseNumber($row['meta_supervisor']);
+
+            // Metas del puesto sin nadie asignado (supervisor/correo NULL): esa venta cuenta para la zona
+            if (self::isBlank($row['supervisor']) && self::isBlank($row['correo'])) {
+                $rows[] = ['month' => $m, 'supervisor' => '(sin supervisor' . (isset($row['zona']) ? ", {$row['zona']}" : '') . ')', 'meta' => $meta, 'node' => null, 'status' => 'sin_supervisor'];
+                continue;
+            }
+
             $node = $this->match($supervisors, trim($row['correo']), trim($row['supervisor']));
 
             $status = match (true) {
@@ -67,10 +80,35 @@ class ContadoTargetImporter
             } elseif ($status === 'sin_cruce') {
                 $errors[] = "Fila {$line}: {$row['supervisor']} ({$row['correo']}) no corresponde a ningún supervisor del Cascadeo";
             } elseif ($status === 'ok') {
-                $values[] = ['node' => $node, 'month' => $m, 'value' => $meta];
+                $acc = &$values["{$node->id}-{$m}"];
+                $acc ??= ['node' => $node, 'month' => $m, 'value' => 0.0];
+                $acc['value'] += $meta;
+                unset($acc);
             }
 
-            $rows[] = ['month' => $m, 'supervisor' => $row['supervisor'], 'meta' => $meta, 'node' => $node, 'status' => $status];
+            if ($node && in_array($tipo = Str::lower(trim($row['tipo'] ?? '')), ['atq', 'ec'], true)) {
+                $segments[$node->id][$m] = $tipo;
+            }
+
+            $rows[] = ['month' => $m, 'supervisor' => $row['supervisor'] . (isset($row['zona']) ? " ({$row['zona']})" : ''), 'meta' => $meta, 'node' => $node, 'status' => $status];
+        }
+        $values = array_values($values);
+
+        // El segmento del supervisor (qué ficha le toca) es el de su puesto en la base de metas, el
+        // del último mes del archivo. El organigrama lo deduce del cubo y puede diferir con quien
+        // lleva ATQs y estaciones (p. ej. un supervisor EC con más venta de ATQ).
+        $notes = [];
+        foreach ($segments as $nodeId => $byMonth) {
+            ksort($byMonth);
+            $node    = $supervisors->firstWhere('id', $nodeId);
+            $segment = end($byMonth);
+            if ($node->segment !== $segment) {
+                $notes[] = "{$node->name}: su puesto en la base de metas es " . Str::upper($segment) . " y en el Cascadeo estaba " . Str::upper((string) $node->segment)
+                    . ($dryRun ? ' (se corregiría)' : ' (se corrige: cambia su ficha)');
+                if (! $dryRun) {
+                    $node->update(['segment' => $segment]);
+                }
+            }
         }
 
         $run = KpiImportRun::create([
@@ -88,7 +126,12 @@ class ContadoTargetImporter
             $this->targets->save(SupervisorLitrosTargets::CONTADO, $year, $values, $user, $run);
         }
 
-        return ['run' => $run->refresh(), 'rows' => $rows];
+        return ['run' => $run->refresh(), 'rows' => $rows, 'notes' => $notes];
+    }
+
+    private static function isBlank(?string $value): bool
+    {
+        return in_array(Str::upper(trim((string) $value)), ['', 'NULL', 'N/A'], true);
     }
 
     /**
@@ -109,6 +152,11 @@ class ContadoTargetImporter
             $m      = $row['_month'];
             $meta   = KpiValueWriter::parseNumber($row['meta_chofer']);
             $driver = trim($row['chofer']);
+
+            // Choferes de un puesto sin supervisor: no tienen a quién sumarse en el Cascadeo
+            if (self::isBlank($row['supervisor']) && self::isBlank($row['supervisor_correo'])) {
+                continue;
+            }
             $node   = $this->match($supervisors, trim($row['supervisor_correo']), trim($row['supervisor']));
 
             $sup = &$bySup[$row['supervisor']];

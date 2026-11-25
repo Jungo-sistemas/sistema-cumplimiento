@@ -123,7 +123,8 @@ class OrgChartImporter
         $measuredZones = config('cascadeo.zonas_medidas', []);
         $nodes = OrgNode::where('company_id', $companyId)->get()->keyBy('id');
 
-        $zoneIds = $nodes->where('kind', OrgNode::KIND_ZONA)->filter(fn ($n) => in_array($n->external_key, $measuredZones, true))->keys();
+        $all     = in_array('*', $measuredZones, true);   // CASCADEO_ZONAS_MEDIDAS=* : todas las zonas
+        $zoneIds = $nodes->where('kind', OrgNode::KIND_ZONA)->filter(fn ($n) => $all || in_array($n->external_key, $measuredZones, true))->keys();
         $flags   = $nodes->map(fn (OrgNode $n) => match ($n->kind) {
             OrgNode::KIND_ZONA       => $zoneIds->contains($n->id),
             OrgNode::KIND_SUPERVISOR => $zoneIds->contains($n->parent_id),

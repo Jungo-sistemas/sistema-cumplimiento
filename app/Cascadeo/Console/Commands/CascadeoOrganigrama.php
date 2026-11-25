@@ -38,7 +38,8 @@ class CascadeoOrganigrama extends Command
         }
 
         $this->table(['Nodos nuevos', 'Regiones', 'Zonas', 'Supervisores'], [['', $result['created']['region'], $result['created']['zona'], $result['created']['supervisor']]]);
-        $this->line('Zonas medidas (cascadeo.zonas_medidas): ' . (implode(', ', config('cascadeo.zonas_medidas', [])) ?: 'ninguna'));
+        $zones = config('cascadeo.zonas_medidas', []);
+        $this->line('Zonas medidas (cascadeo.zonas_medidas): ' . (in_array('*', $zones, true) ? 'todas (*)' : (implode(', ', $zones) ?: 'ninguna')));
         $this->line("Nodos medidos: {$result['measured']} · fuera del piloto: {$result['unmeasured']}");
         foreach (array_unique($result['notes']) as $note) {
             $this->warn($note);

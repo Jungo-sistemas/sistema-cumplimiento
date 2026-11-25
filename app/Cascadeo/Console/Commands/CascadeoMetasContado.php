@@ -27,6 +27,7 @@ class CascadeoMetasContado extends Command
         'manual'            => 'se conserva la meta capturada',
         'no_era_supervisor' => 'no era el supervisor ese mes (se omite)',
         'sin_cruce'         => 'SIN CRUCE',
+        'sin_supervisor'    => 'puesto sin supervisor (cuenta para la zona)',
         'error'             => 'meta inválida',
     ];
 
@@ -65,6 +66,9 @@ class CascadeoMetasContado extends Command
 
         foreach ($result['run']->errors ?? [] as $error) {
             $this->warn($error);
+        }
+        foreach ($result['notes'] ?? [] as $note) {
+            $this->line("<comment>Segmento:</comment> {$note}");
         }
 
         $run = $result['run'];

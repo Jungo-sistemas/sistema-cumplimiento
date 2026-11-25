@@ -44,7 +44,8 @@ return [
     | estas zonas reciben datos: sus supervisores también, y su región y la
     | dirección se marcan medidas y suman solo estas zonas (litros, utilidad,
     | margen, eficiencia, cartera). Las demás aparecen en el resumen como
-    | "Fuera del piloto". Claves de zona del cubo, separadas por comas: "06-01".
+    | "Fuera del piloto". Claves de zona del cubo, separadas por comas: "06-01";
+    | "*" mide todas las zonas del organigrama (decisión del 11 nov 2026: las 23).
     | Al cambiarla hay que volver a correr cascadeo:organigrama y las cargas.
     |
     */
@@ -139,6 +140,19 @@ return [
     */
 
     'nuevos_todo_el_anio' => true,
+
+    /*
+    | Meta mínima para calificar (decisión del 13 nov 2026). Con una meta del mes
+    | menor a esta, el % no es representativo (fuera de San Nicolás casi no hay
+    | venta a crédito a clientes nuevos: metas de 200–500 L o de 0 daban 1,000 %
+    | o 0 %). El KPI se muestra con su real pero no entra en la calificación; su
+    | peso se reparte entre los demás, como un KPI sin datos. En la vista anual
+    | se compara la meta promedio de los meses que entran.
+    */
+
+    'metas_minimas' => [
+        'litros_nuevos_clientes' => 5000,
+    ],
 
     /*
     |--------------------------------------------------------------------------
