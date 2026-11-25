@@ -47,8 +47,11 @@
                     <div class="cs-contrib-meta">
                         <span>peso {{ number_format($item['weight'], 0) }}</span>
                         <span class="cs-chip cs-{{ Summary::heat($item['pct']) }}" @if($note = Scorecard::boundedNote($item)) title="{{ $note }}" @endif>{{ number_format($item['pct'], 1) }}%{{ $item['bounded'] ? ($item['pct_real'] > $item['pct'] ? ' (tope)' : ' (piso)') : '' }}</span>
-                        <span class="truncate">Real {{ Scorecard::format($item['result'], $item['unit']) }} · Meta {{ Scorecard::format($item['target_cut'], $item['unit']) }}</span>
+                        <span class="truncate">Real {{ Scorecard::format($item['result'], $item['unit']) }} · {{ $node->kind === 'supervisor' && ($item['plan'] ?? null) !== null ? 'Meta operativa' : 'Meta' }} {{ Scorecard::format($item['target_cut'], $item['unit']) }}</span>
                     </div>
+                    @if($node->kind === 'supervisor' && ($item['plan'] ?? null) !== null)
+                        @include('cascadeo.partials.plan-ref', ['plan' => $item['plan'], 'pct' => $item['plan_pct'], 'unit' => $item['unit']])
+                    @endif
                     <span class="block cs-node-{{ Summary::heat($item['pct']) }}">
                         <span class="cs-bar"><span style="width: {{ Summary::barWidth($item['pct']) }}%"></span></span>
                     </span>
@@ -58,6 +61,9 @@
         <p class="cs-foot-note">
             El general es el promedio de los indicadores medidos ponderado por su peso: cada uno aporta
             peso × cumplimiento ÷ {{ number_format($contrib['weight_measured'], 0) }} (peso medido). La suma de los aportes es el general.
+            @if($node->kind === 'supervisor' && $contrib['measured']->contains(fn ($i) => ($i['plan'] ?? null) !== null))
+                Los litros del supervisor se califican contra su meta operativa (Comercial); el plan de la Plataforma KPI se muestra como referencia.
+            @endif
         </p>
     @endif
 
@@ -81,6 +87,9 @@
                                 </span>
                             </div>
                             <span class="cs-bar"><span style="width: {{ Summary::barWidth($person['share']) }}%"></span></span>
+                            @if(($person['plan'] ?? null) !== null)
+                                @include('cascadeo.partials.plan-ref', ['plan' => $person['plan'], 'pct' => $person['plan_pct'], 'unit' => $kpi['unit']])
+                            @endif
                         </li>
                     @endforeach
                     @if($rest = $kpi['rest'])
@@ -93,6 +102,9 @@
                                 </span>
                             </div>
                             <span class="cs-bar"><span style="width: {{ Summary::barWidth($rest['share']) }}%"></span></span>
+                            @if(($rest['plan'] ?? null) !== null)
+                                @include('cascadeo.partials.plan-ref', ['plan' => $rest['plan'], 'pct' => null, 'unit' => $kpi['unit']])
+                            @endif
                             @if($rest['help'])
                                 <p class="mt-1 text-xs" style="color:var(--cs-muted)">{{ $rest['help'] }}</p>
                             @endif

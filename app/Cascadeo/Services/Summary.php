@@ -27,6 +27,9 @@ class Summary
      */
     public function build(User $user, int $year, int $month, bool $annual = false): array
     {
+        // Muchas boletas de los mismos nodos (una por mes para la tendencia): se leen una sola vez
+        $this->scorecard->remember();
+
         $rows = collect();
         $tree = $user->cascadeoRootNodes()
             ->map(fn (OrgNode $root) => $this->branch($root, $year, $month, $annual, 0, $rows))
@@ -57,7 +60,7 @@ class Summary
             // Cumplimiento general de cada mes del año hasta el elegido (en anual: acumulado a cada mes)
             $series = [];
             foreach (range(1, $month) as $m) {
-                $series[$m] = $m === $month ? $card['total'] : $this->scorecard->build($node, $year, $m, $annual)['total'];
+                $series[$m] = $m === $month ? $card['total'] : $this->scorecard->build($node, $year, $m, $annual, withPlan: false)['total'];
             }
             $previous = $series[$month - 1] ?? null;
 
@@ -129,6 +132,9 @@ class Summary
                         'value' => $match['result'],
                         'share' => Scorecard::shareOf($item, $match),
                         'pct'   => $match['pct'],
+                        // Plan de la Plataforma KPI como referencia (solo litros de supervisores)
+                        'plan'     => $match['plan_cut'] ?? null,
+                        'plan_pct' => $match['plan_pct'] ?? null,
                     ] : null;
                 })
                 ->filter()

@@ -96,6 +96,27 @@ class CascadeoScorecardTest extends TestCase
         $this->assertSame('none', Scorecard::status(null)['color']);
     }
 
+    public function test_new_customers_below_the_minimum_target_do_not_score(): void
+    {
+        config(['cascadeo.prorrateo_kpis' => [], 'cascadeo.metas_minimas' => ['litros_nuevos_clientes' => 5000]]);
+
+        // Meta de 300 L y venta de 900 L: daría 300 %, pero la meta es menor al mínimo
+        $this->load($this->supA, 'litros_nuevos_clientes', 300, [0 => 900]);
+        $this->load($this->supA, 'litros_vendidos', 1000, [0 => 900]);
+
+        $card = app(Scorecard::class)->build($this->supA, 2026, 10);
+        $item = $card['items']->firstWhere('key', 'litros_nuevos_clientes');
+
+        $this->assertEquals(900, $item['result']);   // el real se ve
+        $this->assertNull($item['pct']);              // pero no califica
+        $this->assertSame('No califica', $item['tag']);
+        $this->assertSame(90.0, $card['total']);       // el general es solo litros
+
+        // Con meta arriba del mínimo sí califica
+        KpiTarget::where('org_node_id', $this->supA->id)->where('kpi_definition_id', KpiDefinition::where('key', 'litros_nuevos_clientes')->value('id'))->update(['target' => 6000]);
+        $this->assertSame(15.0, app(Scorecard::class)->build($this->supA, 2026, 10)['items']->firstWhere('key', 'litros_nuevos_clientes')['pct']);
+    }
+
     public function test_without_data_every_kpi_is_sin_datos(): void
     {
         $card = app(Scorecard::class)->build($this->supA, 2026, 10);

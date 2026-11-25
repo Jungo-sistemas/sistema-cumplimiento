@@ -46,38 +46,51 @@ class Scorecard
     public const AGG_AVG  = 'promedio';
     public const AGG_LAST = 'ultimo';
 
-    public function build(OrgNode $node, int $year, int $month, bool $annual = false): array
+    /** KPI que lleva el plan de la Plataforma KPI como referencia (SalesPlan). */
+    public const PLAN_KPI = 'litros_vendidos';
+
+    /** Con memoria (resumen): catálogo por perfil y metas/resultados del año completo de cada nodo. */
+    private bool $remember = false;
+    private array $catalogs = [];
+    private array $values = [];
+
+    public function __construct(private SalesPlan $plans) {}
+
+    /**
+     * Guarda en memoria lo que lee para las siguientes boletas de esta instancia. Para pantallas que
+     * calculan muchas boletas de los mismos nodos (el resumen arma la de cada mes para la tendencia);
+     * no se usa donde los datos cambian entre una boleta y otra.
+     */
+    public function remember(): static
     {
-        $catalog = $node->kpiCatalog();
+        $this->remember = true;
+
+        return $this;
+    }
+
+    /**
+     * @param bool $withPlan  calcula el plan de referencia de litros (las boletas de la tendencia no lo usan)
+     */
+    public function build(OrgNode $node, int $year, int $month, bool $annual = false, bool $withPlan = true): array
+    {
+        $catalog = $this->remember
+            ? ($this->catalogs[$node->cascadeoProfile() ?? ''] ??= $node->kpiCatalog())
+            : $node->kpiCatalog();
         $defIds  = $catalog->pluck('kpi_definition_id');
         $months  = $annual ? range(1, $month) : [$month];
 
-        // [definición][mes] => meta
-        $targets = KpiTarget::where('org_node_id', $node->id)
-            ->where('year', $year)
-            ->whereIn('month', $months)
-            ->whereIn('kpi_definition_id', $defIds)
-            ->get()
-            ->groupBy('kpi_definition_id')
-            ->map(fn ($rows) => $rows->mapWithKeys(fn ($t) => [$t->month => (float) $t->target]));
-
-        // [definición][mes] => resultado del último corte (el valor es acumulado desde el día 1)
-        $results = KpiResult::where('org_node_id', $node->id)
-            ->where('year', $year)
-            ->whereIn('month', $months)
-            ->whereIn('kpi_definition_id', $defIds)
-            ->orderByDesc('week')
-            ->get()
-            ->unique(fn ($r) => "{$r->kpi_definition_id}-{$r->month}")
-            ->groupBy('kpi_definition_id')
-            ->map(fn ($rows) => $rows->keyBy('month'));
+        // Con memoria se lee el año completo una vez por nodo; las búsquedas son por mes, así que
+        // los meses de más no estorban
+        [$targets, $results] = $this->remember
+            ? ($this->values["{$node->id}-{$year}"] ??= $this->values($node, $year, range(1, 12), $defIds))
+            : $this->values($node, $year, $months, $defIds);
 
         $objectiveIndex = $catalog->pluck('objective')->filter()->unique()->values()->flip();
 
         $prorated     = config('cascadeo.prorrateo_kpis', []);
         $onlyContado  = $node->kind === OrgNode::KIND_SUPERVISOR && config('cascadeo.litros_supervisor_contado');
 
-        $items = $catalog->map(function ($row) use ($targets, $results, $objectiveIndex, $prorated, $onlyContado, $year, $months, $annual, $node) {
+        $items = $catalog->map(function ($row) use ($targets, $results, $objectiveIndex, $prorated, $onlyContado, $year, $months, $annual, $node, $withPlan) {
             $definition = $row->definition;
             $isFlow     = in_array($definition->key, $prorated, true);
 
@@ -102,6 +115,13 @@ class Scorecard
                 $isCount                               => self::countCompliance($targetCut, $value),
                 default                                => self::compliance($targetCut, $value, $definition->isLowerBetter()),
             };
+            // Meta del mes por debajo del mínimo (cascadeo.metas_minimas): se muestra el real, no califica
+            $minimum      = config('cascadeo.metas_minimas', [])[$definition->key] ?? null;
+            $monthlyMeta  = $agg['target'] !== null ? $agg['target'] / max(1, $annual ? count($agg['months'] ?? []) : 1) : null;
+            $belowMinimum = $minimum !== null && $monthlyMeta !== null && $monthlyMeta < $minimum;
+            if ($belowMinimum) {
+                $pctReal = null;
+            }
             $pct = self::bounded($pctReal);
 
             return [
@@ -114,15 +134,19 @@ class Scorecard
                 'source'          => $row->source,
                 // Aclaración junto al nombre (p. ej. litros del supervisor medidos solo en contado)
                 'tag'             => $tag = match (true) {
+                    $belowMinimum                                                                        => 'No califica',
                     $onlyContado && $definition->key === 'litros_vendidos'                               => 'Solo contado',
                     in_array($definition->key, config('cascadeo.kpis_acumulados', []), true)             => 'Acumulado',
                     $definition->key === 'utilidad_neta' && $node->kind === OrgNode::KIND_SUPERVISOR     => 'Utilidad de operación',
                     $isCeiling                                                                           => 'Incremento máximo',
                     default                                                                              => null,
                 },
-                'tag_help'        => $tag === 'Utilidad de operación'
-                    ? self::TAG_HELP[$tag] . (config('cascadeo.utilidad_supervisores.con_planta') ? '. Incluye su parte de la planta de la zona, por litros' : '. Sin la planta de la zona')
-                    : (self::TAG_HELP[$tag] ?? null),
+                'tag_help'        => match ($tag) {
+                    'Utilidad de operación' => self::TAG_HELP[$tag] . (config('cascadeo.utilidad_supervisores.con_planta') ? '. Incluye su parte de la planta de la zona, por litros' : '. Sin la planta de la zona'),
+                    'No califica'           => 'La meta del mes es menor a ' . number_format((float) $minimum, 0) . ' ' . $definition->unit
+                        . ': con tan poco volumen el porcentaje no es representativo. Se muestra el real, pero no entra en la calificación (su peso se reparte entre los demás indicadores)',
+                    default                 => self::TAG_HELP[$tag] ?? null,
+                },
                 'target_note'     => $row->target_note,
                 'unit'            => $definition->unit,
                 'lower_better'    => $definition->isLowerBetter(),
@@ -141,7 +165,9 @@ class Scorecard
                 'pct_real'        => $pctReal,
                 'bounded'         => $pctReal !== null && $pct !== $pctReal,
                 'status'          => self::status($pct),
-            ];
+            ] + ($withPlan && $definition->key === self::PLAN_KPI
+                ? $this->planFields($node, $year, $months, $annual, $results->get($row->kpi_definition_id))
+                : ['plan' => null]);
         });
 
         $withData    = $items->whereNotNull('pct');
@@ -169,6 +195,84 @@ class Scorecard
             'annual'    => $annual,
             // Vista anual: último mes con algún resultado
             'last_month' => $annual ? $items->pluck('months')->flatten()->filter()->max() : null,
+        ];
+    }
+
+    /**
+     * Metas ([definición][mes] => meta) y resultados del último corte ([definición][mes] => KpiResult;
+     * el valor es acumulado desde el día 1) de un nodo en esos meses.
+     *
+     * @return array{0: Collection, 1: Collection}
+     */
+    private function values(OrgNode $node, int $year, array $months, Collection $defIds): array
+    {
+        $targets = KpiTarget::where('org_node_id', $node->id)
+            ->where('year', $year)
+            ->whereIn('month', $months)
+            ->whereIn('kpi_definition_id', $defIds)
+            ->get()
+            ->groupBy('kpi_definition_id')
+            ->map(fn ($rows) => $rows->mapWithKeys(fn ($t) => [$t->month => (float) $t->target]));
+
+        $results = KpiResult::where('org_node_id', $node->id)
+            ->where('year', $year)
+            ->whereIn('month', $months)
+            ->whereIn('kpi_definition_id', $defIds)
+            ->orderByDesc('week')
+            ->get()
+            ->unique(fn ($r) => "{$r->kpi_definition_id}-{$r->month}")
+            ->groupBy('kpi_definition_id')
+            ->map(fn ($rows) => $rows->keyBy('month'));
+
+        return [$targets, $results];
+    }
+
+    /**
+     * Plan de la Plataforma KPI como referencia del KPI de litros (no califica): el del supervisor
+     * es su parte del plan de la zona (SalesPlan); el de la zona, el plan completo (sirve para el
+     * resto "Sin supervisor asignado"). Se prorratea al corte igual que la meta. En la vista anual
+     * suma los meses que tienen plan y resultado.
+     *
+     * @param  \Illuminate\Support\Collection<int, KpiResult>|null  $results  resultado del último corte por mes
+     * @return array{plan: ?float, plan_cut?: float, plan_result?: ?float, plan_pct?: ?float, plan_status?: array}
+     */
+    private function planFields(OrgNode $node, int $year, array $months, bool $annual, ?Collection $results): array
+    {
+        if (! in_array($node->kind, [OrgNode::KIND_SUPERVISOR, OrgNode::KIND_ZONA], true)) {
+            return ['plan' => null];
+        }
+
+        $plan = $cut = $result = 0.0;
+        $used = $withResult = 0;
+        foreach ($months as $m) {
+            $value = $node->kind === OrgNode::KIND_ZONA
+                ? $this->plans->forZone($node, $year, $m)
+                : ($this->plans->forSupervisor($node, $year, $m)['total'] ?? null);
+            $r = $results?->get($m);
+            if ($value === null || ($annual && ! $r)) {
+                continue;
+            }
+
+            $factor  = $r && $r->week >= 1 ? CutCalendar::prorationFactor($year, $m, $r->week) : 1.0;
+            $plan   += $value;
+            $cut    += $value * $factor;
+            $result += $r ? (float) $r->value : 0.0;
+            $used++;
+            $withResult += $r ? 1 : 0;
+        }
+
+        if ($used === 0) {
+            return ['plan' => null];
+        }
+
+        $pct = $withResult > 0 && $cut > 0 ? round($result / $cut * 100, 1) : null;
+
+        return [
+            'plan'        => round($plan, 2),
+            'plan_cut'    => round($cut, 2),
+            'plan_result' => $withResult > 0 ? round($result, 2) : null,
+            'plan_pct'    => $pct,
+            'plan_status' => self::status(self::bounded($pct)),
         ];
     }
 
@@ -311,7 +415,7 @@ class Scorecard
      * dirección, zonas o regiones que no están en el árbol. Solo aplica a KPIs que se reparten
      * (isAdditive).
      *
-     * @return array{label: string, help: ?string, value: float, share: float}|null
+     * @return array{plan: ?float, label: string, help: ?string, value: float, share: float}|null
      */
     public static function remainder(array $item, Collection $children): ?array
     {
@@ -336,7 +440,14 @@ class Scorecard
         $kind  = $children->first()['node']->kind;
         $money = $item['unit'] === KpiDefinition::UNIT_MONEDA;
 
+        // Plan que no está a nombre de un supervisor (muelles, segmentos sin supervisor con meta)
+        $childPlans = $children->map(fn ($child) => $child['items']->firstWhere('key', $item['key'])['plan_cut'] ?? null)->filter(fn ($v) => $v !== null);
+        $restPlan   = ($item['plan'] ?? null) !== null && $kind === OrgNode::KIND_SUPERVISOR && $childPlans->isNotEmpty()
+            ? round($item['plan_cut'] - $childPlans->sum(), 2)
+            : null;
+
         return [
+            'plan'  => $restPlan,
             'label' => match (true) {
                 $kind === OrgNode::KIND_SUPERVISOR && $money => 'Resto de la zona',
                 $kind === OrgNode::KIND_SUPERVISOR           => 'Sin supervisor asignado',
@@ -473,7 +584,9 @@ class Scorecard
     {
         $names = $node->relationLoaded('users') ? $node->users->pluck('name') : $node->users()->pluck('name');
 
-        return $names->isNotEmpty() ? $names->join(', ') : ($node->responsible ?: $node->name);
+        // Sin persona asignada ni responsable en el organigrama (p. ej. Monclova y Laredo): el
+        // nodo se mide igual y suma hacia arriba, pero no hay a quién nombrar
+        return $names->isNotEmpty() ? $names->join(', ') : ($node->responsible ?: 'Vacante');
     }
 
     /** Nivel con su lugar: "Gerente de zona · San Nicolás", "Supervisor ATQ · Reynosa", "Dirección". */

@@ -92,6 +92,17 @@ trait HasCascadeo
             ->values();
     }
 
+    /**
+     * ¿Ve los litros de los supervisores contra el plan en lugar de contra su meta operativa?
+     * Dirección y región conocen el plan de la Plataforma KPI, no las metas de Comercial
+     * (decisión del 11 nov 2026). Los demás ven la meta y el plan como referencia.
+     */
+    public function cascadeoPlanFirst(): bool
+    {
+        return $this->isKpi()
+            && $this->cascadeoRootNodes()->contains(fn (OrgNode $node) => in_array($node->kind, [OrgNode::KIND_DIRECCION, OrgNode::KIND_REGION], true));
+    }
+
     /** Ids de todos los nodos que el usuario puede ver: sus nodos raíz y todo lo que cuelga de ellos. */
     public function visibleOrgNodeIds(): Collection
     {

@@ -204,6 +204,9 @@
                                                 </div>
                                             @endif
                                         @endif
+                                        @if($card['node']->kind === 'supervisor' && $item['plan'] !== null)
+                                            @include('cascadeo.partials.plan-ref', ['plan' => $item['plan'], 'pct' => $item['plan_pct'], 'unit' => $item['unit']])
+                                        @endif
                                     </td>
                                     <td class="num">
                                         {{ Scorecard::format($item['result'], $item['unit']) }}
@@ -354,6 +357,12 @@
                                                                 $info      = $match
                                                                     ? ['label' => $match['name'], 'result' => Scorecard::format($match['result'], $match['unit']), 'pct' => $match['pct'], 'status' => $match['status']]
                                                                     : ['label' => 'Cumplimiento general', 'result' => $child['total'] !== null ? number_format($child['total'], 1) . '%' : '—', 'pct' => $child['total'], 'status' => $child['status']];
+                                                                // Plan de la Plataforma KPI (litros del supervisor): dirección y región lo ven como el
+                                                                // cumplimiento; los demás, como referencia bajo el resultado.
+                                                                $childPlan = $match && ($match['plan'] ?? null) !== null && $child['node']->kind === 'supervisor';
+                                                                if ($childPlan && $planFirst && $match['plan_pct'] !== null) {
+                                                                    $info = ['label' => preg_replace('/ vs meta$/', '', $match['name']) . ' vs plan', 'pct' => $match['plan_pct'], 'status' => $match['plan_status']] + $info;
+                                                                }
                                                             @endphp
                                                             <tr>
                                                                 <td>
@@ -368,6 +377,9 @@
                                                                     {{ $info['result'] }}
                                                                     @if($match && Scorecard::splitsAmong($item, $children) && ($share = Scorecard::shareOf($item, $match)) !== null)
                                                                         <div class="text-xs" style="color:var(--cs-muted)">{{ number_format($share, 1) }}% del total</div>
+                                                                    @endif
+                                                                    @if($childPlan)
+                                                                        @include('cascadeo.partials.plan-ref', ['plan' => $match['plan'], 'pct' => $planFirst ? null : $match['plan_pct'], 'unit' => $match['unit']])
                                                                     @endif
                                                                 </td>
                                                                 <td class="num cs-cumpl cs-{{ $info['status']['color'] }}">
@@ -398,6 +410,9 @@
                                                                 <td class="num text-sm">
                                                                     {{ Scorecard::format($rest['value'], $item['unit']) }}
                                                                     <div class="text-xs" style="color:var(--cs-muted)">{{ number_format($rest['share'], 1) }}% del total</div>
+                                                                    @if($rest['plan'] !== null)
+                                                                        @include('cascadeo.partials.plan-ref', ['plan' => $rest['plan'], 'pct' => null, 'unit' => $item['unit']])
+                                                                    @endif
                                                                 </td>
                                                                 <td class="num" style="color:var(--cs-muted)">—</td>
                                                                 <td></td>

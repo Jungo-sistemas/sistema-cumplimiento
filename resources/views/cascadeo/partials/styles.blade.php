@@ -68,6 +68,7 @@
     .cs .cs-switch{display:inline-flex;padding:4px;border-radius:12px;background:var(--cs-purple-3);border:1px solid var(--cs-line);}
     .cs .cs-switch a{padding:6px 16px;border-radius:8px;font-size:14px;font-weight:600;color:var(--cs-purple-2);}
     .cs .cs-switch a.on{background:var(--cs-purple-2);color:#fff;}
+    .cs .cs-plan-ref{font-size:11px;font-weight:600;color:var(--cs-purple-2);margin-top:2px;white-space:nowrap;}
     .cs .cs-agg-note{font-size:11px;font-weight:600;color:var(--cs-muted);margin-top:2px;}
     .cs .cs-lever{background:#fff;border:1px solid var(--cs-line);border-radius:12px;padding:12px 14px;}
     .cs .cs-lever-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}

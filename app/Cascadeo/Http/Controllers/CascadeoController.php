@@ -60,6 +60,7 @@ class CascadeoController extends Controller
             'periodLabel' => $period->label(),
             'monthLabel'  => $period->monthLabel(),
             'isRoot'      => $node->id === $request->user()->cascadeoRootNodes()->first()?->id,
+            'planFirst'   => $request->user()->cascadeoPlanFirst(),
         ]);
     }
 }
