@@ -391,7 +391,7 @@
                                                                     @endif
                                                                     @if($childPlan)
                                                                         @include('cascadeo.partials.plan-ref', ['plan' => $match['plan_cut'], 'pct' => null, 'unit' => $match['unit']])
-                                                                        @include('cascadeo.partials.plan-ref', ['label' => 'Meta', 'plan' => $match['target_cut'], 'pct' => $match['pct'], 'unit' => $match['unit']])
+                                                                        @include('cascadeo.partials.plan-ref', ['refLabel' => 'Meta', 'plan' => $match['target_cut'], 'pct' => $match['pct'], 'unit' => $match['unit']])
                                                                     @endif
                                                                 </td>
                                                                 <td class="num cs-cumpl cs-{{ $info['status']['color'] }}">
