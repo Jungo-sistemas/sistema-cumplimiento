@@ -23,7 +23,7 @@ use RuntimeException;
  * Si el usuario ya existe (por correo) solo se liga; no se le cambia el rol ni la contraseña. Los
  * nuevos se crean activos con contraseña al azar: entran con "¿Olvidaste tu contraseña?".
  * Con $localEmails los correos pasan a <usuario>@example.com (ambientes de prueba: el 2FA no
- * manda correo real). Dirección no está en los archivos: se liga a mano.
+ * manda correo real). Dirección no está en los archivos: se liga con cascadeo:ligar.
  */
 class UserProvisioner
 {
@@ -93,20 +93,7 @@ class UserProvisioner
                 if ($isNew) {
                     $created++;
                     if (! $dryRun) {
-                        $user = User::create([
-                            'name'              => $node->responsible,
-                            'email'             => $email,
-                            'password'          => Str::password(20),
-                            'company_id'        => $company->id,
-                            'group_id'          => $company->group_id,
-                            'scope_level'       => 'company',
-                            'role_id'           => $roleId,
-                            'module_access'     => 'cumplimiento',
-                            // Solo el módulo Objetivos del portal (App\Support\PortalModules), donde vive el Cascadeo
-                            'portal_modules'    => ['objetivos'],
-                            'status'            => 'active',
-                            'email_verified_at' => now(),
-                        ]);
+                        $user = self::createUser($node->responsible, $email, $company, $roleId);
                     }
                 } elseif ($user && $user->role?->slug !== config('cascadeo.role')) {
                     $note = trim(($note ? "{$note}; " : '') . "ya existe con rol {$user->role?->slug}: no se le cambia");
@@ -125,6 +112,28 @@ class UserProvisioner
         $dryRun ? $work() : DB::transaction($work);
 
         return ['rows' => $rows, 'created' => $created, 'linked' => $linked];
+    }
+
+    /**
+     * Usuario nuevo del Cascadeo: rol kpi, solo el módulo Objetivos, activo y con contraseña al azar
+     * (entra con "¿Olvidaste tu contraseña?").
+     */
+    public static function createUser(string $name, string $email, Company $company, int $roleId): User
+    {
+        return User::create([
+            'name'              => $name,
+            'email'             => $email,
+            'password'          => Str::password(20),
+            'company_id'        => $company->id,
+            'group_id'          => $company->group_id,
+            'scope_level'       => 'company',
+            'role_id'           => $roleId,
+            'module_access'     => 'cumplimiento',
+            // Solo el módulo Objetivos del portal (App\Support\PortalModules), donde vive el Cascadeo
+            'portal_modules'    => ['objetivos'],
+            'status'            => 'active',
+            'email_verified_at' => now(),
+        ]);
     }
 
     /** @return array<string, string> nombre normalizado => correo (el último renglón de cada persona) */

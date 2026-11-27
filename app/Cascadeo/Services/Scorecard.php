@@ -701,14 +701,14 @@ class Scorecard
     {
         $names = $node->relationLoaded('users') ? $node->users->pluck('name') : $node->users()->pluck('name');
 
-        // Sin persona asignada ni responsable en el organigrama (p. ej. Monclova y Laredo): el
-        // nodo se mide igual y suma hacia arriba, pero no hay a quién nombrar. Una región sin
-        // gerente regional (Administración) no es una vacante: se nombra la región.
+        // Sin persona asignada ni responsable en el organigrama: el nodo se mide igual y suma hacia
+        // arriba. Si por estructura no lleva responsable (Administración, Monclova, Laredo:
+        // cascadeo.sin_responsable) se nombra el nodo; si falta alguien (Centro), "Vacante".
         return match (true) {
-            $names->isNotEmpty()                     => $names->join(', '),
-            (bool) $node->responsible                => $node->responsible,
-            $node->kind === OrgNode::KIND_REGION     => $node->name,
-            default                                  => 'Vacante',
+            $names->isNotEmpty()                                                       => $names->join(', '),
+            (bool) $node->responsible                                                  => $node->responsible,
+            in_array($node->external_key, config('cascadeo.sin_responsable', []), true) => $node->name,
+            default                                                                    => 'Vacante',
         };
     }
 

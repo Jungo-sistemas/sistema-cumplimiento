@@ -73,6 +73,7 @@ class CascadeoServiceProvider extends ServiceProvider
                 Console\Commands\CascadeoMetasNuevos::class,
                 Console\Commands\CascadeoOrganigrama::class,
                 Console\Commands\CascadeoPermisos::class,
+                Console\Commands\CascadeoLigar::class,
                 Console\Commands\CascadeoPlan::class,
                 Console\Commands\CascadeoPlantillaCaptura::class,
                 Console\Commands\CascadeoTemplate::class,

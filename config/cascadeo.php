@@ -119,15 +119,21 @@ return [
     |   por_nivel     KPI => nivel: el responsable de un nodo de ese nivel captura ese KPI en su
     |                 nodo y en los de abajo (el gerente de zona, accidentes e incidentes de sus
     |                 supervisores; la zona, la región y la dirección se suman solas al validar).
+    |                 ATQs/EC nuevos y SLA los capturan dirección y el admin (27 nov).
     |   valida_nivel  los responsables de ese nivel validan todo lo de su rama (dirección: Fede).
+    |                 Lo que ellos mismos capturan en su rama se guarda ya validado.
     |
-    | A personas sin nodo (p. ej. RH para rotación y cobertura, o quien sube los proyectos MDI) se
-    | les da permiso con cascadeo:permisos. El admin de la empresa también valida.
+    | A personas sin nodo (p. ej. RH para rotación y cobertura) se les da permiso con
+    | cascadeo:permisos. Los proyectos MDI llegarán por una conexión automática (pendiente). El
+    | admin de la empresa también valida.
     */
     'captura' => [
         'por_nivel' => [
-            'accidentes' => 'zona',
-            'incidentes' => 'zona',
+            'accidentes'  => 'zona',
+            'incidentes'  => 'zona',
+            'atq_nuevos'  => 'direccion',
+            'ec_nuevas'   => 'direccion',
+            'sla_surtido' => 'direccion',
         ],
         'valida_nivel' => 'direccion',
     ],
@@ -268,6 +274,14 @@ return [
         'ESTE' => 'region_este',
         'SUR'  => 'region_sur',
     ],
+
+    /*
+    | Nodos que no tienen responsable porque así es la estructura, no porque falte alguien (27 nov):
+    | se nombran con el nodo ("Región Administracion", "Zona 08 · Monclova") en vez de "Vacante".
+    | Cualquier otro nodo medido sin persona ligada ni responsable en el organigrama sale como
+    | "Vacante" (p. ej. Región Centro mientras no haya gerente regional). Claves externas del nodo.
+    */
+    'sin_responsable' => ['06-ADMINISTRACION', '06-08', '06-58'],
 
     /*
     |--------------------------------------------------------------------------
