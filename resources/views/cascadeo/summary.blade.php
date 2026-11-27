@@ -100,6 +100,11 @@
         .cs .cs-heatmap .cs-hm-na{background:#fff;color:var(--cs-muted-2);}
         .cs .cs-heatmap .cs-hm-none{font-size:12px;font-weight:600;}
         .cs .cs-heatmap .cs-hm-total{border-right:2px solid var(--cs-line);}
+        .cs .cs-heatmap .cs-hm-who{display:flex;gap:6px;align-items:flex-start;}
+        .cs .cs-hm-toggle{flex:none;width:20px;height:20px;margin-top:1px;border:1px solid var(--cs-line);border-radius:6px;font-size:14px;font-weight:700;line-height:1;color:var(--cs-purple-2);background:var(--cs-purple-3);}
+        .cs .cs-hm-toggle:hover{border-color:var(--cs-purple-4);}
+        .cs .cs-hm-spacer{flex:none;width:20px;}
+        .cs .cs-hm-count{font-weight:400;color:var(--cs-muted);}
         .cs .cs-foot-note{font-size:13px;color:var(--cs-muted);margin-top:12px;}
 
         /* Árbol colapsable y nodo seleccionado */
@@ -239,6 +244,34 @@
         <div class="cs-card">
             <div class="cs-section">
                 <span class="cs-section-title">Mapa de calor: personas × indicadores</span>
+                @php
+                    // Filas en orden del árbol: de cada una, sus ancestros (para ocultarla si se cierra
+                    // alguno) y cuántas personas tiene debajo (las que se pliegan con su botón)
+                    $hmRows = [];
+                    $stack  = [];
+                    foreach ($summary['rows']->values() as $row) {
+                        while ($stack && end($stack)['depth'] >= $row['depth']) {
+                            array_pop($stack);
+                        }
+                        foreach ($stack as $ancestor) {
+                            $hmRows[$ancestor['i']]['below']++;
+                        }
+                        $stack[]  = ['i' => count($hmRows), 'id' => $row['node']->id, 'depth' => $row['depth']];
+                        $hmRows[] = ['row' => $row, 'ancestors' => array_column(array_slice($stack, 0, -1), 'id'), 'below' => 0];
+                    }
+                    // "Solo regiones": se cierran todos los que tienen equipo, menos los de hasta arriba
+                    $minDepth = collect($hmRows)->min(fn ($r) => $r['row']['depth']) ?? 0;
+                    $hmClosable = collect($hmRows)
+                        ->filter(fn ($r) => $r['below'] > 0 && $r['row']['depth'] > $minDepth)
+                        ->map(fn ($r) => $r['row']['node']->id)
+                        ->values();
+                @endphp
+                @if($hmClosable->isNotEmpty())
+                    <div class="cs-tree-actions">
+                        <button type="button" class="cs-link-btn" @click="hmClosed = []">Abrir todo</button>
+                        <button type="button" class="cs-link-btn" @click="hmClosed = @js($hmClosable)" title="Deja ver solo el primer nivel debajo (en dirección: las regiones)">Cerrar todo</button>
+                    </div>
+                @endif
             </div>
             @if(empty($summary['columns']))
                 <div class="cs-notice">
@@ -258,14 +291,32 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach($summary['rows'] as $row)
-                                @php $card = $row['card']; @endphp
-                                <tr>
-                                    <td style="padding-left: {{ 12 + $row['depth'] * 18 }}px">
-                                        <a href="{{ route('cascadeo.show', [$row['node']] + $q) }}" class="hover:underline">
-                                            <span class="cs-hm-name">{{ Scorecard::responsibleName($row['node']) }}</span>
-                                        </a>
-                                        <span class="cs-hm-level">{{ Scorecard::levelWithPlace($row['node']) }}</span>
+                            @foreach($hmRows as ['row' => $row, 'ancestors' => $ancestors, 'below' => $below])
+                                @php $card = $row['card']; $nodeId = $row['node']->id; @endphp
+                                <tr @if($ancestors) x-show="! hmHidden(@js($ancestors))" @endif>
+                                    <td style="padding-left: {{ 12 + ($row['depth'] - $minDepth) * 18 }}px">
+                                        <div class="cs-hm-who">
+                                            @if($below > 0)
+                                                <button type="button" class="cs-hm-toggle"
+                                                        @click="hmToggle({{ $nodeId }})"
+                                                        :aria-expanded="! hmClosed.includes({{ $nodeId }})"
+                                                        :title="(hmClosed.includes({{ $nodeId }}) ? 'Mostrar' : 'Ocultar') + ' a su equipo ({{ $below }})'"
+                                                        x-text="hmClosed.includes({{ $nodeId }}) ? '+' : '−'">−</button>
+                                            @else
+                                                <span class="cs-hm-spacer"></span>
+                                            @endif
+                                            <div class="min-w-0">
+                                                <a href="{{ route('cascadeo.show', [$row['node']] + $q) }}" class="hover:underline">
+                                                    <span class="cs-hm-name">{{ Scorecard::responsibleName($row['node']) }}</span>
+                                                </a>
+                                                <span class="cs-hm-level">
+                                                    {{ Scorecard::levelWithPlace($row['node']) }}
+                                                    @if($below > 0)
+                                                        <span class="cs-hm-count" x-show="hmClosed.includes({{ $nodeId }})" style="display:none">· {{ $below }} debajo</span>
+                                                    @endif
+                                                </span>
+                                            </div>
+                                        </div>
                                     </td>
                                     <td class="cs-hm-total cs-{{ Summary::heat($card['total']) }}">
                                         {{ $card['total'] !== null ? number_format($card['total'], 0) . '%' : 'Sin medir' }}
@@ -315,6 +366,18 @@
                 charts: {},
                 full: false,
                 zoom: 1,
+                // Mapa de calor: ids de las filas cerradas (su equipo no se muestra)
+                hmClosed: [],
+
+                hmToggle(id) {
+                    this.hmClosed = this.hmClosed.includes(id)
+                        ? this.hmClosed.filter((x) => x !== id)
+                        : [...this.hmClosed, id];
+                },
+
+                hmHidden(ancestors) {
+                    return ancestors.some((id) => this.hmClosed.includes(id));
+                },
 
                 init() {
                     this.recenter();
