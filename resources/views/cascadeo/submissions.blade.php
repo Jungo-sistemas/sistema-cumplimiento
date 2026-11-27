@@ -54,78 +54,96 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ route('cascadeo.submissions.store', ['periodo' => $period]) }}" class="space-y-5">
+        {{-- Una sola tabla: cada persona o nivel es un grupo de renglones (su <tbody>), uno por KPI.
+             El buscador filtra por persona, lugar o KPI sin recargar; lo escrito no se pierde. --}}
+        <form method="POST" action="{{ route('cascadeo.submissions.store', ['periodo' => $period]) }}" class="space-y-4"
+              x-data="{ q: '', norm: (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim() }">
             @csrf
-            @foreach($capturable as $entry)
-                @php $node = $entry['node']; @endphp
-                <div class="overflow-hidden rounded-xl bg-white shadow">
-                    <div class="border-b px-5 py-3">
-                        <h2 class="font-semibold text-gray-800">{{ Scorecard::responsibleName($node) }}</h2>
-                        <p class="text-xs text-gray-500">{{ Scorecard::levelWithPlace($node) }}</p>
-                    </div>
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full text-sm">
-                            <thead class="bg-gray-50 text-xs text-gray-500">
-                                <tr>
-                                    <th class="px-4 py-2 text-left font-semibold">KPI</th>
-                                    <th class="px-3 py-2 text-right font-semibold">Meta</th>
-                                    <th class="px-3 py-2 text-right font-semibold">Real validado</th>
-                                    <th class="px-3 py-2 text-left font-semibold">Última captura</th>
-                                    <th class="px-3 py-2 text-left font-semibold">Capturar</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-100">
-                                @foreach($entry['kpis'] as $kpi)
-                                    @php
-                                        $cell   = "{$node->id}-{$kpi->kpi_definition_id}";
-                                        $unit   = $kpi->definition->unit;
-                                        $sub    = $submissions->get($cell);
-                                        $result = $results->get($cell);
-                                    @endphp
-                                    <tr>
-                                        <td class="px-4 py-2">
-                                            <div class="font-medium text-gray-800">{{ $kpi->display_name }}</div>
-                                            <div class="text-xs text-gray-500">
-                                                {{ ucfirst($unit) }}@if($kpi->definition->isLowerBetter()) · menos es mejor @endif
-                                                · 0 es cero (no lo dejes vacío si fue cero)
-                                            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="text-xs text-gray-500">
+                    {{ $capturable->count() }} {{ $capturable->count() === 1 ? 'persona o nivel' : 'personas o niveles' }}.
+                    0 es cero: no lo dejes vacío si fue cero. Vacío = no se cambia.
+                </p>
+                @if($capturable->count() > 5)
+                    <input type="search" x-model="q" placeholder="Buscar persona, zona o KPI" aria-label="Buscar persona, zona o KPI"
+                           class="w-72 rounded-md border-gray-300 px-3 py-1.5 text-sm focus:border-brand focus:ring-brand">
+                @endif
+            </div>
+
+            <div class="overflow-x-auto rounded-xl bg-white shadow">
+                <table class="min-w-full text-sm">
+                    <thead class="sticky top-0 z-10 bg-gray-50 text-xs text-gray-500">
+                        <tr>
+                            <th class="px-4 py-2 text-left font-semibold">Persona / nivel</th>
+                            <th class="px-3 py-2 text-left font-semibold">KPI</th>
+                            <th class="px-3 py-2 text-right font-semibold">Meta</th>
+                            <th class="px-3 py-2 text-right font-semibold">Real validado</th>
+                            <th class="px-3 py-2 text-left font-semibold">Última captura</th>
+                            <th class="px-3 py-2 text-left font-semibold">Capturar</th>
+                        </tr>
+                    </thead>
+                    @foreach($capturable as $entry)
+                        @php
+                            $node   = $entry['node'];
+                            $who    = Scorecard::responsibleName($node);
+                            $level  = Scorecard::levelWithPlace($node);
+                            $search = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::ascii($who . ' ' . $level . ' ' . $entry['kpis']->pluck('display_name')->join(' ')));
+                        @endphp
+                        <tbody class="border-t border-gray-200" data-search="{{ $search }}" x-show="! q || $el.dataset.search.includes(norm(q))">
+                            @foreach($entry['kpis'] as $kpi)
+                                @php
+                                    $cell   = "{$node->id}-{$kpi->kpi_definition_id}";
+                                    $unit   = $kpi->definition->unit;
+                                    $sub    = $submissions->get($cell);
+                                    $result = $results->get($cell);
+                                @endphp
+                                <tr @class(['border-t border-gray-100' => ! $loop->first])>
+                                    @if($loop->first)
+                                        <td class="px-4 py-2 align-top" rowspan="{{ $entry['kpis']->count() }}">
+                                            <div class="font-medium text-gray-800">{{ $who }}</div>
+                                            <div class="text-xs text-gray-500">{{ $level }}</div>
                                         </td>
-                                        <td class="px-3 py-2 text-right">{{ $fmt($targets->get($cell)?->target, $unit) }}</td>
-                                        <td class="px-3 py-2 text-right">{{ $fmt($result?->value, $unit) }}</td>
-                                        <td class="px-3 py-2">
-                                            @if($sub)
-                                                <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $badge[$sub->status][1] }}">{{ $badge[$sub->status][0] }}</span>
-                                                <span class="ml-1">{{ $fmt($sub->value, $unit) }}</span>
-                                                @if($sub->status === 'rechazado' && $sub->review_note)
-                                                    <div class="mt-0.5 text-xs text-red-700">Motivo: {{ $sub->review_note }} ({{ $sub->reviewedBy?->name }})</div>
-                                                @endif
-                                            @else
-                                                <span class="text-gray-400">—</span>
+                                    @endif
+                                    <td class="px-3 py-2">
+                                        <div class="text-gray-800">{{ $kpi->display_name }}</div>
+                                        <div class="text-xs text-gray-500">{{ ucfirst($unit) }}@if($kpi->definition->isLowerBetter()) · menos es mejor @endif</div>
+                                    </td>
+                                    <td class="px-3 py-2 text-right whitespace-nowrap">{{ $fmt($targets->get($cell)?->target, $unit) }}</td>
+                                    <td class="px-3 py-2 text-right whitespace-nowrap">{{ $fmt($result?->value, $unit) }}</td>
+                                    <td class="px-3 py-2">
+                                        @if($sub)
+                                            <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $badge[$sub->status][1] }}">{{ $badge[$sub->status][0] }}</span>
+                                            <span class="ml-1 whitespace-nowrap">{{ $fmt($sub->value, $unit) }}</span>
+                                            @if($sub->status === 'rechazado' && $sub->review_note)
+                                                <div class="mt-0.5 text-xs text-red-700">Motivo: {{ $sub->review_note }} ({{ $sub->reviewedBy?->name }})</div>
                                             @endif
-                                        </td>
-                                        <td class="px-3 py-2">
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <input type="text" inputmode="decimal" name="values[{{ $node->id }}][{{ $kpi->kpi_definition_id }}]"
-                                                       value="{{ old("values.{$node->id}.{$kpi->kpi_definition_id}") }}" @disabled($isClosed)
-                                                       aria-label="{{ Scorecard::responsibleName($node) }} · {{ $kpi->display_name }}"
-                                                       class="w-28 rounded-md border-gray-300 px-2 py-1 text-right text-sm focus:border-brand focus:ring-brand disabled:bg-gray-100">
-                                                <input type="text" name="notes[{{ $node->id }}][{{ $kpi->kpi_definition_id }}]" maxlength="500"
-                                                       value="{{ old("notes.{$node->id}.{$kpi->kpi_definition_id}") }}" @disabled($isClosed)
-                                                       placeholder="Nota (opcional)" aria-label="Nota"
-                                                       class="w-48 rounded-md border-gray-300 px-2 py-1 text-sm focus:border-brand focus:ring-brand disabled:bg-gray-100">
-                                            </div>
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            @endforeach
+                                        @else
+                                            <span class="text-gray-400">—</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-3 py-2">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <input type="text" inputmode="decimal" name="values[{{ $node->id }}][{{ $kpi->kpi_definition_id }}]"
+                                                   value="{{ old("values.{$node->id}.{$kpi->kpi_definition_id}") }}" @disabled($isClosed)
+                                                   aria-label="{{ $who }} · {{ $kpi->display_name }}"
+                                                   class="w-28 rounded-md border-gray-300 px-2 py-1 text-right text-sm focus:border-brand focus:ring-brand disabled:bg-gray-100">
+                                            <input type="text" name="notes[{{ $node->id }}][{{ $kpi->kpi_definition_id }}]" maxlength="500"
+                                                   value="{{ old("notes.{$node->id}.{$kpi->kpi_definition_id}") }}" @disabled($isClosed)
+                                                   placeholder="Nota (opcional)" aria-label="Nota · {{ $who }} · {{ $kpi->display_name }}"
+                                                   class="w-48 rounded-md border-gray-300 px-2 py-1 text-sm focus:border-brand focus:ring-brand disabled:bg-gray-100">
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    @endforeach
+                </table>
+            </div>
 
             @unless($isClosed)
-                <div class="flex justify-end">
-                    <button type="submit" class="inline-flex items-center rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">
+                {{-- Pegado abajo: con muchas filas el botón queda a la vista --}}
+                <div class="pointer-events-none sticky bottom-4 flex justify-end">
+                    <button type="submit" class="pointer-events-auto inline-flex items-center rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white shadow-lg hover:bg-brand-dark">
                         {{ $direct ? 'Guardar' : 'Mandar a validar' }}
                     </button>
                 </div>
