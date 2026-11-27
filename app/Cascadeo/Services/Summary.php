@@ -103,7 +103,7 @@ class Summary
         $entry['children'] = $node->children()
             ->where('is_active', true)
             ->orderByDesc('is_measured')
-            ->orderBy('id')
+            ->inTreeOrder()
             ->get()
             ->filter(fn (OrgNode $child) => $this->allowed === null || isset($this->allowed[$child->id]))
             ->map(fn (OrgNode $child) => $this->branch($child, $year, $month, $annual, $depth + 1, $rows))

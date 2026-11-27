@@ -71,7 +71,8 @@ class CaptureRights
             $add($permission->node ? $this->subtree($permission->node) : $this->allNodes($user), $permission->definition ? [$permission->definition->key] : null);
         }
 
-        return $out->sortKeys();
+        // Orden del árbol (por id) con Región Administración y sus zonas al final
+        return $out->sortBy(fn ($entry, $id) => [OrgNode::atEnd((int) $id), (int) $id]);
     }
 
     public function canCapture(User $user, OrgNode $node, int $definitionId): bool

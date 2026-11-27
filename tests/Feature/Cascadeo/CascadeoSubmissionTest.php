@@ -217,6 +217,20 @@ class CascadeoSubmissionTest extends TestCase
         $this->assertSame('Nombre Real', \App\Cascadeo\Services\Scorecard::responsibleName($this->dir->fresh()));
     }
 
+    public function test_nodes_in_al_final_go_last_in_tree_and_lists(): void
+    {
+        // La región de setUp se creó primero; marcada al final, queda detrás de una creada después
+        $este = $this->node($this->dir, OrgNode::KIND_REGION, 'Región Este', '06-ESTE');
+        $zonaEste = $this->node($este, OrgNode::KIND_ZONA, 'Zona 30', '06-30');
+        config(['cascadeo.al_final' => ['06-CENTRO']]);
+
+        $this->assertSame([$este->id, $this->region->id], $this->dir->children()->inTreeOrder()->pluck('id')->all());
+        $this->assertSame(1, OrgNode::atEnd($this->supA));   // lo de abajo también
+        $this->assertSame(0, OrgNode::atEnd($zonaEste));
+
+        $this->assertSame(['Región Este', 'Región Centro'], $this->fede->cascadeoZoneOptions()->keys()->all());
+    }
+
     public function test_a_person_without_node_captures_what_the_command_allows(): void
     {
         $rh = $this->user('kpi', null);

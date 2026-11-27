@@ -484,7 +484,7 @@ class Scorecard
         return $node->children()
             ->measured()
             ->with('users:id,name')
-            ->orderBy('id')
+            ->inTreeOrder()
             ->get()
             ->map(fn (OrgNode $child) => $this->build($child, $year, $month, $annual));
     }

@@ -284,6 +284,12 @@ return [
     'sin_responsable' => ['06-ADMINISTRACION', '06-08', '06-58'],
 
     /*
+    | Nodos que van hasta el final, con todo lo que tienen debajo, en el árbol, el mapa de calor, el
+    | desglose, los selectores de zona y las pantallas y el Excel de captura (27 nov). Claves externas.
+    */
+    'al_final' => ['06-ADMINISTRACION'],
+
+    /*
     |--------------------------------------------------------------------------
     | Palancas medidas que no se muestran
     |--------------------------------------------------------------------------

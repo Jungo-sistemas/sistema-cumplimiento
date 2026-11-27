@@ -50,6 +50,40 @@ class OrgNode extends Model
     }
 
     /**
+     * Ids de los nodos que van al final del árbol y de las listas (cascadeo.al_final: Región
+     * Administración) con todo lo que tienen debajo. Una vez por petición.
+     *
+     * @return array<int, int>
+     */
+    public static function lastIds(): array
+    {
+        return once(fn () => self::whereIn('external_key', config('cascadeo.al_final', []))
+            ->get()
+            ->flatMap(fn (self $node) => $node->subtreeIds())
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all());
+    }
+
+    /** Orden del árbol y de las listas: por id, con los de cascadeo.al_final hasta abajo. */
+    public function scopeInTreeOrder($query)
+    {
+        $id = $query->getModel()->qualifyColumn('id');
+        if ($last = self::lastIds()) {
+            $query->orderByRaw("case when {$id} in (" . implode(',', $last) . ') then 1 else 0 end');
+        }
+
+        return $query->orderBy($id);
+    }
+
+    /** Para ordenar colecciones igual que inTreeOrder(): 1 si va al final. */
+    public static function atEnd(self|int $node): int
+    {
+        return in_array($node instanceof self ? $node->id : $node, self::lastIds(), true) ? 1 : 0;
+    }
+
+    /**
      * Claves externas ("06-01") de las zonas medidas. Región y dirección suman solo estas zonas:
      * en el piloto, sus números son los de San Nicolás y no los de todo su territorio.
      *

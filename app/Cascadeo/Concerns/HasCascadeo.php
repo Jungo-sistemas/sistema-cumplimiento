@@ -121,7 +121,7 @@ trait HasCascadeo
             ->where('kind', OrgNode::KIND_ZONA)
             ->measured()
             ->with(['parent', 'users:id,name'])
-            ->orderBy('id')
+            ->inTreeOrder()
             ->get();
 
         return $zones->count() > 1 ? $zones->groupBy(fn (OrgNode $zone) => $zone->parent?->name ?? '') : collect();

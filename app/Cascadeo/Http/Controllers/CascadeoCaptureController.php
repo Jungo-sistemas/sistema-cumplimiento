@@ -91,6 +91,8 @@ class CascadeoCaptureController extends Controller
             'scopes'      => OrgNode::measured()->where('company_id', $company->id)
                 ->whereIn('kind', [OrgNode::KIND_REGION, OrgNode::KIND_ZONA])
                 ->orderBy('external_key')->get(['id', 'kind', 'name', 'external_key'])
+                // Región Administración y sus zonas al final (cascadeo.al_final)
+                ->sortBy(fn (OrgNode $n) => [OrgNode::atEnd($n), $n->external_key])->values()
                 ->groupBy('kind'),
         ]);
     }
@@ -336,7 +338,7 @@ class CascadeoCaptureController extends Controller
         $nodes = OrgNode::where('company_id', $company->id)
             ->measured()
             ->with('users:id,name')
-            ->orderBy('id')
+            ->inTreeOrder()
             ->get()
             ->groupBy(fn (OrgNode $node) => $node->cascadeoProfile());
 

@@ -77,11 +77,11 @@ class CaptureWorkbookTemplate
             self::SCOPE_ZONE   => collect([$node]),
             self::SCOPE_REGION => $all->where('kind', OrgNode::KIND_ZONA)->where('parent_id', $node->id),
             default            => $all->where('kind', OrgNode::KIND_ZONA),
-        })->sortBy('external_key')->values();
+        })->sortBy(fn (OrgNode $zone) => [OrgNode::atEnd($zone), $zone->external_key])->values();   // Administración al final
         $regions = match ($scope) {
             self::SCOPE_ZONE   => collect(),
             self::SCOPE_REGION => collect([$node]),
-            default            => $all->where('kind', OrgNode::KIND_REGION)->sortBy('name')->values(),
+            default            => $all->where('kind', OrgNode::KIND_REGION)->sortBy(fn (OrgNode $r) => [OrgNode::atEnd($r), $r->name])->values(),
         };
 
         $book = new Spreadsheet();
