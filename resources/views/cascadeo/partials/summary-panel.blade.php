@@ -33,7 +33,19 @@
         @endforeach
     </div>
 
-    <span class="cs-label-upper mt-4">De dónde salen sus puntos</span>
+    <span class="cs-label-upper cs-label-info mt-4">
+        De dónde salen sus puntos
+        @if($contrib['measured']->isNotEmpty())
+            <x-cascadeo.info label="Cómo se calcula el general">
+                El general es el promedio de los indicadores medidos ponderado por su peso: cada uno aporta
+                peso × cumplimiento ÷ {{ number_format($contrib['weight_measured'], 0) }} (peso medido). La suma de los aportes es el general.
+                Cada indicador califica a lo más {{ number_format((float) config('cascadeo.cumplimiento.tope', 150), 0) }} %.
+                @if($contrib['measured']->contains(fn ($i) => ($i['basis'] ?? 'meta') === 'plan'))
+                    Los litros se califican contra el plan de la Plataforma KPI; la meta operativa de sus supervisores se muestra como referencia.
+                @endif
+            </x-cascadeo.info>
+        @endif
+    </span>
     @if($contrib['measured']->isEmpty())
         <p class="text-sm" style="color:var(--cs-muted)">Aún no tiene indicadores con meta y resultado en el periodo.</p>
     @else
@@ -46,7 +58,8 @@
                     </div>
                     <div class="cs-contrib-meta">
                         <span>peso {{ number_format($item['weight'], 0) }}</span>
-                        <span class="cs-chip cs-{{ Summary::heat($item['pct']) }}" @if($note = Scorecard::boundedNote($item)) title="{{ $note }}" @endif>{{ number_format($item['pct'], 1) }}%{{ $item['bounded'] ? ($item['pct_real'] > $item['pct'] ? ' (tope)' : ' (piso)') : '' }}</span>
+                        {{-- Topado o con piso: solo el % que califica; el real queda en el título --}}
+                        <span class="cs-chip cs-{{ Summary::heat($item['pct']) }}" @if($note = Scorecard::boundedNote($item)) title="{{ $note }}" @endif>{{ number_format($item['pct'], 1) }}%</span>
                         <span class="truncate">Real {{ Scorecard::format($item['result'], $item['unit']) }} · {{ ($item['basis'] ?? 'meta') === 'plan' ? 'Plan' : 'Meta' }} {{ Scorecard::format($item['target_cut'], $item['unit']) }}</span>
                     </div>
                     @if($item['operative'] ?? null)
@@ -61,18 +74,19 @@
                 </li>
             @endforeach
         </ul>
-        <p class="cs-foot-note">
-            El general es el promedio de los indicadores medidos ponderado por su peso: cada uno aporta
-            peso × cumplimiento ÷ {{ number_format($contrib['weight_measured'], 0) }} (peso medido). La suma de los aportes es el general.
-            @if($contrib['measured']->contains(fn ($i) => ($i['basis'] ?? 'meta') === 'plan'))
-                Los litros se califican contra el plan de la Plataforma KPI; la meta operativa de sus supervisores se muestra como referencia.
-            @endif
-        </p>
     @endif
 
     @if($row['team'] ?? [])
-        <span class="cs-label-upper mt-4">Aporte de su equipo</span>
-        <p class="mb-2 text-sm" style="color:var(--cs-muted)">Qué parte de su resultado pone cada persona a su cargo.</p>
+        <span class="cs-label-upper cs-label-info mt-4">
+            Aporte de su equipo
+            <x-cascadeo.info label="Qué es el aporte de su equipo">
+                Qué parte de su resultado pone cada persona a su cargo: su resultado y qué % es del total. El resto es
+                lo que no está a nombre de nadie del equipo (en la zona: planta, ajustes, ventas sin supervisor).
+                @if($card['annual'] ?? false)
+                    Vista anual: cada quien suma los meses en que tiene meta y resultado, así que el resto también recoge los meses que no coinciden.
+                @endif
+            </x-cascadeo.info>
+        </span>
         @foreach($row['team'] as $kpi)
             <details class="cs-team" @if($loop->first) open @endif>
                 <summary>
@@ -116,16 +130,31 @@
                 </ul>
             </details>
         @endforeach
-        @if($card['annual'] ?? false)
-            <p class="cs-foot-note">Vista anual: cada quien suma los meses en que tiene meta y resultado, así que el resto también recoge los meses que no coinciden.</p>
-        @endif
     @endif
 
     @if($contrib['unmeasured']->isNotEmpty())
-        <span class="cs-label-upper mt-4">Sin medir ({{ number_format($contrib['unmeasured']->sum('weight'), 0) }} pts)</span>
-        <p class="text-sm" style="color:var(--cs-muted)">
-            {{ $contrib['unmeasured']->map(fn ($i) => $i['name'] . ' (' . number_format($i['weight'], 0) . ')')->join(' · ') }}
-        </p>
+        @php
+            // Por qué no cuenta cada uno en el periodo
+            $why = fn ($i) => match (true) {
+                ($i['status']['label'] ?? null) === 'No se mide' => 'todavía no se mide',
+                ($i['tag'] ?? null) === 'No califica'            => 'la meta del mes es menor al mínimo para calificar',
+                $i['target'] === null && $i['result'] === null   => 'sin meta ni resultado',
+                $i['target'] === null                            => 'sin meta',
+                $i['result'] === null                            => 'sin resultado',
+                default                                          => 'sin datos',
+            };
+        @endphp
+        <span class="cs-label-upper cs-label-info mt-4">
+            Sin medir ({{ number_format($contrib['unmeasured']->sum('weight'), 0) }} pts)
+            <x-cascadeo.info label="Por qué no se miden">
+                Están en su ficha pero no cuentan en el general de este periodo: su peso se reparte entre los medidos.
+                <ul>
+                    @foreach($contrib['unmeasured'] as $i)
+                        <li><strong>{{ $i['name'] }}</strong> ({{ number_format($i['weight'], 0) }} pts): {{ $why($i) }}.</li>
+                    @endforeach
+                </ul>
+            </x-cascadeo.info>
+        </span>
     @endif
 
     @if($series->count() > 1)

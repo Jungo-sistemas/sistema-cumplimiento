@@ -52,6 +52,13 @@
     @media (max-width:780px){.cs .cs-detail-grid{grid-template-columns:1fr;}}
     .cs .cs-detail td{background:var(--cs-bg);padding:14px 20px 16px 54px;}
     .cs .cs-label-upper{display:block;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--cs-muted-2);margin-bottom:6px;}
+    /* Explicación detrás de una "i" (x-cascadeo.info): la burbuja ocupa el ancho del título */
+    .cs .cs-label-info{position:relative;display:flex;align-items:center;gap:6px;}
+    .cs .cs-info{display:inline-flex;}
+    .cs .cs-info-btn{width:17px;height:17px;border-radius:50%;border:1.5px solid var(--cs-muted-2);color:var(--cs-muted);background:#fff;font:italic 700 11px/1 Georgia,'Times New Roman',serif;display:inline-flex;align-items:center;justify-content:center;cursor:help;}
+    .cs .cs-info-btn:hover,.cs .cs-info-btn[aria-expanded="true"]{border-color:var(--cs-purple-2);color:var(--cs-purple-2);}
+    .cs .cs-info-pop{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:70;background:#fff;border:1px solid var(--cs-line);border-radius:10px;box-shadow:0 10px 28px rgba(39,0,82,.16);padding:10px 12px;max-height:60vh;overflow-y:auto;font-size:12.5px;font-weight:400;line-height:1.45;letter-spacing:normal;text-transform:none;color:var(--cs-text);}
+    .cs .cs-info-pop ul{margin:6px 0 0;padding-left:16px;list-style:disc;}
     .cs .cs-levers{margin:0 0 16px;padding-left:18px;list-style:disc;font-size:13.5px;line-height:1.6;}
     .cs .cs-cumpl{font-weight:700;white-space:nowrap;}
     .cs .cs-cumpl-inner{display:inline-flex;align-items:center;gap:6px;}
