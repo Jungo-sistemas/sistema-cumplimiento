@@ -167,6 +167,15 @@
         .cs .cs-zone-panel legend{display:flex;justify-content:space-between;width:100%;font-size:12px;font-weight:600;color:var(--cs-muted);text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px;}
         .cs .cs-zone-panel label{display:flex;align-items:center;gap:8px;font-size:14px;padding:3px 0;color:var(--cs-ink);}
         .cs .cs-zone-actions{position:sticky;bottom:-12px;display:flex;justify-content:space-between;align-items:center;background:#fff;padding:8px 0 2px;border-top:1px solid var(--cs-line);}
+
+        /* Menú de descarga del árbol */
+        .cs .cs-export-menu{width:300px;padding:6px;}
+        .cs .cs-export-menu button{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:9px 10px;border-radius:8px;}
+        .cs .cs-export-menu button:hover:not(:disabled){background:var(--cs-purple-3);}
+        .cs .cs-export-menu button:disabled{opacity:.5;cursor:wait;}
+        .cs .cs-export-menu strong{font-size:14px;color:var(--cs-purple-2);}
+        .cs .cs-export-menu span{font-size:12px;color:var(--cs-muted);line-height:1.35;}
+        .cs .cs-export-menu p{padding:4px 10px 6px;}
     </style>
 
     <div class="cs mx-auto max-w-[1200px] py-6" x-data="csSummary" @cs-select.window="select($event.detail)" @keydown.escape.window="selected !== null ? selected = null : (full && toggleFull())">
@@ -225,6 +234,23 @@
                         <button type="button" @click="setZoom(zoom + 0.1)" :disabled="zoom >= 1.5" title="Acercar" aria-label="Acercar">+</button>
                     </div>
                     <button type="button" class="cs-btn" @click="toggleFull()" x-text="full ? 'Salir de pantalla completa' : 'Pantalla completa'">Pantalla completa</button>
+                    {{-- Foto del árbol (partials/tree-export) --}}
+                    <details class="cs-zone-filter" x-ref="exportMenu" @click.outside="$el.open = false">
+                        <summary class="cs-btn" :aria-busy="exporting !== null">
+                            <span x-text="exporting ?? 'Descargar'">Descargar</span>
+                        </summary>
+                        <div class="cs-zone-panel cs-export-menu">
+                            <button type="button" @click="exportTree('png')" :disabled="exporting !== null">
+                                <strong>Imagen (PNG)</strong>
+                                <span>El árbol como se ve ahora: ramas abiertas y cerradas.</span>
+                            </button>
+                            <button type="button" @click="exportTree('pdf')" :disabled="exporting !== null">
+                                <strong>PDF por ramas</strong>
+                                <span>Todo el árbol abierto, en páginas carta. Si una rama no cabe, va su nivel inmediato y cada equipo en su página.</span>
+                            </button>
+                            <p x-show="exportError" x-text="exportError" class="text-xs" style="display:none;color:var(--cs-danger)"></p>
+                        </div>
+                    </details>
                 </div>
             </div>
             <div class="cs-tree" x-ref="tree" @wheel="wheelZoom($event)">
@@ -357,6 +383,16 @@
         </aside>
     </div>
 
+    @include('cascadeo.partials.tree-export', [
+        'exportInfo' => [
+            'title'  => 'Resumen del Cascadeo · Árbol de cumplimiento',
+            'period' => $annual ? "Vista anual: acumulado {$span} " . substr($period, 0, 4) : "Periodo evaluado: {$periodLabel}",
+            'zones'  => $zoneIds
+                ? (count($zoneIds) === 1 ? 'Zona ' : 'Zonas ') . $zoneOptions->flatten()->whereIn('id', $zoneIds)->map(fn ($z) => Scorecard::placeLabel($z))->join(', ', ' y ')
+                : null,
+            'file'   => 'arbol-cascadeo-' . $period . ($annual ? '-anual' : '') . ($zoneIds ? '-zonas' : ''),
+        ],
+    ])
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script>
         // Resumen del Cascadeo: nodo seleccionado en el árbol y gráfica de tendencia de su panel
@@ -366,6 +402,23 @@
                 charts: {},
                 full: false,
                 zoom: 1,
+                // Foto del árbol: texto del avance mientras se genera (null = libre)
+                exporting: null,
+                exportError: null,
+
+                async exportTree(kind) {
+                    this.exportError = null;
+                    const ul = this.$refs.tree.querySelector(':scope > ul');
+                    try {
+                        await window.csTreeExport[kind](ul, (text) => this.exporting = text);
+                        this.$refs.exportMenu.open = false;
+                    } catch (error) {
+                        console.error(error);
+                        this.exportError = error.message || 'No se pudo generar el archivo.';
+                    } finally {
+                        this.exporting = null;
+                    }
+                },
                 // Mapa de calor: ids de las filas cerradas (su equipo no se muestra)
                 hmClosed: [],
 
