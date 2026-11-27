@@ -161,6 +161,62 @@ class CascadeoSubmissionTest extends TestCase
         $this->assertNull($this->stored($this->supA, 'accidentes'));
     }
 
+    public function test_direction_captures_new_customers_and_sla_and_it_counts_at_once(): void
+    {
+        // Dirección: ATQs/EC nuevos en su nodo y SLA en su rama (27 nov); accidentes no
+        $capturable = app(CaptureRights::class)->capturable($this->fede);
+        $this->assertEqualsCanonicalizing(['atq_nuevos', 'ec_nuevas'], $capturable[$this->dir->id]['kpis']->pluck('definition.key')->all());
+        $this->assertEqualsCanonicalizing(['sla_surtido'], $capturable[$this->supA->id]['kpis']->pluck('definition.key')->all());
+        $this->assertNotContains('sla_surtido', $capturable[$this->dir->id]['kpis']->pluck('definition.key')->all());
+
+        $this->actingAs($this->fede)->get(route('cascadeo.submissions.index', ['periodo' => '2026-10']))
+            ->assertOk()->assertSee('cuenta en la boleta de inmediato')->assertSee('Guardar');
+
+        // Lo que captura quien valida esa rama se guarda ya validado, a su nombre
+        $this->actingAs($this->fede)->post(route('cascadeo.submissions.store', ['periodo' => '2026-10']), ['values' => [
+            $this->dir->id  => [$this->def('atq_nuevos') => '44'],
+            $this->supA->id => [$this->def('sla_surtido') => '96.5', $this->def('accidentes') => '5'],   // accidentes no le toca
+        ]])->assertSessionHas('success', 'Se guardaron 2 valores: ya cuentan en la boleta.');
+
+        $this->assertSame(44.0, $this->stored($this->dir, 'atq_nuevos'));
+        $this->assertSame(96.5, $this->stored($this->supA, 'sla_surtido'));
+        $this->assertNull($this->stored($this->supA, 'accidentes'));
+        $this->assertSame(0, KpiResultSubmission::where('status', 'pendiente')->count());
+        $this->assertSame($this->fede->id, KpiResultSubmission::where('status', 'validado')->value('reviewed_by'));
+
+        // El gerente de zona sigue mandando a validar
+        $this->actingAs($this->gerente)->get(route('cascadeo.submissions.index', ['periodo' => '2026-10']))
+            ->assertSee('Mandar a validar')->assertDontSee('SLA');
+    }
+
+    public function test_link_command_names_direction_and_vacancies(): void
+    {
+        $centro = $this->node($this->dir, OrgNode::KIND_REGION, 'Región CENTRO', '06-CENTRO-2');
+        $admin  = $this->node($this->dir, OrgNode::KIND_REGION, 'Región Administracion', '06-ADMINISTRACION');
+        $laredo = $this->node($admin, OrgNode::KIND_ZONA, 'Zona 58 · Laredo', '06-58');
+
+        // Falta alguien: Vacante. Sin responsable por estructura: el nombre del nodo.
+        $this->assertSame('Vacante', \App\Cascadeo\Services\Scorecard::responsibleName($centro));
+        $this->assertSame('Región Administracion', \App\Cascadeo\Services\Scorecard::responsibleName($admin));
+        $this->assertSame('Zona 58 · Laredo', \App\Cascadeo\Services\Scorecard::responsibleName($laredo));
+
+        // Usuario nuevo: necesita nombre; se crea kpi, solo Objetivos, y se liga
+        $this->artisan('cascadeo:ligar', ['correo' => 'nueva.dir@example.com', 'nodo' => '06'])->assertFailed();
+        $this->artisan('cascadeo:ligar', ['correo' => 'nueva.dir@example.com', 'nodo' => '06', '--nombre' => 'Persona De Prueba'])
+            ->expectsOutputToContain('El nodo también tiene a')
+            ->assertSuccessful();
+        $user = User::where('email', 'nueva.dir@example.com')->first();
+        $this->assertSame('kpi', $user->role->slug);
+        $this->assertSame(['objetivos'], $user->portal_modules);
+        $this->assertTrue($user->orgNodes()->where('cascadeo_org_nodes.id', $this->dir->id)->exists());
+
+        // Existente kpi: le actualiza el nombre; --quitar lo desliga
+        $this->artisan('cascadeo:ligar', ['correo' => $this->fede->email, 'nodo' => (string) $this->dir->id, '--nombre' => 'Nombre Real'])->assertSuccessful();
+        $this->assertSame('Nombre Real', $this->fede->fresh()->name);
+        $this->artisan('cascadeo:ligar', ['correo' => 'nueva.dir@example.com', 'nodo' => '06', '--quitar' => true])->assertSuccessful();
+        $this->assertSame('Nombre Real', \App\Cascadeo\Services\Scorecard::responsibleName($this->dir->fresh()));
+    }
+
     public function test_a_person_without_node_captures_what_the_command_allows(): void
     {
         $rh = $this->user('kpi', null);

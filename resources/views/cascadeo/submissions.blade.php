@@ -22,7 +22,11 @@
                 <h1 class="text-2xl font-semibold text-brand">Mis capturas</h1>
                 <p class="mt-1 text-sm text-gray-500">
                     {{ $periodLabel }} · Reales del mes de los KPIs que te toca capturar.
-                    Lo que mandes queda <strong>por validar</strong> y cuenta en la boleta cuando se valide.
+                    @if($direct)
+                        Lo que guardes <strong>cuenta en la boleta de inmediato</strong> (tú validas esta rama).
+                    @else
+                        Lo que mandes queda <strong>por validar</strong> y cuenta en la boleta cuando se valide.
+                    @endif
                 </p>
             </div>
             <form method="GET">
@@ -66,7 +70,7 @@
                                     <th class="px-4 py-2 text-left font-semibold">KPI</th>
                                     <th class="px-3 py-2 text-right font-semibold">Meta</th>
                                     <th class="px-3 py-2 text-right font-semibold">Real validado</th>
-                                    <th class="px-3 py-2 text-left font-semibold">Tu última captura</th>
+                                    <th class="px-3 py-2 text-left font-semibold">Última captura</th>
                                     <th class="px-3 py-2 text-left font-semibold">Capturar</th>
                                 </tr>
                             </thead>
@@ -122,7 +126,7 @@
             @unless($isClosed)
                 <div class="flex justify-end">
                     <button type="submit" class="inline-flex items-center rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark">
-                        Mandar a validar
+                        {{ $direct ? 'Guardar' : 'Mandar a validar' }}
                     </button>
                 </div>
             @endunless

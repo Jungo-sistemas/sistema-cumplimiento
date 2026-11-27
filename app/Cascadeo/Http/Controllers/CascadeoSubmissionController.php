@@ -16,7 +16,8 @@ use Illuminate\Http\Request;
 /**
  * Captura con validación (25 nov 2026): "Mis capturas" para quien captura reales sin ser admin
  * (gerentes de zona, RH, proyectos) y "Por validar" para quien valida (dirección, admin). Ver
- * CaptureRights. Lo capturado aquí no cuenta en la boleta hasta que se valida.
+ * CaptureRights. Lo capturado aquí no cuenta en la boleta hasta que se valida, salvo lo que
+ * captura quien puede validarlo (dirección en su rama): eso se valida al guardar.
  */
 class CascadeoSubmissionController extends Controller
 {
@@ -46,6 +47,8 @@ class CascadeoSubmissionController extends Controller
             'results'     => $results,
             'submissions' => $submissions,
             'isClosed'    => KpiPeriodClosure::isMonthClosed($company, $period->year, $period->month),
+            // Dirección valida lo de su rama: lo que captura se guarda directo
+            'direct'      => $this->rights->isValidator($user),
             'periods'     => $period->options(),
             'period'      => $period->key(),
             'periodLabel' => $period->label(),
@@ -68,6 +71,7 @@ class CascadeoSubmissionController extends Controller
 
         $errors = [];
         $saved  = 0;
+        $direct = [];
         foreach ((array) $request->input('values', []) as $nodeId => $kpis) {
             $entry = $capturable->get((int) $nodeId);
             foreach ((array) $kpis as $definitionId => $raw) {
@@ -93,10 +97,14 @@ class CascadeoSubmissionController extends Controller
                 }
 
                 $note = trim((string) $request->input("notes.{$nodeId}.{$definitionId}")) ?: null;
-                KpiResultSubmission::updateOrCreate(
+                $submission = KpiResultSubmission::updateOrCreate(
                     $keys + ['status' => KpiResultSubmission::PENDING],
                     ['value' => $value, 'note' => $note, 'submitted_by' => $user->id]
                 );
+                // Quien puede validarla (dirección en su rama) no se la manda a sí mismo: se guarda directo
+                if ($this->rights->canValidate($user, $submission)) {
+                    $direct[] = $submission;
+                }
                 $saved++;
             }
         }
@@ -105,9 +113,21 @@ class CascadeoSubmissionController extends Controller
             return redirect($back)->withInput()->with('capture_errors', $errors);
         }
 
-        return redirect($back)->with('success', $saved
-            ? "Se mandaron {$saved} valores a validar. Cuentan en la boleta cuando se validen."
-            : 'No hubo cambios que mandar.');
+        $direct = collect($direct);
+        if ($direct->isNotEmpty()) {
+            $result = $this->rights->approve($direct->each->load('node', 'submittedBy'), $user);
+            if ($result['errors']) {
+                return redirect($back)->with('capture_errors', $result['errors']);
+            }
+        }
+        $pending = $saved - $direct->count();
+
+        return redirect($back)->with('success', match (true) {
+            $saved === 0       => 'No hubo cambios que mandar.',
+            $pending === 0     => "Se guardaron {$saved} valores: ya cuentan en la boleta.",
+            $direct->isEmpty() => "Se mandaron {$saved} valores a validar. Cuentan en la boleta cuando se validen.",
+            default            => "Se guardaron {$direct->count()} valores (ya cuentan) y {$pending} quedaron por validar.",
+        });
     }
 
     public function validations(Request $request)
