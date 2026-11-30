@@ -35,7 +35,11 @@ class TarjetaClaraController extends Controller
     ) {
         $user = $request->user();
         $accounts = $data->accounts($user);
-        $options = $data->options($accounts);
+
+        // Cuentas que no se pueden consultar (credenciales vencidas o faltantes, desactivadas):
+        // salen en el selector deshabilitadas, con el motivo, y no entran en "Todas".
+        $blocked = $accounts->mapWithKeys(fn ($a) => [$a->id => $sync->blockedReason($a)])->filter()->all();
+        $options = $data->options($accounts) + ['blocked' => $blocked];
         $filters = $summary->filtersFrom($request, $options);
 
         $view = [
@@ -46,6 +50,8 @@ class TarjetaClaraController extends Controller
             'needsSelection' => $filters['empresas'] === null,
             // Credenciales por vencer y llamadas del mes: asunto de administración.
             'warnings'      => $user->isAdmin() ? $warnings->for($accounts) : null,
+            // Importar el Excel histórico de Clara (ClaraImportController): solo administradores.
+            'canImport'     => $user->isAdmin() && $accounts->isNotEmpty(),
         ];
 
         // Hasta que se elige una empresa (o "Todas") no se consulta ni se actualiza nada.
@@ -55,13 +61,15 @@ class TarjetaClaraController extends Controller
             ]);
         }
 
-        $selected = is_array($filters['empresas']) ? $accounts->whereIn('id', $filters['empresas'])->values() : $accounts;
+        $selected = is_array($filters['empresas'])
+            ? $accounts->whereIn('id', $filters['empresas'])->values()
+            : $accounts->reject(fn ($a) => isset($blocked[$a->id]))->values();
         $updating = $this->refreshIfDue($selected, $sync, $user->id);
 
         // Una sola empresa se actualiza aquí mismo: se recarga su estado y el periodo con datos.
         if ($selected->count() === 1) {
             $selected->first()->refresh();
-            $view['options'] = $data->options($accounts);
+            $view['options'] = $data->options($accounts) + ['blocked' => $blocked];
         }
 
         $rows = $data->rows($selected, $filters);

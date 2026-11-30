@@ -5,13 +5,18 @@
     agreguen opciones nuevas).
 
     <x-multi-select name="empresas" :options="[1 => 'Videnci', 2 => 'IBPME']" :selected="[1]"
+                    :disabled="[2 => 'Credenciales vencidas']"
                     all-value="todas" placeholder="Selecciona empresas…" all-label="Todas las empresas"
                     :unit="['empresa', 'empresas']" />
+
+    disabled: [valor => motivo] de opciones que se ven pero no se pueden elegir (en gris, con el
+    motivo); "Seleccionar todas" y "todas" no las incluyen.
 --}}
 @props([
     'name',
     'options'     => [],
     'selected'    => [],
+    'disabled'    => [],
     'allValue'    => null,
     'placeholder' => 'Selecciona…',
     'allLabel'    => 'Todas',
@@ -19,19 +24,27 @@
 ])
 
 @php
-    $items = collect($options)->map(fn ($label, $value) => ['value' => (string) $value, 'label' => $label])->values();
+    $items = collect($options)->map(fn ($label, $value) => [
+        'value'    => (string) $value,
+        'label'    => $label,
+        'disabled' => array_key_exists($value, $disabled),
+        'hint'     => $disabled[$value] ?? null,
+    ])->values();
+    $selectable = $items->reject(fn ($i) => $i['disabled'])->pluck('value');
+    $initial = array_values(array_intersect(array_map('strval', (array) $selected), $selectable->all()));
 @endphp
 
 <div x-data="{
         open: false,
         search: '',
         items: @js($items),
-        selected: @js(array_map('strval', (array) $selected)),
+        selected: @js($initial),
+        get selectable() { return this.items.filter(i => ! i.disabled) },
         get filtered() {
             const q = this.search.trim().toLowerCase();
             return q ? this.items.filter(i => i.label.toLowerCase().includes(q)) : this.items;
         },
-        get allSelected() { return this.items.length > 0 && this.selected.length === this.items.length },
+        get allSelected() { return this.selectable.length > 0 && this.selected.length === this.selectable.length },
         get label() {
             if (! this.selected.length) return @js($placeholder);
             if (this.allSelected) return @js($allLabel);
@@ -79,17 +92,22 @@
         </div>
 
         <div class="flex items-center justify-between px-3 py-2 text-xs font-semibold">
-            <button type="button" @click="selected = items.map(i => i.value)" class="text-brand hover:underline">Seleccionar todas</button>
+            <button type="button" @click="selected = selectable.map(i => i.value)" class="text-brand hover:underline">Seleccionar todas</button>
             <button type="button" @click="selected = []" class="text-gray-500 hover:underline">Quitar todas</button>
         </div>
 
         <ul class="max-h-64 overflow-y-auto py-1">
             <template x-for="item in filtered" :key="item.value">
                 <li>
-                    <label class="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-gray-50">
-                        <input type="checkbox" class="rounded border-gray-300 text-brand focus:ring-brand"
-                               :checked="selected.includes(item.value)" @change="toggle(item.value)">
-                        <span x-text="item.label"></span>
+                    <label class="flex items-center gap-2 px-3 py-1.5"
+                           :class="item.disabled ? 'cursor-not-allowed text-gray-400' : 'cursor-pointer hover:bg-gray-50'"
+                           :title="item.hint ?? ''">
+                        <input type="checkbox" class="rounded border-gray-300 text-brand focus:ring-brand disabled:bg-gray-100"
+                               :checked="selected.includes(item.value)" :disabled="item.disabled" @change="toggle(item.value)">
+                        <span class="min-w-0 flex-1">
+                            <span class="block truncate" x-text="item.label"></span>
+                            <span x-show="item.hint" class="block text-xs text-red-500" x-text="item.hint"></span>
+                        </span>
                     </label>
                 </li>
             </template>
@@ -97,7 +115,7 @@
         </ul>
 
         <div class="flex items-center justify-between border-t border-gray-100 p-2">
-            <span class="text-xs text-gray-500" x-text="selected.length + ' de ' + items.length"></span>
+            <span class="text-xs text-gray-500" x-text="selected.length + ' de ' + selectable.length"></span>
             <button type="button" @click="apply($event)" :disabled="! selected.length"
                     class="rounded-md bg-brand px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-40">
                 Aplicar

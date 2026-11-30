@@ -76,6 +76,13 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
         ->where('section', '[a-z-]+')
         ->name('coming-soon');
 
+    // Tarjeta Clara › importar el Excel de transacciones del portal (solo administradores, ver ClaraImportController).
+    Route::prefix('tarjeta-clara/importar')->name('tarjeta-clara.import.')->group(function () {
+        Route::post('/', [\App\Http\Controllers\ClaraImportController::class, 'preview'])->name('preview');
+        Route::post('/confirmar', [\App\Http\Controllers\ClaraImportController::class, 'store'])->name('store');
+        Route::post('/cancelar', [\App\Http\Controllers\ClaraImportController::class, 'cancel'])->name('cancel');
+    });
+
     /*
     |--------------------------------------------------------------------------
     | Superadmin

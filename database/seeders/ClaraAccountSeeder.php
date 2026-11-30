@@ -51,6 +51,18 @@ class ClaraAccountSeeder extends Seeder
         'videnci'                             => ['Videnci', 'VIDENCI'],                                             // id 18
     ];
 
+    /**
+     * Cómo aparece cada cuenta en la columna "Empresa" del Excel del portal de Clara. Solo se
+     * ponen si la cuenta todavía no tiene equivalencias (las que se guardan al importar se respetan).
+     */
+    private const EXCEL_ALIASES = [
+        'Mercantil Distribuidora' => ['MDI'],
+        'IBPME'                   => ['IBPME'],
+        'Propane Services'        => ['PROPANE'],
+        'Videnci'                 => ['VIDENCI'],
+        'Transportes Migar'       => ['MIGAR'],
+    ];
+
     public function run(ClaraCredentialImporter $importer): void
     {
         // Primero las empresas que faltaban (no toca las que ya existen).
@@ -84,6 +96,11 @@ class ClaraAccountSeeder extends Seeder
             // La cuenta se identifica por su razón social en Clara: si aquí cambia su empresa, la
             // cuenta (con sus transacciones) se mueve en lugar de duplicarse.
             $account = ClaraAccount::firstOrNew(['name' => $name]);
+            $account->fill(['company_id' => $company->id, 'is_active' => true]);
+            if (empty($account->excel_aliases) && isset(self::EXCEL_ALIASES[$name])) {
+                $account->excel_aliases = self::EXCEL_ALIASES[$name];
+            }
+            $account->save();
             $account->fill(['company_id' => $company->id, 'is_active' => true])->save();
             $created++;
 
