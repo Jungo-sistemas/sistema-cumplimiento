@@ -46,7 +46,7 @@ class ClaraAccountSeeder extends Seeder
         'super_servicio_54'                   => ['Super Servicio 54', 'GASOLINERA SUPER SERVICIOS'],                // nueva (ClaraCompanySeeder)
         'terminal_almacen_logistica'          => ['Terminal Almacén Logística', 'ALCOM'],                            // id 1
         'terrenos_vigia'                      => ['Terrenos Vigía', 'Terrenos Vigia'],                               // id 12
-        'transportes_migar'                   => ['Transportes Migar', 'TRANSPORTES MIGAR'],                         // id 25 (no confundir con MIGAR CAPITAL, id 13)
+        'transportes_migar'                   => ['Transportes Migar', 'MIGAR CAPITAL'],                             // en producción no existe TRANSPORTES MIGAR (30-nov-2026)
         'veritas_energia'                     => ['Veritas Energía', 'VERITAS ENERGÍA (KIWI GAS)'],                  // id 14
         'videnci'                             => ['Videnci', 'VIDENCI'],                                             // id 18
     ];
@@ -81,10 +81,10 @@ class ClaraAccountSeeder extends Seeder
                 continue;
             }
 
-            $account = ClaraAccount::updateOrCreate(
-                ['company_id' => $company->id, 'name' => $name],
-                ['is_active' => true],
-            );
+            // La cuenta se identifica por su razón social en Clara: si aquí cambia su empresa, la
+            // cuenta (con sus transacciones) se mueve en lugar de duplicarse.
+            $account = ClaraAccount::firstOrNew(['name' => $name]);
+            $account->fill(['company_id' => $company->id, 'is_active' => true])->save();
             $created++;
 
             if (! $credentialsPath) {
