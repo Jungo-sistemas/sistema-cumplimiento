@@ -2,6 +2,7 @@
 
 use App\Cascadeo\Http\Controllers\CascadeoCaptureController;
 use App\Cascadeo\Http\Controllers\CascadeoController;
+use App\Cascadeo\Http\Controllers\CascadeoImportLogController;
 use App\Cascadeo\Http\Controllers\CascadeoSubmissionController;
 use App\Cascadeo\Http\Controllers\CascadeoSummaryController;
 use Illuminate\Support\Facades\Route;
@@ -35,6 +36,9 @@ Route::middleware(['web', 'auth', 'license.active', 'kpi.restrict', 'module.acce
         Route::post('/cerrar', [CascadeoCaptureController::class, 'close'])->name('close');
         Route::post('/reabrir', [CascadeoCaptureController::class, 'reopen'])->name('reopen');
     });
+
+    // Bitácora de cargas y lo que tiene cada mes por fuente (solo admin)
+    Route::get('/cascadeo/cargas', [CascadeoImportLogController::class, 'index'])->name('cascadeo.imports.index');
 
     // Captura con validación: quien captura reales sin ser admin, y quien los valida (CaptureRights)
     Route::get('/cascadeo/mis-capturas', [CascadeoSubmissionController::class, 'index'])->name('cascadeo.submissions.index');

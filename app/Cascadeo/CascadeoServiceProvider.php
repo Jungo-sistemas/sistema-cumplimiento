@@ -47,6 +47,9 @@ class CascadeoServiceProvider extends ServiceProvider
                         $user->canManageCascadeo()
                             ? $item('Captura de KPIs', 'cascadeo.capture.index', 'clipboard', request()->routeIs('cascadeo.capture.*'))
                             : null,
+                        $user->canManageCascadeo()
+                            ? $item('Cargas', 'cascadeo.imports.index', 'clock', request()->routeIs('cascadeo.imports.*'))
+                            : null,
                         // Quien captura reales sin ser admin (gerente de zona, RH…): queda por validar
                         ! $user->canManageCascadeo() && $rights->capturable($user)->isNotEmpty()
                             ? $item('Mis capturas', 'cascadeo.submissions.index', 'clipboard', request()->routeIs('cascadeo.submissions.*'))
@@ -74,6 +77,7 @@ class CascadeoServiceProvider extends ServiceProvider
                 Console\Commands\CascadeoOrganigrama::class,
                 Console\Commands\CascadeoPermisos::class,
                 Console\Commands\CascadeoLigar::class,
+                Console\Commands\CascadeoCierre::class,
                 Console\Commands\CascadeoPlan::class,
                 Console\Commands\CascadeoPlantillaCaptura::class,
                 Console\Commands\CascadeoTemplate::class,
