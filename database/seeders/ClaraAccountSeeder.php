@@ -46,7 +46,7 @@ class ClaraAccountSeeder extends Seeder
         'super_servicio_54'                   => ['Super Servicio 54', 'GASOLINERA SUPER SERVICIOS'],                // nueva (ClaraCompanySeeder)
         'terminal_almacen_logistica'          => ['Terminal Almacén Logística', 'ALCOM'],                            // id 1
         'terrenos_vigia'                      => ['Terrenos Vigía', 'Terrenos Vigia'],                               // id 12
-        'transportes_migar'                   => ['Transportes Migar', 'TRANSPORTES MIGAR'],                         // id 25 (no confundir con MIGAR CAPITAL, id 13)
+        'transportes_migar'                   => ['Transportes Migar', 'MIGAR CAPITAL'],                             // en producción no existe TRANSPORTES MIGAR (30-nov-2026)
         'veritas_energia'                     => ['Veritas Energía', 'VERITAS ENERGÍA (KIWI GAS)'],                  // id 14
         'videnci'                             => ['Videnci', 'VIDENCI'],                                             // id 18
     ];
@@ -101,6 +101,7 @@ class ClaraAccountSeeder extends Seeder
                 $account->excel_aliases = self::EXCEL_ALIASES[$name];
             }
             $account->save();
+            $account->fill(['company_id' => $company->id, 'is_active' => true])->save();
             $created++;
 
             if (! $credentialsPath) {
