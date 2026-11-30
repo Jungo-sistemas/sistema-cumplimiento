@@ -89,6 +89,15 @@
             </div>
         @endif
 
+        @if($pending->isNotEmpty())
+            <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                <strong>{{ $pending->count() }} {{ $pending->count() === 1 ? 'real capturado por un gerente espera' : 'reales capturados por gerentes esperan' }} validación</strong>
+                en {{ $periodLabel }}: van marcados en su celda.
+                Si escribes un valor en esa celda (aquí o con el Excel), la captura pendiente se cierra como reemplazada y quien la capturó ve el motivo.
+                <a href="{{ route('cascadeo.validations.index') }}" class="font-semibold underline">Ir a Por validar</a>
+            </div>
+        @endif
+
         {{-- Estado del mes + plantilla --}}
         <div class="grid gap-4 lg:grid-cols-2">
             <div class="rounded-xl bg-white p-5 shadow">
@@ -240,6 +249,12 @@
                                                     @if($view === 'metas' && $target)
                                                         <div class="mt-0.5 text-right text-[10px] {{ $target->origin === 'manual' ? 'text-brand' : 'text-gray-400' }}">
                                                             {{ $target->originLabel() }}
+                                                        </div>
+                                                    @endif
+                                                    @if($sub = $pending->get($cell))
+                                                        <div class="mt-0.5 w-32 rounded bg-amber-100 px-1.5 py-0.5 text-right text-[10px] font-semibold text-amber-800"
+                                                             title="Capturó {{ $sub->submittedBy?->name ?? '—' }}{{ $sub->note ? ' · ' . $sub->note : '' }}. Si escribes un valor aquí, esta captura se cierra como reemplazada.">
+                                                            Por validar: {{ $fmt((float) $sub->value) }}
                                                         </div>
                                                     @endif
                                                 </td>

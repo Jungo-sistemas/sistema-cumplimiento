@@ -6,8 +6,10 @@ use App\Cascadeo\Models\KpiImportRun;
 use App\Cascadeo\Models\KpiPeriodClosure;
 use App\Cascadeo\Models\KpiProfileKpi;
 use App\Cascadeo\Models\KpiResult;
+use App\Cascadeo\Models\KpiResultSubmission;
 use App\Cascadeo\Models\KpiTarget;
 use App\Cascadeo\Models\OrgNode;
+use App\Cascadeo\Services\CaptureRights;
 use App\Cascadeo\Services\CaptureWorkbookImporter;
 use App\Cascadeo\Services\CaptureWorkbookTemplate;
 use App\Cascadeo\Services\KpiCsvImporter;
@@ -74,7 +76,18 @@ class CascadeoCaptureController extends Controller
             ->where('year', $period->year)->where('month', $period->month)
             ->first();
 
+        // Reales capturados por gerentes que esperan validación en este mes: se marcan en su celda
+        $pending = $view === self::VIEW_RESULTS
+            ? KpiResultSubmission::with('submittedBy:id,name')
+                ->whereIn('org_node_id', $nodeIds)
+                ->where('year', $period->year)->where('month', $period->month)
+                ->where('status', KpiResultSubmission::PENDING)
+                ->get()
+                ->keyBy(fn ($s) => "{$s->org_node_id}-{$s->kpi_definition_id}")
+            : collect();
+
         return view('cascadeo.capture', [
+            'pending'     => $pending,
             'company'     => $company,
             'view'        => $view,
             'companies'   => $request->user()->cascadeoCompanies(),
@@ -97,7 +110,7 @@ class CascadeoCaptureController extends Controller
         ]);
     }
 
-    public function save(Request $request, KpiValueWriter $writer)
+    public function save(Request $request, KpiValueWriter $writer, CaptureRights $rights)
     {
         $company = $this->company($request);
         $period  = Period::fromRequest($request);
@@ -157,12 +170,15 @@ class CascadeoCaptureController extends Controller
         ]);
 
         $counts = $writer->save($this->onlyChanges($entries), KpiTarget::ORIGIN_MANUAL, $request->user(), $run);
+        // Capturas por validar de las celdas que el admin acaba de escribir: quedan reemplazadas
+        $closed = $rights->supersede($run, $request->user());
 
         $redirect = $this->safeRedirect($request->input('redirect_to')) ?? $back;
 
         return redirect($redirect)->with('success', sprintf(
-            'Captura de %s guardada: %d metas, %d resultados, %d borrados.',
-            $period->label(), $counts['targets'], $counts['results'], $counts['deleted']
+            'Captura de %s guardada: %d metas, %d resultados, %d borrados.%s',
+            $period->label(), $counts['targets'], $counts['results'], $counts['deleted'],
+            $closed ? " {$closed} " . ($closed === 1 ? 'captura por validar quedó reemplazada' : 'capturas por validar quedaron reemplazadas') . ' (quien capturó ve el motivo).' : ''
         ));
     }
 

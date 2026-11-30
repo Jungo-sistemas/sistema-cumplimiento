@@ -217,6 +217,32 @@ class CascadeoSubmissionTest extends TestCase
         $this->assertSame('Nombre Real', \App\Cascadeo\Services\Scorecard::responsibleName($this->dir->fresh()));
     }
 
+    public function test_admin_direct_capture_replaces_a_pending_submission(): void
+    {
+        $this->actingAs($this->gerente)->post(route('cascadeo.submissions.store', ['periodo' => '2026-10']), ['values' => [
+            $this->supA->id => [$this->def('accidentes') => '3'],
+        ]]);
+        $admin = $this->user('admin', null);
+
+        // En Captura de KPIs la celda va marcada y arriba sale el aviso
+        $this->actingAs($admin)->get(route('cascadeo.capture.index', ['periodo' => '2026-10', 'empresa' => $this->company->id]))
+            ->assertOk()
+            ->assertSee('espera validación')
+            ->assertSee('Por validar: 3');
+
+        // El admin escribe directo otro valor: manda el suyo y la pendiente se cierra con motivo
+        $this->actingAs($admin)->post(route('cascadeo.capture.save'), [
+            'periodo' => '2026-10', 'empresa' => $this->company->id,
+            'values'  => [$this->supA->id => [$this->def('accidentes') => ['resultado' => '2']]],
+        ])->assertSessionHas('success', fn ($m) => str_contains($m, 'quedó reemplazada'));
+
+        $submission = KpiResultSubmission::first();
+        $this->assertSame('rechazado', $submission->status);
+        $this->assertStringContainsString('El admin capturó directo este real: 2', $submission->review_note);
+        $this->assertSame(2.0, $this->stored($this->supA, 'accidentes'));
+        $this->assertTrue(app(CaptureRights::class)->pendingFor($this->fede)->isEmpty());
+    }
+
     public function test_nodes_in_al_final_go_last_in_tree_and_lists(): void
     {
         // La región de setUp se creó primero; marcada al final, queda detrás de una creada después

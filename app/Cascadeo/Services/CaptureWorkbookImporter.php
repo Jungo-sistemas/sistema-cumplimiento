@@ -115,6 +115,11 @@ class CaptureWorkbookImporter
 
         if (! $errors && ! $dryRun && $entries) {
             $this->writer->save($entries, KpiTarget::ORIGIN_MANUAL, $user, $run);
+            // Capturas por validar de esas mismas celdas: las reemplaza el Excel
+            if ($closed = app(CaptureRights::class)->supersede($run, $user)) {
+                $this->warnings[] = "{$closed} " . ($closed === 1 ? 'captura por validar quedó reemplazada' : 'capturas por validar quedaron reemplazadas')
+                    . ' por este Excel (se cerraron con motivo; quien capturó lo ve en "Mis capturas").';
+            }
         }
 
         return ['run' => $run->refresh(), 'results' => $results, 'warnings' => array_values(array_unique($this->warnings))];

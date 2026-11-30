@@ -171,6 +171,46 @@ class CaptureRights
         return ['validated' => $validated, 'errors' => $errors];
     }
 
+    /**
+     * Capturas pendientes que quedan sin efecto porque el admin escribió directo ese real (en
+     * "Captura de KPIs" o con el Excel): se cierran como rechazadas, con motivo, para que una
+     * validación posterior no pise lo del admin. Quien capturó ve el motivo en "Mis capturas".
+     *
+     * @param KpiImportRun $run la corrida que escribió los reales
+     * @return int cuántas se cerraron
+     */
+    public function supersede(KpiImportRun $run, ?User $admin): int
+    {
+        $pending = KpiResultSubmission::where('status', KpiResultSubmission::PENDING)->get();
+        if ($pending->isEmpty()) {
+            return 0;
+        }
+
+        $cell    = fn ($row) => "{$row->org_node_id}-{$row->kpi_definition_id}-{$row->year}-{$row->month}";
+        $written = KpiResult::with('definition')
+            ->where('import_run_id', $run->id)
+            ->where('week', KpiResult::WEEK_MONTHLY)
+            ->whereIn('org_node_id', $pending->pluck('org_node_id')->unique())
+            ->get()
+            ->keyBy($cell);
+
+        $closed = 0;
+        foreach ($pending as $submission) {
+            if (! $result = $written->get($cell($submission))) {
+                continue;
+            }
+            $submission->update([
+                'status'      => KpiResultSubmission::REJECTED,
+                'reviewed_by' => $admin?->id,
+                'reviewed_at' => now(),
+                'review_note' => 'El admin capturó directo este real: ' . Scorecard::format((float) $result->value, $result->definition->unit) . '. Tu captura ya no aplica.',
+            ]);
+            $closed++;
+        }
+
+        return $closed;
+    }
+
     public function reject(KpiResultSubmission $submission, User $reviewer, string $note): void
     {
         $submission->update([
