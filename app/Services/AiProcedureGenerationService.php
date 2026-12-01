@@ -314,43 +314,71 @@ class AiProcedureGenerationService
             self::DIAGRAM_RENDER_SCALE
         );
 
-        $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        // La salida va a archivos y no a pipes: en Windows PHP no soporta pipes sin bloqueo, así
+        // que leerlos dentro del ciclo se quedaba esperando a que Node terminara y el límite de
+        // tiempo nunca se revisaba — el 1-dic-2026 un Chrome colgado dejó la petición 2 h 23 min.
+        $stdoutFile = tempnam(sys_get_temp_dir(), 'flowdiag_stdout_');
+        $stderrFile = tempnam(sys_get_temp_dir(), 'flowdiag_stderr_');
+
+        $proc = proc_open($cmd, [1 => ['file', $stdoutFile, 'w'], 2 => ['file', $stderrFile, 'w']], $pipes);
 
         if (! is_resource($proc)) {
+            @unlink($stdoutFile);
+            @unlink($stderrFile);
+
             return [1, '', 'No se pudo iniciar el proceso de renderizado del diagrama.'];
         }
 
-        stream_set_blocking($pipes[1], false);
-        stream_set_blocking($pipes[2], false);
-
-        $stdout = '';
-        $stderr = '';
         $start = microtime(true);
         $timeoutSeconds = 30;
+        $timedOut = false;
+        $exitCode = -1;
 
-        do {
-            $stdout .= stream_get_contents($pipes[1]);
-            $stderr .= stream_get_contents($pipes[2]);
+        while (true) {
             $status = proc_get_status($proc);
 
-            if ($status['running'] && (microtime(true) - $start) > $timeoutSeconds) {
-                proc_terminate($proc);
-                $stderr .= "\n[render.mjs: tiempo de espera agotado tras {$timeoutSeconds}s]";
+            if (! $status['running']) {
+                $exitCode = $status['exitcode'];
                 break;
             }
 
-            if ($status['running']) {
-                usleep(100_000);
+            if ((microtime(true) - $start) > $timeoutSeconds) {
+                $timedOut = true;
+                $this->killProcessTree((int) $status['pid'], $proc);
+                break;
             }
-        } while ($status['running']);
 
-        $stdout .= stream_get_contents($pipes[1]);
-        $stderr .= stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $exitCode = proc_close($proc);
+            usleep(100_000);
+        }
+
+        $closeCode = proc_close($proc);
+        if ($exitCode === -1) {
+            $exitCode = $timedOut ? 1 : $closeCode;
+        }
+
+        $stdout = (string) @file_get_contents($stdoutFile);
+        $stderr = (string) @file_get_contents($stderrFile);
+        @unlink($stdoutFile);
+        @unlink($stderrFile);
+
+        if ($timedOut) {
+            $stderr .= "\n[render.mjs: tiempo de espera agotado tras {$timeoutSeconds}s]";
+        }
 
         return [$exitCode, $stdout, $stderr];
+    }
+
+    /**
+     * En Windows proc_terminate() solo cierra el cmd.exe que lanza Node: Node y el Chrome de
+     * Puppeteer seguían vivos. taskkill /T cierra el árbol completo.
+     */
+    private function killProcessTree(int $pid, $proc): void
+    {
+        if (PHP_OS_FAMILY === 'Windows' && $pid > 0) {
+            exec('taskkill /F /T /PID ' . $pid . ' 2>NUL');
+        }
+
+        proc_terminate($proc, 9);
     }
 
     /**
