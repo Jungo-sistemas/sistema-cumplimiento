@@ -65,6 +65,24 @@ class ProcessFoldersTest extends TestCase
             ->assertSee('ALTA DE PROVEEDORES');
     }
 
+    public function test_la_columna_responsable_muestra_al_primero_asignado(): void
+    {
+        $role = Role::create(['name' => 'Operativo', 'slug' => 'operative'])->id;
+        $anna = User::factory()->create(['name' => 'Anna Regina', 'group_id' => $this->group->id, 'role_id' => $role]);
+        $beto = User::factory()->create(['name' => 'Beto Ruiz', 'group_id' => $this->group->id, 'role_id' => $role]);
+
+        $pago = $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
+        $pago->responsables()->attach($anna->id, ['created_at' => now()->subDay()]);
+        $pago->responsables()->attach($beto->id, ['created_at' => now()]);
+        $this->regulation('CIERRE MENSUAL', $this->finanzas)->update(['details' => ['quien_elabora' => 'Carla Elabora']]);
+
+        $this->actingAs($this->admin)->get(route('processes.index', ['company_id' => $this->company->id]))
+            ->assertOk()
+            ->assertSee('Responsable')
+            ->assertSeeInOrder(['PAGO A PROVEEDORES', 'Anna Regina', '+1'])
+            ->assertSee('Carla Elabora');
+    }
+
     public function test_se_filtra_por_tipo_de_proceso_tipo_de_documento_y_se_busca(): void
     {
         $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
