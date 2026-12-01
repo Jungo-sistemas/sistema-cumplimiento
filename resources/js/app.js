@@ -13,7 +13,7 @@ window.TomSelect = TomSelect;
  * preseleccionadas). Pasa `multiple: false` para permitir una sola persona
  * (ej. Responsable) en vez de varias (ej. Accesos Autorizados).
  */
-window.initPersonPicker = function (selectEl, { multiple = true } = {}) {
+window.initPersonPicker = function (selectEl, { multiple = true, placeholder = null, minChars = 0 } = {}) {
     if (!selectEl || !window.TomSelect) return null;
 
     const ts = new TomSelect(selectEl, {
@@ -21,7 +21,7 @@ window.initPersonPicker = function (selectEl, { multiple = true } = {}) {
         maxItems: multiple ? null : 1,
         create: false,
         dropdownParent: 'body',
-        placeholder: multiple ? 'Escribe para buscar personas...' : 'Escribe para buscar una persona...',
+        placeholder: placeholder ?? (multiple ? 'Escribe para buscar personas...' : 'Escribe para buscar una persona...'),
     });
 
     // El cálculo de posición que trae Tom Select para dropdownParent:'body'
@@ -57,6 +57,23 @@ window.initPersonPicker = function (selectEl, { multiple = true } = {}) {
         window.removeEventListener('scroll', reposition, true);
         window.removeEventListener('resize', reposition);
     });
+
+    // minChars: la lista no se abre hasta escribir esas letras (listas muy largas, como todas las
+    // personas del grupo). Sin escribir nada no se muestra nada.
+    if (minChars > 0) {
+        const typedEnough = () => ts.inputValue().trim().length >= minChars;
+        const open = ts.open.bind(ts);
+        const refreshOptions = ts.refreshOptions.bind(ts);
+        // Sin abrir la lista, el campo sí recibe el cursor para poder escribir.
+        ts.open = () => { if (typedEnough()) open(); else ts.focus(); };
+        ts.refreshOptions = (triggerDropdown = true) => {
+            if (!typedEnough()) {
+                ts.close(false); // false: cierra sin borrar lo que se lleva escrito
+                return;
+            }
+            refreshOptions(triggerDropdown);
+        };
+    }
 
     return ts;
 };
