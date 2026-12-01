@@ -85,7 +85,12 @@ class RegulationController extends Controller
         // en sí) se ven aparte con ?anexos=1, para no mezclarlos en el listado principal.
         $showAnnexes = $request->boolean('anexos');
 
-        $query = Regulation::with(['processType', 'company', 'currentVersion', 'annexes', 'changeEvidences'])
+        $query = Regulation::with([
+                'processType', 'company', 'currentVersion', 'annexes', 'changeEvidences',
+                // El primero que se asignó es el responsable principal de la columna "Responsable".
+                'responsables' => fn ($q) => $q->select('users.id', 'users.name')
+                    ->orderBy('regulation_responsables.created_at')->orderBy('regulation_responsables.id'),
+            ])
             ->where('group_id', $user->group_id)
             ->where('is_active', true)
             // Los enviados a obsoleto solo se ven en la pantalla de Obsoleto.
