@@ -221,11 +221,12 @@ class RestrictedProcessesTest extends TestCase
         $this->regulation('Manual de operaciones', $this->company);
         $this->regulation('Plan de sucesión directiva', $this->restrictedCompany);
 
-        // Primero quien sí ve (llena su caché), luego quien no: no debe heredar el 2.
+        // Primero quien sí ve, luego quien no: no debe heredar el 2.
         $this->actingAs($this->adminProcesos)->get(route('processes.dashboard'))
-            ->assertViewHas('stats', fn ($stats) => $stats['total'] === 2);
+            ->assertViewHas('universe', 2);
         $this->actingAs($this->adminAll)->get(route('processes.dashboard'))
-            ->assertViewHas('stats', fn ($stats) => $stats['total'] === 1);
+            ->assertViewHas('universe', 1)
+            ->assertDontSee('Plan de sucesión directiva');
     }
 
     public function test_el_tablero_lista_los_pendientes_de_cada_persona_con_sus_dias(): void
@@ -238,16 +239,17 @@ class RestrictedProcessesTest extends TestCase
         $manual->approvals()->update(['created_at' => now()->subDays(5)]);
 
         $this->actingAs($this->adminAll)->get(route('processes.dashboard'))
-            ->assertViewHas('chartData', function ($data) use ($manual) {
-                $lider = collect($data['pendingByUser'])->firstWhere('name', 'Luis Líder');
+            ->assertViewHas('byPerson', function ($people) use ($manual) {
+                $lider = $people->firstWhere('name', 'Luis Líder');
 
                 return $lider['count'] === 1
-                    && $lider['items'][0]['code'] === $manual->code
-                    && $lider['items'][0]['days'] === 5
-                    && collect($data['pendingByUser'])->pluck('items')->flatten(1)->pluck('name')->doesntContain('Plan de sucesión directiva');
+                    && $lider['docs'][0]['code'] === $manual->code
+                    && $lider['docs'][0]['open_days'] === 5
+                    && $people->pluck('docs')->flatten(1)->pluck('name')->doesntContain('Plan de sucesión directiva');
             })
-            ->assertSee('Pendientes de Luis Líder')
-            ->assertSee('5 días');
+            ->assertSee('Luis Líder')
+            ->assertSee('5 d')
+            ->assertDontSee('Plan de sucesión directiva');
     }
 
     /**
