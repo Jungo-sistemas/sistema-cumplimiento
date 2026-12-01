@@ -19,12 +19,15 @@ if (!inputSvgPath || !outputPngPath || !Number.isFinite(scale) || scale <= 0) {
 }
 
 (async () => {
-  const browser = await puppeteer.launch({ headless: "shell" });
+  // Límites propios además del de PHP: si Chrome se cuelga, el script falla en segundos en vez
+  // de quedarse esperando (el 1-dic-2026 uno se quedó 2 h 23 min hasta un "socket hang up").
+  const browser = await puppeteer.launch({ headless: "shell", timeout: 15000, protocolTimeout: 15000 });
 
   try {
     const page = await browser.newPage();
+    page.setDefaultTimeout(15000);
     const fileUrl = pathToFileURL(path.resolve(inputSvgPath)).href;
-    await page.goto(fileUrl, { waitUntil: "load" });
+    await page.goto(fileUrl, { waitUntil: "load", timeout: 15000 });
 
     const svgHandle = await page.$("svg");
     if (!svgHandle) {
