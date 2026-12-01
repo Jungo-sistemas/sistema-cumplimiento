@@ -482,7 +482,7 @@
                             <th class="text-left px-4 py-3 font-semibold">Código</th>
                             <th class="text-left px-4 py-3 font-semibold">Nombre</th>
                             <th class="text-left px-4 py-3 font-semibold">Proceso</th>
-                            <th class="text-left px-4 py-3 font-semibold">Tipo</th>
+                            <th class="text-left px-4 py-3 font-semibold">Responsable</th>
                             @if(! $globalSearch)
                             <th class="text-left px-4 py-3 font-semibold">Anexos</th>
                             @endif
@@ -536,8 +536,20 @@
 
                                 </td>
 
-                                <td class="px-4 py-3 text-gray-600 whitespace-nowrap">
-                                    {{ $regulation->document_type ?? '—' }}
+                                {{-- Responsable principal: el primero que se asignó (los demás como "+N").
+                                     Sin responsables, quien elabora según el documento. --}}
+                                @php
+                                    $principal = $regulation->responsables->first();
+                                    $others = $regulation->responsables->count() - 1;
+                                @endphp
+                                <td class="px-4 py-3 text-gray-600 whitespace-nowrap"
+                                    @if($others > 0) title="{{ $regulation->responsables->pluck('name')->join(', ') }}" @endif>
+                                    @if($principal)
+                                        {{ $principal->name }}
+                                        @if($others > 0)<span class="ml-1 rounded-full bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-500">+{{ $others }}</span>@endif
+                                    @else
+                                        {{ $regulation->details['quien_elabora'] ?? '—' }}
+                                    @endif
                                 </td>
 
                                 @if(! $globalSearch)
