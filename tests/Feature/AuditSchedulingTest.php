@@ -10,6 +10,7 @@ use App\Models\Regulation;
 use App\Models\Role;
 use App\Models\User;
 use App\Notifications\AuditScheduledNotification;
+use App\Notifications\AuditUpcomingNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
@@ -54,6 +55,7 @@ class AuditSchedulingTest extends TestCase
         return $this->actingAs($this->auditor)->post(route('auditorias.audits.store'), $extra + [
             'regulation_id' => $this->regulation->id, 'auditees' => [$this->ana->id],
             'fecha' => '2026-11-25', 'hora' => '09:30', // hoy en unos minutos
+            'confirmar_poca_anticipacion' => 1,
         ]);
     }
 
@@ -121,7 +123,7 @@ class AuditSchedulingTest extends TestCase
 
         // Hora que ya pasó: vuelve con el mensaje en la ventana de "Reprogramar", no en "Programar".
         $this->actingAs($this->auditor)->from($index)
-            ->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-25', 'hora' => '09:00'])
+            ->post(route('auditorias.audits.schedule', $audit), ['confirmar_poca_anticipacion' => 1, 'fecha' => '2026-11-25', 'hora' => '09:00'])
             ->assertRedirect($index)
             ->assertSessionHasErrorsIn('schedule', 'fecha')
             ->assertSessionHas('reprogramar.hora', '09:00');
@@ -129,7 +131,7 @@ class AuditSchedulingTest extends TestCase
 
         // Más tarde hoy: se guarda.
         $this->actingAs($this->auditor)->from($index)
-            ->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-25', 'hora' => '11:15', 'motivo' => 'Se cruzó con otra reunión.'])
+            ->post(route('auditorias.audits.schedule', $audit), ['confirmar_poca_anticipacion' => 1, 'fecha' => '2026-11-25', 'hora' => '11:15', 'motivo' => 'Se cruzó con otra reunión.'])
             ->assertSessionHas('success');
         $this->assertSame('2026-11-25 11:15', $audit->fresh()->scheduled_at->format('Y-m-d H:i'));
     }
@@ -139,7 +141,7 @@ class AuditSchedulingTest extends TestCase
         // Poner la fecha por primera vez no pide motivo (y si llega uno, no se guarda).
         $this->create(['fecha' => null, 'hora' => null]);
         $audit = Audit::sole();
-        $this->actingAs($this->auditor)->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-26', 'hora' => '10:00', 'motivo' => 'No se guarda.'])
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.schedule', $audit), ['confirmar_poca_anticipacion' => 1, 'fecha' => '2026-11-26', 'hora' => '10:00', 'motivo' => 'No se guarda.'])
             ->assertSessionHas('success');
         $this->assertNull($audit->fresh()->reschedule_reason);
         $this->assertNotNull($audit->fresh()->notice_sent_at); // es mañana: ya se les avisó
@@ -151,7 +153,7 @@ class AuditSchedulingTest extends TestCase
 
         // Reprogramar sin motivo: vuelve a su ventana con el mensaje y no cambia nada.
         $this->actingAs($this->auditor)->from($index)
-            ->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-27', 'hora' => '10:00', 'motivo' => '   '])
+            ->post(route('auditorias.audits.schedule', $audit), ['confirmar_poca_anticipacion' => 1, 'fecha' => '2026-11-27', 'hora' => '10:00', 'motivo' => '   '])
             ->assertRedirect($index)
             ->assertSessionHasErrorsIn('schedule', 'motivo')
             ->assertSessionHas('reprogramar.fecha', '2026-11-27');
@@ -160,7 +162,7 @@ class AuditSchedulingTest extends TestCase
         // Con motivo: se guarda, va en el aviso del cambio y se ve en el checklist.
         $motivo = 'El auditado está en una visita a planta.';
         $this->actingAs($this->auditor)->from($index)
-            ->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-27', 'hora' => '10:00', 'motivo' => $motivo])
+            ->post(route('auditorias.audits.schedule', $audit), ['confirmar_poca_anticipacion' => 1, 'fecha' => '2026-11-27', 'hora' => '10:00', 'motivo' => $motivo])
             ->assertSessionHas('success');
         $this->assertSame($motivo, $audit->fresh()->reschedule_reason);
         Notification::assertSentTo($this->ana, AuditScheduledNotification::class,
@@ -176,7 +178,7 @@ class AuditSchedulingTest extends TestCase
         $audit = Audit::sole();
         $index = route('auditorias.audits.index');
         $reprogramar = fn (array $datos) => $this->actingAs($this->auditor)->from($index)
-            ->post(route('auditorias.audits.schedule', $audit), $datos + ['fecha' => '2026-11-27', 'hora' => '10:00']);
+            ->post(route('auditorias.audits.schedule', $audit), $datos + ['fecha' => '2026-11-27', 'hora' => '10:00', 'confirmar_poca_anticipacion' => 1]);
 
         // La misma fecha y hora: se rechaza aunque traiga motivo.
         $reprogramar(['fecha' => '2026-11-25', 'hora' => '09:30', 'motivo' => 'Sin cambio.'])
@@ -199,5 +201,72 @@ class AuditSchedulingTest extends TestCase
             'El motivo del checklist debe respetar los renglones (whitespace-pre-line).');
         $correo = (new AuditScheduledNotification($audit->fresh(), rescheduled: true))->toMail($this->ana)->render();
         $this->assertStringContainsString(str_repeat('a', 166) . '<br />', (string) $correo);
+    }
+
+    public function test_con_menos_de_48_horas_pide_confirmar_y_avisa_en_ese_momento(): void
+    {
+        // Mañana a las 10:00 (unas 25 h): sin confirmar no se crea.
+        $this->create(['fecha' => '2026-11-26', 'hora' => '10:00', 'confirmar_poca_anticipacion' => 0])
+            ->assertSessionHasErrors(['fecha' => 'La auditoría sería en menos de 48 horas. Confírmalo para programarla.']);
+        $this->assertSame(0, Audit::count());
+
+        // Confirmado: se crea, queda marcada y el aviso a los auditados sale ya.
+        $this->create(['fecha' => '2026-11-26', 'hora' => '10:00'])->assertSessionHas('success');
+        $audit = Audit::sole();
+        $this->assertNotNull($audit->short_notice_at);
+        $this->assertNotNull($audit->notice_sent_at);
+        Notification::assertSentTo($this->ana, AuditUpcomingNotification::class);
+
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))
+            ->assertOk()->assertSee('Menos de 48 h de aviso');
+    }
+
+    public function test_con_mas_de_48_horas_no_pide_confirmar(): void
+    {
+        $this->create(['fecha' => '2026-12-10', 'hora' => '10:00', 'confirmar_poca_anticipacion' => 0])->assertSessionHas('success');
+        $audit = Audit::sole();
+        $this->assertNull($audit->short_notice_at);
+        $this->assertNull($audit->notice_sent_at); // el aviso sale 3 días antes, con el comando diario
+
+        // Adelantarla a menos de 48 h también pide confirmar.
+        $index = route('auditorias.audits.index');
+        $this->actingAs($this->auditor)->from($index)
+            ->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-27', 'hora' => '08:00', 'motivo' => 'Se adelantó.'])
+            ->assertSessionHasErrorsIn('schedule', 'fecha');
+        $this->assertSame('2026-12-10', $audit->fresh()->scheduled_at->toDateString());
+
+        $this->actingAs($this->auditor)->from($index)
+            ->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-27', 'hora' => '08:00', 'motivo' => 'Se adelantó.', 'confirmar_poca_anticipacion' => 1])
+            ->assertSessionHas('success');
+        $this->assertNotNull($audit->fresh()->short_notice_at);
+        $this->assertNotNull($audit->fresh()->notice_sent_at);
+
+        // Si se vuelve a mover con tiempo, deja de estar marcada.
+        $this->actingAs($this->auditor)->from($index)
+            ->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-12-15', 'hora' => '10:00', 'motivo' => 'Otra vez.'])
+            ->assertSessionHas('success');
+        $this->assertNull($audit->fresh()->short_notice_at);
+    }
+
+    public function test_quien_recibe_los_avisos_de_auditorias_la_ve_en_la_campana(): void
+    {
+        $admin = User::factory()->create([
+            'name' => 'Laura Admin', 'group_id' => $this->ana->group_id, 'company_id' => $this->ana->company_id,
+            'scope_level' => 'company', 'status' => 'active', 'receives_audit_alerts' => true,
+            'role_id' => Role::firstOrCreate(['slug' => 'admin'], ['name' => 'Admin'])->id,
+        ]);
+        $this->create(['fecha' => '2026-12-10', 'hora' => '10:00']);
+        $this->actingAs($admin)->get(route('auditorias.audits.index'))
+            ->assertOk()->assertDontSee('Auditorías con menos de 48 h de aviso');
+
+        $this->travel(3)->minutes(); // que no lo tome como doble clic
+        $this->create(['fecha' => '2026-11-26', 'hora' => '10:00']);
+        $this->actingAs($admin)->get(route('auditorias.audits.index'))->assertSee('Auditorías con menos de 48 h de aviso');
+        $this->actingAs($admin)->get(route('auditorias.audits.index', ['poca_anticipacion' => 1]))
+            ->assertOk()->assertSee('Mostrando las programadas con menos de 48 horas');
+
+        // El auditor (sin la casilla) no la ve en la campana.
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))
+            ->assertDontSee('Auditorías con menos de 48 h de aviso');
     }
 }

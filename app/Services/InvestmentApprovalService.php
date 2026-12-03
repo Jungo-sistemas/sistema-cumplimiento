@@ -23,7 +23,7 @@ use RuntimeException;
 class InvestmentApprovalService
 {
     /** Orden de aprobación de los puestos. */
-    public const POSITIONS = ['Gerente', 'DD', 'CFO', 'CEO', 'Consejero'];
+    public const POSITIONS = ['Gerente', 'DD', 'CFO', 'CEO', 'Dirección de Consejo'];
 
     /**
      * Flujo fijo de cada razón social, en orden, con su usuario.

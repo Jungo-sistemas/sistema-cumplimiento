@@ -8,7 +8,6 @@
             'liberado' => '#22a33a',
             'flujo'    => '#1fa08a',
             'revision' => '#3b82f6',
-            'obsoleto' => '#6b7280',
         ];
         $stageLabels = \App\Services\ProcessIndicatorsService::STAGES;
         $pct = fn (int $n) => $tracked > 0 ? (int) round($n * 100 / $tracked) : 0;
@@ -76,7 +75,7 @@
         </form>
 
         {{-- TARJETAS --}}
-        <div class="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5" data-tour="dashboard-summary">
+        <div class="grid grid-cols-2 gap-4 xl:grid-cols-4" data-tour="dashboard-summary">
             <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                 <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="h-2.5 w-2.5 rounded-full" style="background:{{ $stageColors['liberado'] }}"></span>Liberados</p>
                 <p class="mt-3 text-3xl font-bold" style="color:{{ $stageColors['liberado'] }}">{{ $counts['liberado'] }}</p>
@@ -93,11 +92,6 @@
                 <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="h-2.5 w-2.5 rounded-full" style="background:{{ $stageColors['revision'] }}"></span>En revisión / Análisis</p>
                 <p class="mt-3 text-3xl font-bold text-gray-800">{{ $counts['revision'] }}</p>
                 <p class="mt-1 text-xs text-gray-500">rechazados o en preparación, sin enviar a aprobar</p>
-            </div>
-            <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-                <p class="flex items-center gap-2 text-sm font-medium text-gray-600"><span class="h-2.5 w-2.5 rounded-full" style="background:{{ $stageColors['obsoleto'] }}"></span>Obsoletos</p>
-                <p class="mt-3 text-3xl font-bold text-gray-800">{{ $counts['obsoleto'] }}</p>
-                <p class="mt-1 text-xs text-gray-500">dados de baja</p>
             </div>
             <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
                 <p class="flex items-center gap-2 text-sm font-medium text-gray-600">
@@ -215,7 +209,6 @@
                     <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-[#22a33a]"></span>Liberados</span>
                     <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-[#3b7cb8]"></span>En curso</span>
                     <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-gray-400"></span>En pausa</span>
-                    <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-gray-600"></span>Obsoletos</span>
                     <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-gray-200"></span>Sin iniciar</span>
                 </div>
 
@@ -223,12 +216,12 @@
                     @foreach($byCompany as $row)
                         @php $selected = $filters['company_id'] === $row['id']; @endphp
                         <a href="{{ $dashUrl(['company_id' => $selected ? null : $row['id']]) }}"
-                           title="{{ $row['liberado'] }} liberados · {{ $row['curso'] }} en curso · {{ $row['pausa'] }} en pausa · {{ $row['obsoleto'] }} obsoletos · {{ $row['sin_iniciar'] }} sin iniciar"
+                           title="{{ $row['liberado'] }} liberados · {{ $row['curso'] }} en curso · {{ $row['pausa'] }} en pausa · {{ $row['sin_iniciar'] }} sin iniciar"
                            @class(['grid grid-cols-[minmax(0,10rem)_1fr_auto_auto] items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-gray-50', 'bg-brand-50 ring-1 ring-brand' => $selected])>
                             <span @class(['truncate font-medium', 'text-gray-800' => $row['total'] > 0, 'text-gray-400' => $row['total'] === 0])>{{ $row['name'] }}</span>
                             <span class="flex h-2.5 overflow-hidden rounded-full" style="width: {{ max(2, $row['total'] * 100 / $maxCompany) }}%">
                                 @if($row['total'] > 0)
-                                    @foreach(['liberado' => '#22a33a', 'curso' => '#3b7cb8', 'pausa' => '#9ca3af', 'obsoleto' => '#4b5563', 'sin_iniciar' => '#e5e7eb'] as $key => $color)
+                                    @foreach(['liberado' => '#22a33a', 'curso' => '#3b7cb8', 'pausa' => '#9ca3af', 'sin_iniciar' => '#e5e7eb'] as $key => $color)
                                         @if($row[$key] > 0)<span style="width: {{ $row[$key] * 100 / $row['total'] }}%; background: {{ $color }}"></span>@endif
                                     @endforeach
                                 @else

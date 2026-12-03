@@ -16,11 +16,11 @@ use Illuminate\Support\Str;
  *   liberado     aprobado
  *   flujo        en flujo de aprobación (en revisión o en autorización)
  *   revision     en preparación o corrección: rechazado o todavía sin enviar a aprobar
- *   obsoleto     enviado a Obsoleto
  *   pausa        desactualizado (documento viejo de referencia, REG): no se cuenta
  *   sin_iniciar  sin documento cargado todavía: no se cuenta
  *
- * "En seguimiento" = liberado + flujo + revision + obsoleto. Los abiertos = flujo + revision.
+ * Los enviados a Obsoleto no entran al tablero (se quitaron el 3-dic-2026).
+ * "En seguimiento" = liberado + flujo + revision. Los abiertos = flujo + revision.
  */
 class ProcessIndicatorsService
 {
@@ -28,12 +28,11 @@ class ProcessIndicatorsService
         'liberado'    => 'Liberado',
         'flujo'       => 'Flujo de aprobación',
         'revision'    => 'En revisión / Análisis',
-        'obsoleto'    => 'Obsoleto',
         'pausa'       => 'En pausa',
         'sin_iniciar' => 'Sin iniciar',
     ];
 
-    public const TRACKED = ['liberado', 'flujo', 'revision', 'obsoleto'];
+    public const TRACKED = ['liberado', 'flujo', 'revision'];
 
     /**
      * @param  array{company_id?: ?int, persona?: ?int, q?: ?string}  $filters
@@ -109,6 +108,7 @@ class ProcessIndicatorsService
             ->where('group_id', $user->group_id)
             ->where('is_active', true)
             ->where('is_annex', false)
+            ->whereNull('obsoleted_at') // los obsoletos no entran al tablero
             ->whereIn('company_id', $companyIds)
             ->with([
                 'company:id,name,process_name',
@@ -117,13 +117,12 @@ class ProcessIndicatorsService
                 'creator:id,name',
                 'approvals' => fn ($q) => $q->with('user:id,name'),
             ])
-            ->get(['id', 'company_id', 'code', 'name', 'approval_status', 'obsoleted_at', 'created_by', 'created_at']);
+            ->get(['id', 'company_id', 'code', 'name', 'approval_status', 'created_by', 'created_at']);
     }
 
     private function describe(Regulation $r, Carbon $now): array
     {
         $stage = match (true) {
-            $r->obsoleted_at !== null                                                     => 'obsoleto',
             $r->approval_status === 'outdated'                                            => 'pausa',
             $r->currentVersion === null                                                   => 'sin_iniciar',
             $r->approval_status === 'approved'                                            => 'liberado',
@@ -177,7 +176,6 @@ class ProcessIndicatorsService
                 'liberado'   => $mine->where('stage', 'liberado')->count(),
                 'curso'      => $mine->whereIn('stage', ['flujo', 'revision'])->count(),
                 'pausa'      => $mine->where('stage', 'pausa')->count(),
-                'obsoleto'   => $mine->where('stage', 'obsoleto')->count(),
                 'sin_iniciar' => $mine->where('stage', 'sin_iniciar')->count(),
             ];
         });

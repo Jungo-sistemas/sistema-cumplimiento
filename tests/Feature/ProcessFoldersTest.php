@@ -75,12 +75,64 @@ class ProcessFoldersTest extends TestCase
         $pago->responsables()->attach($anna->id, ['created_at' => now()->subDay()]);
         $pago->responsables()->attach($beto->id, ['created_at' => now()]);
         $this->regulation('CIERRE MENSUAL', $this->finanzas)->update(['details' => ['quien_elabora' => 'Carla Elabora']]);
+        // Varios puestos separados por ";": el primero y "+N", no la lista completa en la celda.
+        $this->regulation('CONTRATOS COMBUSTIBLES', $this->finanzas)->update(['details' => ['quien_elabora' => 'AUXILIAR DE COMPRAS; COMPRADOR; GERENTE DE COMPRAS']]);
 
         $this->actingAs($this->admin)->get(route('processes.index', ['company_id' => $this->company->id]))
             ->assertOk()
             ->assertSee('Responsable')
             ->assertSeeInOrder(['PAGO A PROVEEDORES', 'Anna Regina', '+1'])
-            ->assertSee('Carla Elabora');
+            ->assertSeeInOrder(['CIERRE MENSUAL', 'Elaboró:</span> Carla Elabora'], false)
+            ->assertSeeInOrder(['CONTRATOS COMBUSTIBLES', 'Elaboró:</span> AUXILIAR DE COMPRAS', '+2'], false)
+            ->assertSee('Editar responsables'); // el admin tiene el lápiz
+    }
+
+    public function test_el_admin_busca_personas_y_cambia_los_responsables_desde_la_lista(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $role = Role::create(['name' => 'Operativo', 'slug' => 'operative'])->id;
+        $make = fn (string $name, array $extra = []) => User::factory()->create($extra + [
+            'name' => $name, 'group_id' => $this->group->id, 'company_id' => $this->company->id,
+            'scope_level' => 'company', 'status' => 'active', 'role_id' => $role,
+        ]);
+        $anna = $make('Anna Regina');
+        $beto = $make('Beto Ruiz');
+        $otraEmpresa = Company::create(['name' => 'BIOMEX', 'group_id' => $this->group->id]);
+        $make('Ana De Otra Empresa', ['company_id' => $otraEmpresa->id]);
+        $make('Ana Inactiva', ['status' => 'inactive']);
+
+        $pago = $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
+        $pago->responsables()->attach($anna->id);
+
+        // Buscador: solo activos del grupo con acceso a la empresa del proceso.
+        $nombres = $this->actingAs($this->admin)->getJson(route('processes.responsables.search', [$pago, 'q' => 'an']))
+            ->assertOk()->json('*.name');
+        $this->assertContains('Anna Regina', $nombres);
+        $this->assertNotContains('Ana De Otra Empresa', $nombres);
+        $this->assertNotContains('Ana Inactiva', $nombres);
+
+        // Guardar: Beto se agrega (y se le avisa), Anna se quita; el orden de la lista se respeta.
+        $this->actingAs($this->admin)->patchJson(route('processes.responsables.update', $pago), ['responsables' => [$beto->id, $anna->id]])
+            ->assertOk()->assertJsonPath('responsables.0.name', 'Anna Regina')->assertJsonPath('responsables.1.name', 'Beto Ruiz');
+        \Illuminate\Support\Facades\Notification::assertSentTo($beto, \App\Notifications\RegulationAccessGrantedNotification::class);
+        \Illuminate\Support\Facades\Notification::assertNotSentTo($anna, \App\Notifications\RegulationAccessGrantedNotification::class);
+
+        $this->actingAs($this->admin)->patchJson(route('processes.responsables.update', $pago), ['responsables' => [$beto->id]])
+            ->assertOk()->assertJsonCount(1, 'responsables');
+        $this->assertSame([$beto->id], $pago->responsables()->pluck('users.id')->all());
+    }
+
+    public function test_un_operativo_no_puede_cambiar_responsables(): void
+    {
+        $operativo = User::factory()->create([
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'scope_level' => 'company', 'status' => 'active',
+            'role_id' => Role::create(['name' => 'Operativo', 'slug' => 'operative'])->id,
+        ]);
+        $pago = $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
+
+        $this->actingAs($operativo)->getJson(route('processes.responsables.search', [$pago, 'q' => 'an']))->assertForbidden();
+        $this->actingAs($operativo)->patchJson(route('processes.responsables.update', $pago), ['responsables' => [$operativo->id]])->assertForbidden();
+        $this->assertSame(0, $pago->responsables()->count());
     }
 
     public function test_se_filtra_por_tipo_de_proceso_tipo_de_documento_y_se_busca(): void

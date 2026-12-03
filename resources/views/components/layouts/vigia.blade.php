@@ -26,6 +26,11 @@
     $activeAuditsCount = $user && ! $user->isSuperAdmin() && $user->canUseAuditeeView()
         ? \App\Models\Audit::activeForAuditee($user)->count()
         : 0;
+    // Quien recibe los avisos de auditorías (Usuarios → "Recibir los avisos de auditorías"): las que un
+    // auditor programó con menos de las horas mínimas y todavía no se hacen.
+    $shortNoticeAuditsCount = $user && ! $user->isSuperAdmin() && $user->receives_audit_alerts
+        ? \App\Models\Audit::shortNoticeUpcoming($user->group_id)->count()
+        : 0;
     // Hallazgos donde le toca actuar: causa raíz o evidencia del seguimiento (también si se las devolvieron).
     $findingsToAttendCount = $user && ! $user->isSuperAdmin() && $user->canUseAuditeeView()
         ? \App\Models\AuditFinding::forResponsible($user)->whereIn('status', \App\Models\AuditFinding::NEEDS_AUDITEE)->count()
@@ -37,6 +42,9 @@
         || \App\Models\InvestmentApprovalStep::where('user_id', $user->id)->exists()
         || \App\Models\InvestmentRequestApproval::where('user_id', $user->id)->exists()
     );
+    // Los admins que aprueban en algún flujo de Anexos 8 lo pueden editar.
+    $canEditInvestmentFlows = $user && $user->isAdmin()
+        && \App\Models\InvestmentEntity::query()->flowEditableBy($user)->exists();
 
     // ── Módulos de Jungo Cumple (App\Support\PortalModules) ──
     // Fiscal, Regulatorio, Objetivos, Flujos y Cursos van con el acceso "Cumplimiento"; Procesos y
@@ -151,9 +159,10 @@
         }
         $sections[] = ['title' => 'Procesos', 'items' => $miEspacioProcesos];
         if ($isInvestmentApprover) {
-            $sections[] = ['title' => 'Inversiones', 'items' => [
+            $sections[] = ['title' => 'Inversiones', 'items' => array_values(array_filter([
                 $item('Mis aprobaciones de inversión', 'investment-requests.my-approvals', 'cash', request()->routeIs('investment-requests.my-approvals'), ['badge' => $pendingInvestmentApprovalsCount]),
-            ]];
+                $canEditInvestmentFlows ? $item('Flujos de aprobación', 'investment-requests.flows', 'badge', request()->routeIs('investment-requests.flows')) : null,
+            ]))];
         }
         $sections[] = ['title' => 'Auditorías', 'items' => [
             $item('Mis auditorías', 'mi-espacio.audits', 'check', request()->routeIs('mi-espacio.audits')),
@@ -210,10 +219,13 @@
     } elseif ($currentModule === 'flujos') {
         $flujosItems = [];
         if ($hasFlujos) {
-            $flujosItems[] = $item('Inversiones', 'investment-requests.index', 'cash', request()->routeIs('investment-requests.*') && ! request()->routeIs('investment-requests.my-approvals'));
+            $flujosItems[] = $item('Inversiones', 'investment-requests.index', 'cash', request()->routeIs('investment-requests.*') && ! request()->routeIs('investment-requests.my-approvals', 'investment-requests.flows'));
         }
         if ($isInvestmentApprover) {
             $flujosItems[] = $item('Mis aprobaciones de inversión', 'investment-requests.my-approvals', 'badge', request()->routeIs('investment-requests.my-approvals'), ['badge' => $pendingInvestmentApprovalsCount]);
+        }
+        if ($canEditInvestmentFlows) {
+            $flujosItems[] = $item('Flujos de aprobación', 'investment-requests.flows', 'badge', request()->routeIs('investment-requests.flows'));
         }
         if ($hasFlujos) {
             $flujosItems[] = $comingSoon('compras');
@@ -286,6 +298,12 @@
         $findingsToAttendCount > 0 ? [
             'label' => 'Hallazgos por atender', 'module' => 'Procesos y Auditorías', 'icon' => 'alert',
             'count' => $findingsToAttendCount, 'url' => route('mi-espacio.findings'),
+        ] : null,
+        $shortNoticeAuditsCount > 0 ? [
+            'label' => 'Auditorías con menos de ' . \App\Models\Audit::minNoticeHours() . ' h de aviso',
+            'module' => 'Procesos y Auditorías', 'icon' => 'alert',
+            'count' => $shortNoticeAuditsCount,
+            'url' => $user->can('auditorias') ? route('auditorias.audits.index', ['poca_anticipacion' => 1]) : route('mi-espacio.audits'),
         ] : null,
     ]));
     $notificationsCount = collect($notifications)->sum('count');

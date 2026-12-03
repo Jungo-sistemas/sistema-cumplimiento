@@ -48,6 +48,13 @@
             : [],
     ])
 
+    @if($tab === 'ejecucion' && ! empty($filters['poca_anticipacion']))
+        <div class="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span>Mostrando las programadas con menos de {{ Audit::minNoticeHours() }} horas de anticipación que todavía no se hacen.</span>
+            <a href="{{ route('auditorias.audits.index', \Illuminate\Support\Arr::except($filters, 'poca_anticipacion')) }}" class="font-semibold text-amber-900 underline">Ver todas</a>
+        </div>
+    @endif
+
     <div class="rounded-2xl border border-gray-200 bg-white p-4 sm:p-8">
         <div class="overflow-x-auto rounded-xl border border-gray-200">
             <table class="w-full text-left">
@@ -76,6 +83,9 @@
                                 <span class="whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $colores[$stage] }}">{{ $stage }}</span>
                                 @if($stage === Audit::STAGE_SCHEDULED && $audit->notice_sent_at)
                                     <div class="mt-1 text-xs text-gray-500">Auditados avisados</div>
+                                @endif
+                                @if($tab === 'ejecucion' && $audit->short_notice_at && ! $audit->started_at)
+                                    <div class="mt-1.5"><span class="whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Menos de {{ Audit::minNoticeHours() }} h de aviso</span></div>
                                 @endif
                             </td>
                             <td class="px-4 py-5 text-gray-700">{{ $audit->result ?? '—' }}</td>
