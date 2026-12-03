@@ -112,23 +112,28 @@ class AuditeeViewTest extends TestCase
 
         $folder = ProcessType::where('name', 'Operaciones')->sole();
 
-        // Sin menciones abre en su empresa: las carpetas por tipo de proceso, con cuántos publicados.
+        // Sin menciones abre en su empresa: una lista de procedimientos (no carpetas), con el filtro de carpeta.
         $this->actingAs($this->operative)->get(route('mi-espacio.documents'))
             ->assertOk()
             ->assertSee('Procesos de mi empresa')
-            ->assertSee('Operaciones')
-            ->assertSee('2 procedimientos')
-            ->assertDontSee('Control de maniobras y seguridad');
-
-        $this->actingAs($this->operative)->get(route('mi-espacio.documents', ['tab' => 'empresa', 'process_type_id' => $folder->id]))
-            ->assertOk()
+            ->assertSee('Todas las carpetas')
             ->assertSee('Control de maniobras y seguridad')
             ->assertSee('Liberado')
             ->assertSee('Gestión de proveedores')
             ->assertSee('Obsoleto')
+            ->assertDontSee('2 procedimientos')
             ->assertDontSee('Borrador sin aprobar')
             ->assertDontSee('Formato anexo')
             ->assertDontSee('Proceso de otra empresa');
+
+        $otherFolder = ProcessType::create(['group_id' => $this->group->id, 'name' => 'Finanzas', 'is_active' => true]);
+        $this->actingAs($this->operative)->get(route('mi-espacio.documents', ['tab' => 'empresa', 'process_type_id' => $folder->id]))
+            ->assertOk()
+            ->assertSee('Control de maniobras y seguridad');
+        $this->actingAs($this->operative)->get(route('mi-espacio.documents', ['tab' => 'empresa', 'process_type_id' => $otherFolder->id]))
+            ->assertOk()
+            ->assertDontSee('Control de maniobras y seguridad')
+            ->assertSee('Esta carpeta no tiene procesos publicados.');
 
         $this->actingAs($this->operative)->get(route('mi-espacio.documents', ['tab' => 'empresa', 'q' => 'maniobras']))
             ->assertSee('Control de maniobras y seguridad')
@@ -272,7 +277,7 @@ class AuditeeViewTest extends TestCase
             ->assertSee('Versión 2')->assertDontSee('Este proceso se está actualizando');
     }
 
-    public function test_con_varias_empresas_o_acceso_a_todas_primero_elige_la_empresa(): void
+    public function test_con_varias_empresas_ve_todas_en_una_lista_y_filtra_por_empresa(): void
     {
         $biomex = Company::create(['name' => 'BIOMEX', 'group_id' => $this->group->id]);
         $this->regulation('Control de maniobras');
@@ -281,16 +286,16 @@ class AuditeeViewTest extends TestCase
         $this->actingAs($this->admin)->get(route('mi-espacio.documents'))
             ->assertOk()
             ->assertSee('Procesos de mis empresas')
-            ->assertSee('ALCOM')
-            ->assertSee('BIOMEX')
-            ->assertDontSee('Control de maniobras');
+            ->assertSee('Todas mis empresas')
+            ->assertSee('Control de maniobras')
+            ->assertSee('Recepción de biogás');
 
         $this->actingAs($this->admin)->get(route('mi-espacio.documents', ['tab' => 'empresa', 'company_id' => $biomex->id]))
-            ->assertOk()->assertSee('Operaciones')->assertSee('1 procedimiento');
+            ->assertOk()->assertSee('Recepción de biogás')->assertDontSee('Control de maniobras');
 
         // El buscador busca en todas sus empresas.
-        $this->actingAs($this->admin)->get(route('mi-espacio.documents', ['tab' => 'empresa', 'q' => 'r']))
-            ->assertSee('Control de maniobras')->assertSee('Recepción de biogás');
+        $this->actingAs($this->admin)->get(route('mi-espacio.documents', ['tab' => 'empresa', 'q' => 'biogás']))
+            ->assertSee('Recepción de biogás')->assertDontSee('Control de maniobras');
     }
 
     public function test_quien_no_tiene_empresa_recibe_el_aviso(): void

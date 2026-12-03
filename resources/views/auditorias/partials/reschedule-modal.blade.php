@@ -5,7 +5,9 @@
      había avisado, se le avisa del cambio. --}}
 {{-- Si el servidor la rechazó (fecha pasada, etc.) se vuelve a abrir sola con el mensaje y lo que
      se había escrito (session 'reprogramar' + bolsa de errores 'schedule'). --}}
+@include('auditorias.partials.scheduling-helpers')
 <div x-data="{
+        ...auditScheduling(),
         abierto: false,
         enviando: false,
         a: {},
@@ -19,6 +21,8 @@
             this.hora = datos.hora ?? '10:00';
             this.motivo = datos.motivo ?? '';
             this.enviando = false;
+            this.confirmado = false;
+            this.confirmando = false;
             this.abierto = true;
         },
      }"
@@ -36,8 +40,7 @@
             <button type="button" @click="abierto = false" class="rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">Cerrar</button>
         </div>
 
-        <form method="POST" :action="a.url" class="mt-5 space-y-5"
-              @submit="if (enviando) { $event.preventDefault() } else { enviando = true }">
+        <form method="POST" :action="a.url" class="mt-5 space-y-5" x-ref="formulario" @submit="enviar($event)">
             @csrf
             @if($errors->schedule->any())
                 <div class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -57,10 +60,11 @@
                 </div>
                 <div>
                     <label for="hora-auditoria" class="mb-2 block text-sm font-semibold text-gray-900">Hora</label>
-                    <input id="hora-auditoria" type="time" name="hora" x-model="hora" required
-                           class="h-12 w-full rounded-lg border-gray-200 text-[15px] focus:border-brand focus:ring-brand">
+                    @include('auditorias.partials.time-picker', ['id' => 'hora-auditoria'])
                 </div>
             </div>
+
+            @include('auditorias.partials.short-notice')
 
             {{-- Solo al reprogramar (a.actual: ya tenía fecha). Se guarda y va en el aviso del cambio. --}}
             <div x-show="a.actual">

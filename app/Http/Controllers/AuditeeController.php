@@ -88,9 +88,8 @@ class AuditeeController extends Controller
      * Mis documentos: solo consulta, siempre la última versión aprobada. Dos pestañas:
      * - "Te mencionan": los procesos de cualquier empresa del grupo cuya versión publicada lo
      *   menciona con @persona.
-     * - "Procesos de mi empresa": las carpetas por tipo de proceso, igual que en Procesos. Con una
-     *   empresa entra directo; con varias (o acceso a todas) primero elige la empresa con tarjetas.
-     *   El buscador busca en todas sus empresas.
+     * - "Procesos de mi empresa": la lista de procedimientos publicados de sus empresas, con
+     *   filtros de empresa (si tiene varias) y de carpeta (tipo de proceso) y el buscador.
      * Abre en "Te mencionan" si tiene alguna mención; si no, en la de su empresa.
      */
     public function documents(Request $request)
@@ -119,7 +118,6 @@ class AuditeeController extends Controller
             'selectedFolder'  => null,
             'folders'         => collect(),
             'documents'       => collect(),
-            'companyCards'    => collect(),
         ];
 
         if ($tab === 'menciones') {
@@ -130,55 +128,26 @@ class AuditeeController extends Controller
             return view('mi-espacio.documents', $data);
         }
 
-        // Búsqueda: en todas sus empresas (o en la elegida), en una sola lista.
+        // Una sola lista de procedimientos (sin carpetas ni tarjetas), con filtros de empresa y de
+        // carpeta (tipo de proceso) y el buscador. Con varias empresas y sin elegir, salen todas.
         $selectedCompany = $companies->count() === 1
             ? $companies->first()
             : $companies->firstWhere('id', $request->integer('company_id'));
         $data['selectedCompany'] = $selectedCompany;
 
-        $companyQuery = fn () => $this->publishedQuery($user)
-            ->whereIn('company_id', $selectedCompany ? [$selectedCompany->id] : $companies->pluck('id'));
-
-        if ($search !== '') {
-            $query = $companyQuery();
-            $this->applySearch($query, $search);
-            $data['documents'] = $this->decorate($query->orderBy('name')->get(), $mentionedIds);
-
-            return view('mi-espacio.documents', $data);
-        }
-
-        // Varias empresas (o todas) sin elegir: tarjetas de empresa.
-        if (! $selectedCompany) {
-            $counts = $companyQuery()->reorder()->selectRaw('company_id, count(*) as total')->groupBy('company_id')->pluck('total', 'company_id');
-            $data['companyCards'] = $companies->map(fn (Company $c) => ['company' => $c, 'count' => (int) ($counts[$c->id] ?? 0)]);
-
-            return view('mi-espacio.documents', $data);
-        }
-
-        $processTypes = ProcessType::where('group_id', $user->group_id)->where('is_active', true)
-            ->orderBy('sort_order')->orderBy('name')->get();
+        $data['folders'] = ProcessType::where('group_id', $user->group_id)->where('is_active', true)
+            ->orderBy('sort_order')->orderBy('name')->get(['id', 'name', 'sort_order']);
         $folderId = $request->integer('process_type_id') ?: null;
+        $data['selectedFolder'] = $folderId;
 
-        // Dentro de una carpeta: sus procesos publicados.
-        if ($folderId) {
-            $type = $processTypes->firstWhere('id', $folderId);
-            $data['selectedFolder'] = ['id' => $folderId, 'number' => $type?->sort_order, 'name' => $type?->name ?? 'Carpeta'];
-            $data['documents'] = $this->decorate(
-                $companyQuery()->where('process_type_id', $folderId)->orderBy('code')->orderBy('name')->get(),
-                $mentionedIds
-            );
+        $query = $this->publishedQuery($user)
+            ->whereIn('company_id', $selectedCompany ? [$selectedCompany->id] : $companies->pluck('id'))
+            ->when($folderId, fn ($q) => $q->where('process_type_id', $folderId));
+        $this->applySearch($query, $search);
 
-            return view('mi-espacio.documents', $data);
-        }
-
-        // Las carpetas de la empresa, una por tipo de proceso.
-        $counts = $companyQuery()->reorder()->selectRaw('process_type_id, count(*) as total')->groupBy('process_type_id')->pluck('total', 'process_type_id');
-        $data['folders'] = $processTypes->map(fn ($type) => [
-            'id'     => $type->id,
-            'number' => $type->sort_order,
-            'name'   => $type->name,
-            'count'  => (int) ($counts[$type->id] ?? 0),
-        ]);
+        $documents = $query->orderBy('code')->orderBy('name')->paginate(50)->withQueryString();
+        $this->decorate($documents->getCollection(), $mentionedIds);
+        $data['documents'] = $documents;
 
         return view('mi-espacio.documents', $data);
     }

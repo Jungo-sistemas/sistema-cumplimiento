@@ -70,6 +70,9 @@ class EnsureModuleAccess
         'investment-requests.download',
         'investment-requests.approve',
         'investment-requests.reject',
+        // El admin que aprueba en un flujo lo puede editar aunque no tenga Flujos (el controlador lo valida).
+        'investment-requests.flows',
+        'investment-requests.flows.update',
     ];
 
     public function handle(Request $request, Closure $next): Response

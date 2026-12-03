@@ -15,8 +15,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Indicadores de procesos: etapas (liberado, flujo, revisión, obsoleto; en pausa y sin iniciar no
- * se cuentan), pendientes por autorizar con el plazo, por empresa y abiertos por persona.
+ * Indicadores de procesos: etapas (liberado, flujo, revisión; en pausa y sin iniciar no se cuentan
+ * y los obsoletos no entran), pendientes por autorizar con el plazo, por empresa y abiertos por persona.
  */
 class ProcessIndicatorsDashboardTest extends TestCase
 {
@@ -89,21 +89,22 @@ class ProcessIndicatorsDashboardTest extends TestCase
         $this->inFlow('P-ALC-002', $this->alcom, 30);                                          // flujo, fuera de plazo
         $this->inFlow('P-BIO-003', $this->biomex, 3);                                          // flujo, en plazo
         $this->regulation('P-ALC-004', $this->alcom, ['approval_status' => 'rejected']);       // revisión
-        $this->regulation('P-ALC-005', $this->alcom, ['obsoleted_at' => now()]);               // obsoleto
+        $this->regulation('P-ALC-005', $this->alcom, ['obsoleted_at' => now()]);               // obsoleto: no entra
         $this->regulation('REG-006', $this->alcom, ['approval_status' => 'outdated']);         // en pausa
         $this->regulation('P-ALC-007', $this->alcom, ['approval_status' => null], false);      // sin iniciar
         $this->regulation('F-ALC-008', $this->alcom, ['is_annex' => true]);                    // anexo: no cuenta
 
         $this->actingAs($this->admin)->get(route('processes.dashboard'))
             ->assertOk()
-            ->assertViewHas('counts', fn ($c) => $c->all() === ['liberado' => 1, 'flujo' => 2, 'revision' => 1, 'obsoleto' => 1, 'pausa' => 1, 'sin_iniciar' => 1])
-            ->assertViewHas('tracked', 5)
-            ->assertViewHas('universe', 7)
+            ->assertViewHas('counts', fn ($c) => $c->all() === ['liberado' => 1, 'flujo' => 2, 'revision' => 1, 'pausa' => 1, 'sin_iniciar' => 1])
+            ->assertViewHas('tracked', 4)
+            ->assertViewHas('universe', 6)
+            ->assertDontSee('dados de baja')->assertDontSee('obsoletos ·')
             ->assertViewHas('overdue', 1)
             ->assertSee('1 fuera de plazo')
             ->assertSeeInOrder(['P-ALC-002', 'Gerardo López', '+16 días', 'P-BIO-003', 'En plazo'])
             ->assertSee('Seguimiento: Anna Regina')
-            ->assertViewHas('byCompany', fn ($rows) => $rows->firstWhere('name', 'ALCOM')['total'] === 6
+            ->assertViewHas('byCompany', fn ($rows) => $rows->firstWhere('name', 'ALCOM')['total'] === 5
                 && $rows->firstWhere('name', 'ALCOM')['liberado'] === 1
                 && $rows->firstWhere('name', 'ALCOM')['curso'] === 2
                 && $rows->firstWhere('name', 'BIOMEX')['total'] === 1);
