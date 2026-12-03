@@ -1,8 +1,12 @@
 {{-- Ventana "Programar auditoría" de la lista de Auditorías. Se abre con $dispatch('nueva-auditoria').
      Usa $regulations, $people y $auditors del controlador. --}}
+@include('auditorias.partials.scheduling-helpers')
 <div x-data="{
+        ...auditScheduling(),
         abierto: @js($errors->hasAny(['regulation_id', 'auditees', 'fecha', 'hora', 'auditor_id'])),
         enviando: false,
+        fecha: @js(old('fecha', '')),
+        hora: @js(old('hora', '10:00')),
         // Proceso a auditar: buscador por código o nombre (la lista era muy larga para un select).
         procesos: @js($regulations->map(fn ($r) => [
             'id'      => $r->id,
@@ -49,8 +53,8 @@
         </div>
 
         {{-- Un solo envío: el botón se bloquea al primer clic (si no, varios clics creaban varias auditorías). --}}
-        <form method="POST" action="{{ route('auditorias.audits.store') }}" class="mt-5 space-y-5"
-              @submit="if (enviando || ! proceso) { $event.preventDefault(); if (! proceso) listaProcesos = true } else { enviando = true }">
+        <form method="POST" action="{{ route('auditorias.audits.store') }}" class="mt-5 space-y-5" x-ref="formulario"
+              @submit="if (! proceso) { $event.preventDefault(); listaProcesos = true } else { enviar($event) }">
             @csrf
 
             <div class="relative" @click.outside="listaProcesos = false">
@@ -126,15 +130,18 @@
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                     <label for="nueva-fecha" class="mb-2 block text-sm font-semibold text-gray-900">Fecha (opcional)</label>
-                    <input id="nueva-fecha" type="date" name="fecha" value="{{ old('fecha') }}" min="{{ \App\Models\Audit::localNow()->toDateString() }}"
+                    <input id="nueva-fecha" type="date" name="fecha" x-model="fecha" min="{{ \App\Models\Audit::localNow()->toDateString() }}"
                            class="h-12 w-full rounded-lg border-gray-200 text-[15px] focus:border-brand focus:ring-brand">
                 </div>
                 <div>
                     <label for="nueva-hora" class="mb-2 block text-sm font-semibold text-gray-900">Hora</label>
-                    <input id="nueva-hora" type="time" name="hora" value="{{ old('hora', '10:00') }}"
-                           class="h-12 w-full rounded-lg border-gray-200 text-[15px] focus:border-brand focus:ring-brand">
+                    @include('auditorias.partials.time-picker', ['id' => 'nueva-hora'])
                 </div>
             </div>
+            @error('fecha')
+                <p class="text-sm font-semibold text-red-600">{{ $message }}</p>
+            @enderror
+            @include('auditorias.partials.short-notice')
             <p class="text-sm text-gray-600">Sin fecha, el auditado todavía no se entera. Con fecha, recibe el aviso {{ \App\Models\Audit::noticeDays() }} días antes.</p>
 
             <button type="submit" :disabled="enviando"

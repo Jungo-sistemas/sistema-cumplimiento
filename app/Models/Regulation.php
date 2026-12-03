@@ -521,6 +521,15 @@ class Regulation extends Model
      * responsables (nunca por defecto). Ajustar el flujo de aprobación (setFlow) es aparte y sigue
      * siendo exclusivo de admins sin excepción — este método no aplica ahí.
      */
+    /** Cambiar responsables desde la lista: admin con Gestión de Procesos y acceso a la empresa. */
+    public function canEditResponsablesBy(User $user): bool
+    {
+        return $user->isAdmin()
+            && $this->group_id === $user->group_id
+            && $user->hasProcesosGestion()
+            && $user->canAccessCompany($this->company);
+    }
+
     public function isEditableBy(User $user): bool
     {
         // A medio flujo, nadie edita — ni siquiera un admin — hasta que se apruebe o rechace:

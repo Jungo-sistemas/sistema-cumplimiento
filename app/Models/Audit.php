@@ -26,7 +26,7 @@ class Audit extends Model
 
     protected $fillable = [
         'group_id', 'company_id', 'regulation_id', 'auditor_id',
-        'planned_for', 'scheduled_at', 'started_at', 'status', 'result', 'completed_at', 'notice_sent_at',
+        'planned_for', 'scheduled_at', 'started_at', 'status', 'result', 'completed_at', 'notice_sent_at', 'short_notice_at',
         'score', 'conclusions', 'attendance', 'reschedule_reason',
     ];
 
@@ -41,6 +41,7 @@ class Audit extends Model
             'started_at'     => 'datetime',
             'completed_at'   => 'datetime',
             'notice_sent_at' => 'datetime',
+            'short_notice_at' => 'datetime',
             'attendance'     => 'array',
             'score'          => 'integer',
         ];
@@ -182,6 +183,31 @@ class Audit extends Model
         return max(0, (int) config('auditorias.aviso_dias_antes', 3));
     }
 
+    /** Anticipación mínima en horas (config auditorias.horas_minimas_aviso). */
+    public static function minNoticeHours(): int
+    {
+        return max(0, (int) config('auditorias.horas_minimas_aviso', 48));
+    }
+
+    /** La fecha cae dentro de las horas mínimas: se puede, pero el auditor tiene que confirmarlo. */
+    public static function isShortNotice(CarbonInterface $at): bool
+    {
+        return $at->lt(self::localNow()->addHours(self::minNoticeHours()));
+    }
+
+    /**
+     * Programadas con poca anticipación que todavía no se hacen: lo que ve en la campana quien
+     * recibe los avisos de auditorías.
+     */
+    public function scopeShortNoticeUpcoming(Builder $query, int $groupId): Builder
+    {
+        return $query->where('group_id', $groupId)
+            ->where('status', self::STATUS_PLANNED)
+            ->whereNull('started_at')
+            ->whereNotNull('short_notice_at')
+            ->where('scheduled_at', '>=', self::localNow());
+    }
+
     /** Último día que cae dentro del aviso: una auditoría con fecha hasta ese día ya se avisa. */
     private static function noticeLimit(?CarbonInterface $now = null): CarbonInterface
     {
@@ -255,10 +281,16 @@ class Audit extends Model
      * (aviso_dias_antes): si la fecha ya cae dentro de ese plazo, el aviso sale ahora; si no, lo
      * manda audits:notify-upcoming cuando llegue. Si ya se le había avisado, se le avisa del cambio.
      * $reason es el motivo de la reprogramación: se guarda solo el último (al ponerla por primera vez, null).
+     * Con menos de las horas mínimas (ya confirmado por el auditor) queda marcada en short_notice_at;
+     * como cae dentro de los días de aviso, a los auditados les llega el correo en este momento.
      */
     public function schedule(CarbonInterface $at, ?string $reason = null): void
     {
-        $this->update(['scheduled_at' => Carbon::instance($at), 'reschedule_reason' => $reason]);
+        $this->update([
+            'scheduled_at'      => Carbon::instance($at),
+            'reschedule_reason' => $reason,
+            'short_notice_at'   => self::isShortNotice($at) ? now() : null,
+        ]);
 
         if ($this->status !== self::STATUS_PLANNED) {
             return;
@@ -272,7 +304,7 @@ class Audit extends Model
             return;
         }
 
-        if ($this->isNoticeDue()) {
+        if ($this->isNoticeDue() || $this->short_notice_at !== null) {
             $this->sendNotice();
         }
     }

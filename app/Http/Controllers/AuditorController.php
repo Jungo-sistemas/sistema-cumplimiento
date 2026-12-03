@@ -55,7 +55,8 @@ class AuditorController extends Controller
     {
         $user = $request->user();
         $tab = $request->query('tab') === 'finalizadas' ? 'finalizadas' : 'ejecucion';
-        $filters = array_filter($request->only(['empresa', 'estado', 'q']));
+        // poca_anticipacion: el enlace de la campana (programadas con menos de las horas mínimas).
+        $filters = array_filter($request->only(['empresa', 'estado', 'q', 'poca_anticipacion']));
 
         $audits = Audit::visibleToAuditor($user)
             ->with(['regulation', 'company', 'auditees', 'auditor'])
@@ -65,6 +66,8 @@ class AuditorController extends Controller
         $companies = $audits->map(fn ($a) => $this->companyName($a))->filter()->unique()->sort()->values();
 
         $rows = $audits
+            ->when($tab === 'ejecucion' && ! empty($filters['poca_anticipacion']), fn ($c) => $c->filter(fn ($a) => $a->short_notice_at !== null
+                && $a->started_at === null && $a->scheduled_at !== null && ! Audit::isPastLocal($a->scheduled_at)))
             ->when($filters['empresa'] ?? null, fn ($c, $company) => $c->filter(fn ($a) => $this->companyName($a) === $company))
             ->when($tab === 'ejecucion' ? ($filters['estado'] ?? null) : null, fn ($c, $stage) => $c->filter(fn ($a) => $a->auditorStage() === $stage))
             ->when($filters['q'] ?? null, fn ($c, $q) => $c->filter(fn ($a) => Str::contains(
@@ -127,6 +130,10 @@ class AuditorController extends Controller
         if ($at && Audit::isPastLocal($at)) { // hora de México, no la UTC del servidor
             return back()->withErrors(['fecha' => 'La fecha tiene que ser futura.'])->withInput();
         }
+        // Con menos de 48 h sí se puede, pero el auditor lo confirma en la ventana (confirmar_poca_anticipacion).
+        if ($at && Audit::isShortNotice($at) && ! $request->boolean('confirmar_poca_anticipacion')) {
+            return back()->withErrors(['fecha' => $this->shortNoticeMessage()])->withInput();
+        }
 
         // Doble clic o reenvío: la misma auditoría (proceso, auditor y auditados) acabada de crear
         // no se duplica. El botón también se bloquea, pero esto cubre conexiones lentas; el candado
@@ -150,6 +157,9 @@ class AuditorController extends Controller
                 'regulation_id' => $regulation->id,
                 'auditor_id'    => $auditorId,
                 'planned_for'   => ($at ?? now())->copy()->startOfMonth()->toDateString(),
+                // Explícito: con solo el default de la base, el modelo recién creado no lo trae y
+                // schedule() no mandaba el aviso inmediato (salía hasta el comando diario).
+                'status'        => Audit::STATUS_PLANNED,
             ]);
             $audit->auditees()->attach($auditeeIds->all());
 
@@ -192,6 +202,11 @@ class AuditorController extends Controller
             ->with('success', "Auditoría iniciada el {$audit->startedLabel()}. Ya puedes capturar el checklist.");
     }
 
+    private function shortNoticeMessage(): string
+    {
+        return 'La auditoría sería en menos de ' . Audit::minNoticeHours() . ' horas. Confírmalo para programarla.';
+    }
+
     /** Fija o cambia el día y la hora (el aviso al auditado lo maneja Audit::schedule). */
     public function schedule(Request $request, Audit $audit)
     {
@@ -225,6 +240,9 @@ class AuditorController extends Controller
         $at = Carbon::parse("{$fecha} " . substr($hora, 0, 5));
         if (Audit::isPastLocal($at)) { // hora de México, no la UTC del servidor
             return $reopen('La fecha tiene que ser futura.');
+        }
+        if (Audit::isShortNotice($at) && ! $request->boolean('confirmar_poca_anticipacion')) {
+            return $reopen($this->shortNoticeMessage());
         }
 
         // La misma fecha y hora no es una reprogramación: no se guarda nada ni se avisa a nadie.

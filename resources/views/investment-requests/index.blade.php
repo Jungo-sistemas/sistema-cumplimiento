@@ -15,6 +15,12 @@
     <div class="flex items-center justify-between">
         <h1 class="text-2xl font-semibold text-brand">Solicitud de Inversiones</h1>
         <div class="flex items-center gap-3">
+            @if($user->isAdmin() && \App\Models\InvestmentEntity::query()->flowEditableBy($user)->exists())
+                <a href="{{ route('investment-requests.flows') }}"
+                   class="px-4 py-2 rounded-md border border-brand text-brand text-sm font-semibold hover:bg-brand-50">
+                    Editar flujos
+                </a>
+            @endif
             @if($user->isAdmin() || $user->isOperative())
                 <button type="button"
                         x-data

@@ -1568,6 +1568,87 @@ class RegulationController extends Controller
             ->with('success', 'Información básica actualizada.');
     }
 
+    /**
+     * Solo un admin con Gestión de Procesos y acceso a la empresa cambia los responsables desde la
+     * lista. A diferencia de editar el contenido, no se bloquea durante un flujo de aprobación:
+     * los responsables no son parte de lo que se está aprobando.
+     */
+    private function authorizeResponsablesEdit(Regulation $regulation): User
+    {
+        $user = auth()->user();
+        abort_unless($regulation->canEditResponsablesBy($user), 403);
+
+        return $user;
+    }
+
+    /**
+     * Buscador de personas de la columna "Responsable": usuarios activos del grupo con acceso a la
+     * empresa del proceso (el mismo universo que "Info básica"), por nombre o correo.
+     */
+    public function searchResponsables(Request $request, Regulation $regulation): JsonResponse
+    {
+        $this->authorizeResponsablesEdit($regulation);
+
+        $term = mb_strtolower(trim((string) $request->query('q')));
+        if (mb_strlen($term) < 2) {
+            return response()->json([]);
+        }
+
+        $like = '%' . $term . '%';
+        $results = User::where('group_id', $regulation->group_id)
+            ->where('status', 'active')
+            ->where(fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', [$like])->orWhereRaw('LOWER(email) LIKE ?', [$like]))
+            ->with('role')
+            ->orderBy('name')
+            ->limit(40)
+            ->get()
+            ->filter(fn (User $candidate) => $candidate->canAccessCompany($regulation->company))
+            ->take(10)
+            ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role?->name])
+            ->values();
+
+        return response()->json($results);
+    }
+
+    /**
+     * Guarda los responsables desde la lista: la lista completa en el orden en que quedaron (el
+     * primero es el principal). A los nuevos se les avisa que ya tienen acceso, como en "Info básica".
+     */
+    public function setResponsables(Request $request, Regulation $regulation): JsonResponse
+    {
+        $this->authorizeResponsablesEdit($regulation);
+
+        $ids = collect($request->validate([
+            'responsables'   => ['present', 'array'],
+            'responsables.*' => ['integer'],
+        ])['responsables'])->map(fn ($id) => (int) $id)->unique()->values();
+
+        $allowed = User::where('group_id', $regulation->group_id)->whereIn('id', $ids)->get()
+            ->filter(fn (User $candidate) => $candidate->canAccessCompany($regulation->company))
+            ->keyBy('id');
+        $ids = $ids->filter(fn ($id) => $allowed->has($id))->values();
+
+        $current = $regulation->responsables()->pluck('users.id')->map(fn ($id) => (int) $id);
+        $added = $ids->diff($current);
+        $regulation->responsables()->detach($current->diff($ids)->all());
+        // Uno por uno, para que el orden de asignación (created_at) siga el de la lista.
+        foreach ($added as $i => $id) {
+            $regulation->responsables()->attach($id, ['created_at' => now()->addSeconds($i), 'updated_at' => now()]);
+        }
+
+        if ($added->isNotEmpty()) {
+            $this->flowService->notifyAccessGranted($regulation, $allowed->only($added->all())->values());
+        }
+
+        return response()->json([
+            'responsables' => $regulation->responsables()
+                ->orderBy('regulation_responsables.created_at')->orderBy('regulation_responsables.id')
+                ->get(['users.id', 'users.name'])
+                ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])
+                ->values(),
+        ]);
+    }
+
     public function searchAnnexes(Request $request): JsonResponse
     {
         $user      = auth()->user();

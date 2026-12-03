@@ -168,6 +168,13 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
     Route::get('/investment-requests/mis-aprobaciones', [InvestmentRequestController::class, 'myApprovals'])
         ->name('investment-requests.my-approvals');
 
+    // Flujos de Anexos 8: los edita el admin que aprueba en ellos.
+    Route::get('/investment-requests/flujos', [\App\Http\Controllers\InvestmentFlowController::class, 'index'])
+        ->name('investment-requests.flows');
+
+    Route::put('/investment-requests/flujos/{investmentEntity}', [\App\Http\Controllers\InvestmentFlowController::class, 'update'])
+        ->name('investment-requests.flows.update');
+
     Route::get('/investment-requests/{investmentRequest}', [InvestmentRequestController::class, 'show'])
         ->name('investment-requests.show');
 
@@ -395,6 +402,12 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
 
     Route::patch('/processes/{regulation}/annexes', [RegulationController::class, 'setAnnexes'])
         ->name('processes.setAnnexes');
+
+    // Responsables desde la columna "Responsable" de la lista (solo admins).
+    Route::get('/processes/{regulation}/responsables/search', [RegulationController::class, 'searchResponsables'])
+        ->name('processes.responsables.search');
+    Route::patch('/processes/{regulation}/responsables', [RegulationController::class, 'setResponsables'])
+        ->name('processes.responsables.update');
 
     Route::post('/processes/{regulation}/share', [RegulationShareController::class, 'store'])
         ->name('processes.share');

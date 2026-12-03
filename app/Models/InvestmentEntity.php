@@ -18,11 +18,39 @@ class InvestmentEntity extends Model
         'name',
         'sort_order',
         'is_active',
+        'flow_edited_by',
+        'flow_edited_at',
     ];
 
     protected $casts = [
-        'is_active' => 'boolean',
+        'is_active'      => 'boolean',
+        'flow_edited_at' => 'datetime',
     ];
+
+    /**
+     * Razones sociales cuyo flujo puede editar el usuario: solo admins, y solo en los flujos donde
+     * ellos mismos aprueban (pidió el cliente el 3-dic-2026).
+     */
+    public function scopeFlowEditableBy($query, User $user)
+    {
+        if (! $user->isAdmin()) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where('group_id', $user->group_id)
+            ->where('is_active', true)
+            ->whereHas('steps', fn ($q) => $q->where('user_id', $user->id));
+    }
+
+    public function canEditFlowBy(User $user): bool
+    {
+        return static::query()->flowEditableBy($user)->whereKey($this->id)->exists();
+    }
+
+    public function flowEditor()
+    {
+        return $this->belongsTo(User::class, 'flow_edited_by');
+    }
 
     public function group()
     {

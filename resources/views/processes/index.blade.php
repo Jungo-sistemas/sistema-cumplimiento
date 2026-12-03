@@ -536,20 +536,49 @@
 
                                 </td>
 
-                                {{-- Responsable principal: el primero que se asignó (los demás como "+N").
-                                     Sin responsables, quien elabora según el documento. --}}
+                                {{-- Responsables (el primero que se asignó y "+N"; todos al pasar el mouse) y abajo
+                                     quién lo elaboró según el documento (a veces varios puestos separados por ";").
+                                     Un admin los edita aquí mismo con el lápiz (ventana de abajo). --}}
                                 @php
-                                    $principal = $regulation->responsables->first();
-                                    $others = $regulation->responsables->count() - 1;
+                                    $responsablesData = $regulation->responsables->map(fn ($u) => ['id' => $u->id, 'name' => $u->name])->values();
+                                    $elaboro = collect(preg_split('/[;\n]+/', (string) ($regulation->details['quien_elabora'] ?? '')))->map(fn ($n) => trim($n))->filter()->values();
+                                    $others = $responsablesData->count() - 1;
                                 @endphp
-                                <td class="px-4 py-3 text-gray-600 whitespace-nowrap"
-                                    @if($others > 0) title="{{ $regulation->responsables->pluck('name')->join(', ') }}" @endif>
-                                    @if($principal)
-                                        {{ $principal->name }}
-                                        @if($others > 0)<span class="ml-1 rounded-full bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-500">+{{ $others }}</span>@endif
-                                    @else
-                                        {{ $regulation->details['quien_elabora'] ?? '—' }}
-                                    @endif
+                                <td class="px-4 py-3 align-top text-gray-600"
+                                    x-data="{ lista: @js($responsablesData) }"
+                                    @responsables-actualizados.window="if ($event.detail.id === {{ $regulation->id }}) lista = $event.detail.responsables">
+                                    <div class="flex max-w-[18rem] items-start gap-2">
+                                        <div class="min-w-0 flex-1">
+                                            <div x-show="lista.length" class="flex items-start gap-1" :title="lista.map(r => r.name).join(', ')"
+                                                 @if($responsablesData->isEmpty()) style="display:none" @endif>
+                                                <span class="line-clamp-2 break-words font-medium text-gray-800" x-text="lista[0]?.name">{{ $responsablesData->first()['name'] ?? '' }}</span>
+                                                <span x-show="lista.length > 1" x-text="'+' + (lista.length - 1)"
+                                                      class="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-xs font-medium text-gray-500"
+                                                      @if($others < 1) style="display:none" @endif>+{{ max($others, 0) }}</span>
+                                            </div>
+                                            @if($elaboro->isNotEmpty())
+                                                <div class="mt-0.5 line-clamp-2 break-words text-xs text-gray-500" title="Elaboró: {{ $elaboro->join(', ') }}">
+                                                    <span class="font-semibold">Elaboró:</span> {{ $elaboro->first() }}@if($elaboro->count() > 1) <span class="text-gray-400">+{{ $elaboro->count() - 1 }}</span>@endif
+                                                </div>
+                                            @else
+                                                <span x-show="! lista.length" @if($responsablesData->isNotEmpty()) style="display:none" @endif>—</span>
+                                            @endif
+                                        </div>
+                                        @if($regulation->canEditResponsablesBy($user))
+                                            <button type="button" title="Editar responsables" aria-label="Editar responsables"
+                                                    ondblclick="event.stopPropagation()"
+                                                    @click.stop="$dispatch('editar-responsables', {
+                                                        id: {{ $regulation->id }},
+                                                        proceso: @js(($regulation->code ? $regulation->code . ' · ' : '') . $regulation->name),
+                                                        buscar: @js(route('processes.responsables.search', $regulation)),
+                                                        guardar: @js(route('processes.responsables.update', $regulation)),
+                                                        lista: JSON.parse(JSON.stringify(lista)),
+                                                    })"
+                                                    class="shrink-0 rounded-md p-1 text-gray-300 transition hover:bg-brand-50 hover:text-brand">
+                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.232-6.232a2.5 2.5 0 113.536 3.536L12.536 16.536 9 17l.464-3.536z"/></svg>
+                                            </button>
+                                        @endif
+                                    </div>
                                 </td>
 
                                 @if(! $globalSearch)
@@ -1122,6 +1151,10 @@
     </div>
 
     </div>{{-- end x-data wrapper --}}
+
+    @if($user->isAdmin())
+        @include('processes.partials.responsables-modal')
+    @endif
 
 </x-layouts.vigia>
 
