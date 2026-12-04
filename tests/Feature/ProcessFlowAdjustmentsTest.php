@@ -141,30 +141,86 @@ class ProcessFlowAdjustmentsTest extends TestCase
         Notification::assertNothingSentTo($lider);
     }
 
-    public function test_mantener_flujo_tras_editar_avisa_hasta_que_el_admin_decide(): void
+    private function basicInfoPayload(Regulation $regulation, array $overrides = []): array
     {
-        Notification::fake();
-        $regulation = $this->regulation('approved');
-        $lider = $this->liderWithFlow($regulation);
-
-        app(\App\Services\ApprovalFlowService::class)->resubmit($regulation->fresh(), notify: false);
-        Notification::assertNothingSentTo($lider);
-
-        $this->actingAs($this->admin)->post(route('processes.keepFlow', $regulation))
-            ->assertRedirect(route('processes.show', $regulation));
-        Notification::assertSentTo($lider, ApprovalRequestedNotification::class);
+        return $overrides + [
+            'process_type_id' => $regulation->process_type_id,
+            'document_type'   => Regulation::DOCUMENT_TYPES[0],
+            'nombre'          => $regulation->name,
+            'codigo'          => $regulation->code,
+            'quien_elabora'   => 'Ana',
+            'quien_aprueba'   => 'Beto',
+            'fecha_vigencia'  => '2026-01-01',
+            'motivo_creacion' => 'Alta',
+        ];
     }
 
-    public function test_aprobado_sin_flujo_editado_ofrece_mantenerlo_aprobado(): void
+    private function approvedWithBasicInfo(): Regulation
     {
-        // Cargado ya aprobado (sin nivel de flujo) y luego editado: queda en revisión sin aprobadores.
-        $regulation = $this->regulation('pending_review', impact: null);
+        $regulation = $this->regulation('approved');
+        $regulation->update([
+            'document_type' => Regulation::DOCUMENT_TYPES[0],
+            'flow_locked'   => true,
+            'flow_user_map' => ['lider' => [1]],
+            'details'       => ['quien_elabora' => 'Ana', 'quien_aprueba' => 'Beto', 'fecha_vigencia' => '2026-01-01', 'motivo_creacion' => 'Alta'],
+        ]);
+
+        return $regulation->fresh();
+    }
+
+    public function test_un_responsable_cambia_info_basica_y_el_flujo_se_reinicia_y_avisa_a_admins(): void
+    {
+        Notification::fake();
+        $regulation = $this->approvedWithBasicInfo();
+        $lider = $this->liderWithFlow($regulation);
+        $regulation->responsables()->attach($lider->id);
+
+        $this->actingAs($lider)
+            ->put(route('processes.updateBasic', $regulation), $this->basicInfoPayload($regulation, ['nombre' => 'ALTA DE PROVEEDORES V2']))
+            ->assertRedirect(route('processes.show', $regulation));
+
+        $regulation->refresh();
+        $this->assertNull($regulation->approval_status);
+        $this->assertNull($regulation->impact_level);
+        $this->assertFalse((bool) $regulation->flow_locked);
+        $this->assertNull($regulation->flow_user_map);
+        Notification::assertSentTo($this->admin, \App\Notifications\RegulationChangedNeedsFlowNotification::class);
+        Notification::assertNotSentTo($lider, ApprovalRequestedNotification::class);
+    }
+
+    public function test_info_basica_sin_cambios_no_reinicia_el_flujo(): void
+    {
+        Notification::fake();
+        $regulation = $this->approvedWithBasicInfo();
+
+        $this->actingAs($this->admin)
+            ->put(route('processes.updateBasic', $regulation), $this->basicInfoPayload($regulation))
+            ->assertRedirect(route('processes.show', $regulation));
+
+        $this->assertSame('approved', $regulation->fresh()->approval_status);
+        Notification::assertNothingSent();
+    }
+
+    public function test_admin_que_cambia_un_proceso_ve_el_modal_y_no_se_avisa_a_si_mismo(): void
+    {
+        Notification::fake();
+        $regulation = $this->approvedWithBasicInfo();
+        $otherAdmin = User::factory()->create([
+            'group_id' => $this->group->id, 'scope_level' => 'group', 'status' => 'active', 'role_id' => $this->admin->role_id,
+        ]);
+
+        $this->actingAs($this->admin)
+            ->put(route('processes.updateBasic', $regulation), $this->basicInfoPayload($regulation, ['codigo' => 'ALC-1000']))
+            ->assertRedirect(route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1]));
+
+        Notification::assertNotSentTo($this->admin, \App\Notifications\RegulationChangedNeedsFlowNotification::class);
+        Notification::assertSentTo($otherAdmin, \App\Notifications\RegulationChangedNeedsFlowNotification::class);
 
         $this->actingAs($this->admin)
             ->get(route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1]))
             ->assertOk()
-            ->assertSee('Mantener aprobado')
             ->assertSee('Asignar flujo')
+            ->assertSee('Aprobado (sin flujo)')
             ->assertDontSee('Mantener flujo actual');
 
         $this->actingAs($this->admin)
