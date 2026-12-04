@@ -11,7 +11,7 @@ use Illuminate\Notifications\Notification;
 
 /**
  * Un aprobador lleva 21 días (3 recordatorios) sin decidir — se escala a los admins con acceso al
- * módulo de Procesos (mismo filtro que ApprovalFlowService::notifyIfCorrectedAfterRejection: no a
+ * módulo de Procesos (mismo filtro que ApprovalFlowService::restartAfterChange: no a
  * todos los admins del portal, solo a quienes de verdad pueden actuar sobre este flujo) para que
  * puedan dar seguimiento manual, ya que a partir de aquí el aprobador deja de recibir recordatorios.
  */

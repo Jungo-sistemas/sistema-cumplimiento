@@ -126,14 +126,11 @@ class RegulationEditPreservesFormatTest extends TestCase
         $this->assertStringContainsString('data-type="documento"', $newVersion->body_html);
         $this->assertStringContainsString((string) $otherRegulation->code, $newVersion->body_html);
 
-        // ── 3. El documento ya no puede seguir "aprobado" con contenido sin revisar ──
-        $this->assertEquals('pending_review', $regulation->approval_status);
-        $this->assertDatabaseHas('regulation_approvals', [
-            'regulation_id' => $regulation->id,
-            'step_number'   => 1,
-            'user_id'       => $lider->id,
-            'status'        => 'pending',
-        ]);
+        // ── 3. El documento ya no puede seguir "aprobado": queda sin flujo para que un admin lo reasigne ──
+        $this->assertNull($regulation->approval_status);
+        $this->assertNull($regulation->impact_level);
+        $this->assertFalse((bool) $regulation->flow_locked);
+        $this->assertSame(0, $regulation->approvals()->count());
 
         // ── 4. El .docx generado es válido y el encabezado/diagrama quedaron embebidos de verdad ──
         $stored = Storage::disk('private')->get($newVersion->file_path);

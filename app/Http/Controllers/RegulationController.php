@@ -634,10 +634,6 @@ class RegulationController extends Controller
     {
         $regulation = Regulation::findOrFail($draft['regulation_id']);
         abort_unless($regulation->isEditableBy($user), 403);
-        // "outdated" cuenta igual que "approved" aquí: el wizard es justo la forma de reemplazar un
-        // documento viejo de referencia por contenido real — en cuanto eso pasa, ya no tiene caso
-        // seguir sin flujo, necesita su primera revisión de verdad.
-        $wasApproved = in_array($regulation->approval_status, ['approved', 'outdated'], true);
 
         $data = $draft['meta'];
         $ai = $draft['ai'];
@@ -705,33 +701,25 @@ class RegulationController extends Controller
             ]);
         });
 
-        // Si el reglamento estaba rechazado, esta edición es (se asume) la corrección — avisar a
-        // los admins que ya pueden reiniciar el flujo, en vez de que se enteren solo si entran a
-        // revisar el reglamento por su cuenta.
-        $this->flowService->notifyIfCorrectedAfterRejection($regulation);
+        // Todo cambio reinicia el flujo: queda sin flujo y se avisa a los admins para reasignarlo
+        // (mismo criterio en todos los caminos de edición).
+        $this->flowService->restartAfterChange($regulation, $user);
 
-        // Si en cambio ya estaba aprobado, el contenido acaba de cambiar bajo un documento que se
-        // consideraba definitivo — no puede seguir "aprobado" sin que alguien lo revise de nuevo.
-        // Si el admin va a ver el modal de revisión, el aviso a aprobadores espera a su decisión
-        // (mantener flujo / cambiarlo / aprobar sin flujo).
-        if ($wasApproved) {
-            $this->flowService->resubmit($regulation, notify: ! ($user->isAdmin() && $regulation->flow_locked));
-        }
+        return $this->afterChangeRedirect($regulation, $user, 'Documento actualizado y redactado con IA.');
+    }
 
-        // Antes esto solo se activaba si $detailsChanged (comparaba nada más los campos de
-        // metadatos del wizard) — una reescritura completa del contenido por la IA podía no tocar
-        // ninguno de esos campos y el admin nunca se enteraba de que el flujo se había reiniciado.
-        // Ahora se activa exactamente cuando sí se reinició el flujo (ver resubmit() arriba), igual
-        // que saveEdit() y store() — mismo criterio en los tres caminos de edición.
-        if ($wasApproved && $user->isAdmin()) {
+    /** Ver RegulationVersionController::afterChangeRedirect(). */
+    private function afterChangeRedirect(Regulation $regulation, User $user, string $message)
+    {
+        if ($user->isProcessAdmin()) {
             return redirect()
                 ->route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1])
-                ->with('success', 'Documento actualizado y redactado con IA. El documento vuelve a estar en revisión.');
+                ->with('success', $message . ' El flujo se reinició: asígnalo de nuevo.');
         }
 
         return redirect()
             ->route('processes.show', $regulation)
-            ->with('success', 'Documento actualizado y redactado con IA. Los cambios están resaltados en la vista de impresión.');
+            ->with('success', $message . ' El flujo se reinició y se avisó a los administradores para que lo asignen.');
     }
 
     /**
@@ -1258,22 +1246,6 @@ class RegulationController extends Controller
     }
 
     /**
-     * "Mantener flujo actual" en el modal que aparece tras editar un aprobado: el flujo ya se
-     * reinició sin avisar (para dar oportunidad de aprobarlo sin flujo); aquí se avisa al paso 1.
-     */
-    public function keepFlow(Regulation $regulation)
-    {
-        $user = auth()->user();
-        abort_unless($user->isAdmin(), 403);
-        abort_unless($user->canAccessCompany($regulation->company), 403);
-
-        $this->flowService->notifyRestartedFlow($regulation);
-
-        return redirect()->route('processes.show', $regulation)
-            ->with('success', 'Se mantuvo el flujo actual y se avisó a los aprobadores.');
-    }
-
-    /**
      * Guarda el impacto para evaluación (bajo/medio/alto) desde el listado. Por ahora solo se
      * registra; más adelante definirá la periodicidad con la que se evalúa el proceso.
      */
@@ -1547,6 +1519,18 @@ class RegulationController extends Controller
             app(\App\Services\RegulationDocxHeaderRefresher::class)->refresh($regulation);
         }
 
+        // Cambiar datos del proceso también es un cambio: se reinicia el flujo y los admins lo
+        // reasignan. Los responsables (abajo) no cuentan: no son parte de lo que se aprueba. Un
+        // Desactualizado se queda como está: solo es referencia y no entra a flujo.
+        $contentChanged = $regulation->wasChanged(['process_type_id', 'document_type', 'is_annex', 'code', 'name'])
+            || collect(['quien_elabora', 'quien_aprueba', 'fecha_vigencia', 'motivo_creacion'])
+                ->contains(fn ($k) => ($oldDetails[$k] ?? null) !== ($newDetails[$k] ?? null));
+        $restartFlow = $contentChanged && ! $regulation->isOutdated();
+
+        if ($restartFlow) {
+            $this->flowService->restartAfterChange($regulation, $user);
+        }
+
         // Reasignar responsables es exclusivo de admins — un operativo (aunque sea responsable y
         // pueda entrar aquí) no puede tocar esta lista, así que ni se lee el input si no es admin.
         if ($user->isAdmin()) {
@@ -1561,6 +1545,10 @@ class RegulationController extends Controller
                 $newResponsables = User::whereIn('id', $sync['attached'])->get();
                 $this->flowService->notifyAccessGranted($regulation, $newResponsables);
             }
+        }
+
+        if ($restartFlow) {
+            return $this->afterChangeRedirect($regulation, $user, 'Información básica actualizada.');
         }
 
         return redirect()
