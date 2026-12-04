@@ -87,7 +87,7 @@ class NotifyPendingApprovalReminders extends Command
     }
 
     /**
-     * Mismo filtro que ApprovalFlowService::notifyIfCorrectedAfterRejection(): solo admins con
+     * Mismo filtro que ApprovalFlowService::restartAfterChange(): solo admins con
      * acceso al módulo de Procesos y a la empresa del reglamento — no todos los admins del portal.
      */
     private function escalateToProcessAdmins(RegulationApproval $approval, $regulation, int $daysOverdue): void

@@ -11,7 +11,7 @@ use App\Notifications\ApprovalStepUnassignedNotification;
 use App\Notifications\RegulationApprovedNotification;
 use App\Notifications\RegulationAccessGrantedNotification;
 use App\Notifications\RegulationAccessRequestedNotification;
-use App\Notifications\RegulationReadyToResubmitNotification;
+use App\Notifications\RegulationChangedNeedsFlowNotification;
 use App\Notifications\RegulationRejectedNotification;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -294,11 +294,9 @@ class ApprovalFlowService
     }
 
     /**
-     * Reinicia el flujo desde el paso 1. Se usa en dos casos: (1) un admin re-envía manualmente
-     * un reglamento rechazado tras corregirlo (RegulationApprovalController::resubmit()), y (2)
-     * automáticamente cuando se guarda una edición sobre un reglamento que ya estaba 'approved'
-     * (saveEdit()/confirmEditDraft()/store() en los controladores de Regulation) — el contenido
-     * cambió, así que ya no se puede considerar aprobado sin que alguien lo revise de nuevo.
+     * Reinicia el flujo desde el paso 1 con el mismo nivel y aprobadores. Lo usa "Reenviar" de un
+     * rechazado (RegulationApprovalController::resubmit()) y restaurar de la papelera. Una edición
+     * NO usa esto: deja el proceso sin flujo para que un admin lo reasigne (restartAfterChange()).
      */
     public function resubmit(Regulation $regulation, bool $notify = true): void
     {
@@ -317,24 +315,6 @@ class ApprovalFlowService
 
         if ($notify && $step) {
             $this->notifyPendingApprovers($regulation, $step);
-        }
-    }
-
-    /**
-     * Avisa a los aprobadores del paso 1 de un flujo reiniciado sin notificar (cuando un admin
-     * editó un aprobado y en el modal de revisión decidió mantener el flujo).
-     */
-    public function notifyRestartedFlow(Regulation $regulation): void
-    {
-        if (! in_array($regulation->approval_status, ['pending_review', 'pending_authorization'], true)) {
-            return;
-        }
-
-        // El flujo puede arrancar después del paso 1 si se saltaron pasos sin aprobador elegido.
-        $step = $regulation->approvals()->reorder()->where('status', 'pending')->min('step_number');
-
-        if ($step) {
-            $this->notifyPendingApprovers($regulation, (int) $step);
         }
     }
 
@@ -435,33 +415,46 @@ class ApprovalFlowService
     }
 
     /**
-     * Si el reglamento estaba rechazado y se acaba de guardar una corrección (desde el wizard de
-     * IA o desde el editor libre), avisa a los admins con acceso a la empresa que ya pueden
-     * reiniciar el flujo — solo un admin puede hacerlo (RegulationApprovalController::resubmit()),
-     * y sin este aviso nadie se entera de que ya se corrigió hasta que alguien entra a revisar el
-     * reglamento por su cuenta. No hace nada si el reglamento no estaba rechazado.
+     * Cualquier cambio a un proceso (editar en línea, wizard, subir versión, cargar corregido o
+     * Info básica) reinicia su flujo: el proceso queda SIN FLUJO — igual que "Flujo eliminado" —
+     * y los admins de Procesos tienen que volver a asignarlo. Antes el flujo se reiniciaba solo
+     * con el mismo nivel y aprobadores, y si quien editaba era operativo los admins ni se
+     * enteraban (y "Info básica" ni siquiera lo reiniciaba). Decisión del cliente, dic 2026.
      *
-     * Solo se avisa a admins con acceso al módulo de Procesos (module_access 'all' o 'procesos')
-     * — los admins de otros módulos (ej. solo Cumplimiento) no deben recibir avisos de un flujo
-     * que no les corresponde.
+     * Se avisa a los admins de Procesos con acceso a la empresa, menos a quien hizo el cambio
+     * (si es admin, ya ve el modal para asignar flujo en ese momento).
+     *
+     * No aplica a procesos a medio flujo: isEditableBy() no deja editarlos.
      */
-    public function notifyIfCorrectedAfterRejection(Regulation $regulation): void
+    public function restartAfterChange(Regulation $regulation, ?User $editor = null): void
     {
-        if ($regulation->approval_status !== 'rejected') {
-            return;
-        }
+        $previousStatus = $regulation->approval_status;
 
-        $admins = $this->processAdminsFor($regulation);
+        DB::transaction(function () use ($regulation) {
+            $regulation->approvals()->delete();
+            $regulation->forceFill([
+                'impact_level'       => null,
+                'approval_status'    => null,
+                'flow_locked'        => false,
+                'flow_user_map'      => null,
+                'flow_steps'         => null,
+                'direct_approved_by' => null,
+                'direct_approved_at' => null,
+            ])->save();
+        });
+
+        $admins = $this->processAdminsFor($regulation)
+            ->reject(fn (User $admin) => $editor && $admin->id === $editor->id);
 
         foreach ($admins as $admin) {
-            $admin->notify(new RegulationReadyToResubmitNotification($regulation));
+            $admin->notify(new RegulationChangedNeedsFlowNotification($regulation, $editor, $previousStatus));
         }
     }
 
     /**
      * Un operativo sin acceso de edición (no es responsable) solicitó que lo agreguen como
      * responsable de un reglamento — se avisa a los admins con acceso al módulo de Procesos
-     * (mismo filtro que notifyIfCorrectedAfterRejection) para que le den acceso si corresponde.
+     * (mismo filtro que restartAfterChange) para que le den acceso si corresponde.
      * Devuelve cuántos admins fueron notificados, para que el controlador pueda avisarle al
      * operativo si no había ninguno a quien avisar.
      */
@@ -489,7 +482,7 @@ class ApprovalFlowService
     }
 
     /**
-     * Mismo filtro de admins que notifyIfCorrectedAfterRejection()/notifyAdminsOfAccessRequest():
+     * Mismo filtro de admins que restartAfterChange()/notifyAdminsOfAccessRequest():
      * solo quienes de verdad pueden corregir la asignación de puestos de este reglamento.
      *
      * @param  array<int, string>  $positionSlugs

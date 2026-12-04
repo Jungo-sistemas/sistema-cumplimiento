@@ -96,8 +96,8 @@ class RejectedCorrectedFileTest extends TestCase
         Storage::disk('private')->assertMissing('regulations/test/v2.docx');
         Storage::disk('private')->assertMissing('regulations/test/v2.docx.preview.pdf');
 
-        // Sigue rechazado hasta que se re-envíe.
-        $this->assertSame('rejected', $regulation->fresh()->approval_status);
+        // Como todo cambio, deja el proceso sin flujo para que un admin lo reasigne.
+        $this->assertNull($regulation->fresh()->approval_status);
     }
 
     public function test_sin_descripcion_se_conserva_la_anterior(): void
