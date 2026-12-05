@@ -46,9 +46,21 @@ class ClaraAccountSeeder extends Seeder
         'super_servicio_54'                   => ['Super Servicio 54', 'GASOLINERA SUPER SERVICIOS'],                // nueva (ClaraCompanySeeder)
         'terminal_almacen_logistica'          => ['Terminal Almacén Logística', 'ALCOM'],                            // id 1
         'terrenos_vigia'                      => ['Terrenos Vigía', 'Terrenos Vigia'],                               // id 12
-        'transportes_migar'                   => ['Transportes Migar', 'TRANSPORTES MIGAR'],                         // id 25 (no confundir con MIGAR CAPITAL, id 13)
+        'transportes_migar'                   => ['Transportes Migar', 'MIGAR CAPITAL'],                             // en producción no existe TRANSPORTES MIGAR (30-nov-2026)
         'veritas_energia'                     => ['Veritas Energía', 'VERITAS ENERGÍA (KIWI GAS)'],                  // id 14
         'videnci'                             => ['Videnci', 'VIDENCI'],                                             // id 18
+    ];
+
+    /**
+     * Cómo aparece cada cuenta en la columna "Empresa" del Excel del portal de Clara. Solo se
+     * ponen si la cuenta todavía no tiene equivalencias (las que se guardan al importar se respetan).
+     */
+    private const EXCEL_ALIASES = [
+        'Mercantil Distribuidora' => ['MDI'],
+        'IBPME'                   => ['IBPME'],
+        'Propane Services'        => ['PROPANE'],
+        'Videnci'                 => ['VIDENCI'],
+        'Transportes Migar'       => ['MIGAR'],
     ];
 
     public function run(ClaraCredentialImporter $importer): void
@@ -81,10 +93,15 @@ class ClaraAccountSeeder extends Seeder
                 continue;
             }
 
-            $account = ClaraAccount::updateOrCreate(
-                ['company_id' => $company->id, 'name' => $name],
-                ['is_active' => true],
-            );
+            // La cuenta se identifica por su razón social en Clara: si aquí cambia su empresa, la
+            // cuenta (con sus transacciones) se mueve en lugar de duplicarse.
+            $account = ClaraAccount::firstOrNew(['name' => $name]);
+            $account->fill(['company_id' => $company->id, 'is_active' => true]);
+            if (empty($account->excel_aliases) && isset(self::EXCEL_ALIASES[$name])) {
+                $account->excel_aliases = self::EXCEL_ALIASES[$name];
+            }
+            $account->save();
+            $account->fill(['company_id' => $company->id, 'is_active' => true])->save();
             $created++;
 
             if (! $credentialsPath) {

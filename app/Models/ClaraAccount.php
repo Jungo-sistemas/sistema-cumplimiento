@@ -27,6 +27,7 @@ class ClaraAccount extends Model
         'company_id',
         'name',
         'rfc',
+        'excel_aliases',
         'is_active',
         'project_name',
         'client_id',
@@ -48,6 +49,7 @@ class ClaraAccount extends Model
     {
         return [
             'is_active'             => 'boolean',
+            'excel_aliases'         => 'array',
             'client_secret'         => 'encrypted',
             'credentials_expire_at' => 'datetime',
             'last_synced_at'        => 'datetime',
@@ -111,6 +113,41 @@ class ClaraAccount extends Model
             && filled($this->client_secret)
             && $disk->exists($this->storageDirectory() . '/public_key.crt')
             && $disk->exists($this->storageDirectory() . '/private_key.key');
+    }
+
+    /** Clave para comparar nombres de empresa: mayúsculas, sin acentos ni espacios de más. */
+    public static function normalizeLabel(?string $value): string
+    {
+        $value = mb_strtoupper(trim(preg_replace('/\s+/u', ' ', (string) $value)));
+
+        return strtr($value, ['Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U', 'Ñ' => 'N']);
+    }
+
+    /** ¿Así aparece esta cuenta en la columna "Empresa" del Excel de Clara? */
+    public function matchesExcelLabel(string $label): bool
+    {
+        $label = self::normalizeLabel($label);
+
+        if (in_array($label, array_map([self::class, 'normalizeLabel'], $this->excel_aliases ?? []), true)) {
+            return true;
+        }
+
+        // Sin equivalencia guardada: mismo nombre, o la primera palabra de la razón social ("PROPANE").
+        $name = self::normalizeLabel($this->name);
+
+        return $label === $name || $label === strtok($name, ' ');
+    }
+
+    /** Guarda $label como equivalencia del Excel (sin duplicar). */
+    public function rememberExcelLabel(string $label): void
+    {
+        $aliases = $this->excel_aliases ?? [];
+        $normalized = array_map([self::class, 'normalizeLabel'], $aliases);
+
+        if (! in_array(self::normalizeLabel($label), $normalized, true)) {
+            $aliases[] = trim($label);
+            $this->update(['excel_aliases' => $aliases]);
+        }
     }
 
     public function credentialsExpired(): bool

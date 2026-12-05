@@ -48,7 +48,9 @@ class ClaraSpendSummary
         $raw = $request->query('empresas', $request->query('empresa'));
 
         return [
-            'empresas'  => $raw === self::ALL_COMPANIES ? self::ALL_COMPANIES : $this->accountIds($raw, $options['companies']),
+            'empresas'  => $raw === self::ALL_COMPANIES
+                ? self::ALL_COMPANIES
+                : $this->accountIds($raw, $options['companies'], $options['blocked'] ?? []),
             'categoria' => $inList($request->query('categoria'), $options['categories']),
             'desde'     => $date($request->query('desde')),
             'hasta'     => $date($request->query('hasta')),
@@ -58,13 +60,16 @@ class ClaraSpendSummary
         ];
     }
 
-    /** Ids de cuenta válidos (que el usuario puede ver) de lo que vino en la URL; null si ninguno. */
-    private function accountIds(mixed $raw, array $companies): ?array
+    /**
+     * Ids de cuenta válidos de lo que vino en la URL: que el usuario las vea y que se puedan
+     * consultar (no bloqueadas). null si ninguno.
+     */
+    private function accountIds(mixed $raw, array $companies, array $blocked): ?array
     {
         $ids = [];
         foreach ((array) $raw as $value) {
             $id = filter_var($value, FILTER_VALIDATE_INT);
-            if ($id !== false && array_key_exists($id, $companies)) {
+            if ($id !== false && array_key_exists($id, $companies) && ! array_key_exists($id, $blocked)) {
                 $ids[$id] = $id;
             }
         }

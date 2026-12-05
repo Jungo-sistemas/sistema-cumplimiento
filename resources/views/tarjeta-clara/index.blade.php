@@ -48,6 +48,14 @@
         </div>
 
         <div class="flex items-center gap-2">
+            @if($canImport)
+                <button type="button" x-data @click="$dispatch('open-modal', 'clara-import')"
+                        class="inline-flex items-center gap-2 rounded-md border border-brand bg-white px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-50">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg>
+                    Importar
+                </button>
+            @endif
+
             <button type="button" disabled title="Próximamente"
                     class="inline-flex cursor-not-allowed items-center gap-2 rounded-md bg-brand/40 px-4 py-2 text-sm font-semibold text-white">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16"/></svg>
@@ -171,6 +179,126 @@
         </x-modal>
     @endif
 
+    @if($canImport)
+        @php
+            $import = session('clara_import');
+            $importErrors = $errors->getBag('claraImport');
+        @endphp
+        {{-- IMPORTAR EXCEL: 1) subir y revisar empresas · 2) confirmar equivalencias e importar --}}
+        <x-modal name="clara-import" maxWidth="2xl" :show="(bool) $import || $importErrors->any()">
+            <div class="border-b border-gray-100 px-6 py-4">
+                <h2 class="text-lg font-semibold text-gray-900">Importar transacciones desde Excel</h2>
+                <p class="text-sm text-gray-500">
+                    Usa el reporte de transacciones que se descarga del portal de Clara. No gasta llamadas a la API
+                    y no duplica: lo que ya existe se actualiza.
+                </p>
+            </div>
+
+            @if($importErrors->any())
+                <div class="mx-6 mt-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                    @foreach($importErrors->all() as $message)
+                        <p>{{ $message }}</p>
+                    @endforeach
+                </div>
+            @endif
+
+            @if(! $import)
+                <form method="POST" action="{{ route('tarjeta-clara.import.preview') }}" enctype="multipart/form-data"
+                      x-data="{ sending: false }" @submit="sending = true">
+                    @csrf
+                    <div class="px-6 py-5 text-sm">
+                        <label for="clara-archivo" class="block font-medium text-gray-700">Archivo (.xlsx, máximo 20 MB)</label>
+                        <input id="clara-archivo" type="file" name="archivo" accept=".xlsx" required
+                               class="mt-2 block w-full text-sm text-gray-700 file:mr-4 file:rounded-md file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-brand hover:file:bg-brand-100">
+                        <p class="mt-3 text-gray-500">
+                            Primero revisamos el archivo y te mostramos qué empresas trae para que confirmes a qué cuenta
+                            corresponde cada una. Todavía no se guarda nada.
+                        </p>
+                    </div>
+                    <div class="flex justify-end gap-2 border-t border-gray-100 px-6 py-4">
+                        <button type="button" x-on:click="$dispatch('close-modal', 'clara-import')"
+                                class="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                            Cancelar
+                        </button>
+                        <button type="submit" :disabled="sending"
+                                class="inline-flex items-center gap-2 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60">
+                            <span x-show="! sending">Revisar archivo</span>
+                            <span x-show="sending" x-cloak>Revisando…</span>
+                        </button>
+                    </div>
+                </form>
+            @else
+                <form method="POST" action="{{ route('tarjeta-clara.import.store') }}"
+                      x-data="{ sending: false }" @submit="sending = true">
+                    @csrf
+                    <div class="max-h-[60vh] overflow-y-auto px-6 py-5 text-sm">
+                        <p class="text-gray-700">
+                            <span class="font-semibold">{{ $import['name'] }}</span> ·
+                            {{ number_format($import['rows']) }} transacciones de {{ count($import['companies']) }}
+                            {{ count($import['companies']) === 1 ? 'empresa' : 'empresas' }}.
+                            Confirma a qué cuenta corresponde cada empresa del Excel; la equivalencia se guarda para la próxima vez.
+                        </p>
+
+                        <table class="mt-4 w-full text-left">
+                            <thead class="text-xs uppercase tracking-wide text-gray-500">
+                                <tr class="border-b border-gray-200">
+                                    <th class="py-2 pr-3">Empresa en el Excel</th>
+                                    <th class="py-2 pr-3 text-right">Transacciones</th>
+                                    <th class="py-2 pr-3">Periodo</th>
+                                    <th class="py-2">Importar en la cuenta</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                @foreach($import['companies'] as $index => $company)
+                                    <tr>
+                                        <td class="py-2 pr-3 font-semibold text-gray-900">{{ $company['label'] }}</td>
+                                        <td class="py-2 pr-3 text-right tabular-nums">{{ number_format($company['count']) }}</td>
+                                        <td class="whitespace-nowrap py-2 pr-3 text-gray-600">
+                                            @if($company['from'])
+                                                {{ $date($company['from']) }} – {{ $date($company['to']) }}
+                                            @else
+                                                —
+                                            @endif
+                                        </td>
+                                        <td class="py-2">
+                                            <select name="cuentas[{{ $index }}]"
+                                                    class="w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand">
+                                                <option value="">— No importar —</option>
+                                                @foreach($options['companies'] as $id => $name)
+                                                    <option value="{{ $id }}" @selected((int) old("cuentas.$index", $company['suggested']) === $id)>{{ $name }}</option>
+                                                @endforeach
+                                            </select>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+
+                        <p class="mt-4 text-xs text-gray-500">
+                            Si una transacción ya llegó por la API, se respetan sus montos y estado; del Excel solo se completan
+                            correo, grupos, ubicación, aprobación y folio fiscal. Puede tardar un minuto con archivos grandes.
+                        </p>
+                    </div>
+
+                    <div class="flex justify-end gap-2 border-t border-gray-100 px-6 py-4">
+                        <button type="submit" form="clara-import-cancel" :disabled="sending"
+                                class="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                            Cancelar
+                        </button>
+                        <button type="submit" :disabled="sending"
+                                class="inline-flex items-center gap-2 rounded-md bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60">
+                            <span x-show="! sending">Importar</span>
+                            <span x-show="sending" x-cloak>Importando…</span>
+                        </button>
+                    </div>
+                </form>
+                <form id="clara-import-cancel" method="POST" action="{{ route('tarjeta-clara.import.cancel') }}" class="hidden">
+                    @csrf
+                </form>
+            @endif
+        </x-modal>
+    @endif
+
     @if(! $hasAccounts)
         <div class="mt-6 rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-12 text-center text-gray-500">
             No tienes empresas con Tarjeta Clara. Si deberías verlas, pide a un administrador que revise tu acceso.
@@ -243,6 +371,7 @@
             <x-multi-select name="empresas"
                             :options="$options['companies']"
                             :selected="is_array($filters['empresas']) ? $filters['empresas'] : ($filters['empresas'] ? array_keys($options['companies']) : [])"
+                            :disabled="$options['blocked']"
                             :all-value="\App\Services\Clara\ClaraSpendSummary::ALL_COMPANIES"
                             placeholder="Selecciona empresas…"
                             all-label="Todas las empresas"

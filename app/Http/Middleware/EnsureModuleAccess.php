@@ -31,6 +31,7 @@ class EnsureModuleAccess
             'documents.*',
             'investment-requests.*',
             'dashboard',
+            'tarjeta-clara.*', // importar el Excel de Tarjeta Clara (Flujos)
             'coming-soon', // Fiscal, Regulatorio, Objetivos, Flujos y Cursos van con el acceso a Cumplimiento
         ],
     ];

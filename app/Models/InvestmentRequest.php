@@ -10,7 +10,7 @@ class InvestmentRequest extends Model
 {
     use HasFactory;
 
-    // Los Excel no se pueden mostrar en el navegador; solo se descargan.
+    // Los Excel y los Word no se pueden mostrar en el navegador; solo se descargan.
     public const PREVIEWABLE_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
 
     protected $fillable = [
