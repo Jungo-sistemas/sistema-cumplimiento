@@ -31,7 +31,7 @@ En el código, un "proceso" se llama **`Regulation`** (reglamento) por razones h
 | Puesto | `JobPosition` (tabla `job_positions`, pivote `user_job_positions`) | Líder, Jefe, Gerente, Dirección, Consejo. Define quién aprueba. Un usuario puede tener varios. |
 | Responsable | tabla `regulation_responsables` | Los operativos que pueden editar ese proceso. Quien lo crea queda como responsable. |
 | Nivel de impacto (del flujo) | `regulations.impact_level` | bajo, medio, medio_alto, alto. **Decide cuántos pasos tiene la aprobación.** |
-| Impacto para evaluación | `regulations.evaluation_impact` | bajo, medio, alto. No tiene nada que ver con el flujo: es para definir cada cuánto se audita. |
+| Impacto para evaluación | `regulations.evaluation_impact` | bajo, medio, alto. No tiene nada que ver con el flujo: define cada cuánto se audita (alto 3 meses, medio 6, bajo 12, desde la última auditoría finalizada; `config/auditorias.php` → `frecuencia_meses`). Un proceso nunca auditado toca a los 3 meses de creado sin importar el impacto (`primera_auditoria_meses`). Lo calcula `AuditCalendarService` y se ve en Auditorías → Calendario. |
 | Síntesis de cambios | `regulations.change_summary_*` + `RegulationChangeEvidence` | Archivo (y hasta 3 evidencias) que el admin adjunta al mandar a aprobar, para que los aprobadores sepan qué cambió. |
 
 ---

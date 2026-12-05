@@ -349,13 +349,13 @@
                         <input type="file"
                                name="file"
                                required
-                               accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx"
+                               accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.doc,.docx"
                                class="block w-full rounded-md border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-sm">
                         @if($errors->createInvestmentRequest->has('file'))
                             <p class="text-sm text-red-600 mt-1">{{ $errors->createInvestmentRequest->first('file') }}</p>
                         @endif
                         <div class="text-xs text-gray-500 mt-1">
-                            PDF, JPG, PNG o Excel. Máximo 10 MB. El nombre del archivo debe incluir "Anexo 8".
+                            PDF, JPG, PNG, Excel o Word. Máximo 10 MB. El nombre del archivo debe incluir "Anexo 8".
                         </div>
                     </div>
 

@@ -243,6 +243,7 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
             Route::delete('/soportes/{file}', 'deleteSupport')->whereNumber('file')->name('support.destroy');
             Route::get('/soportes/{file}', 'downloadSupport')->whereNumber('file')->name('support.download');
             Route::get('/{audit}/resultado', 'result')->whereNumber('audit')->name('audits.result');
+            Route::get('/calendario', 'calendar')->name('calendar');
             Route::get('/hallazgos', 'findings')->name('findings.index');
             Route::post('/hallazgos/{finding}/revision', 'reviewFinding')->whereNumber('finding')->name('findings.review');
         });

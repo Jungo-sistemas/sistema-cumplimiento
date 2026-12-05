@@ -76,14 +76,31 @@ class InvestmentApprovalFlowTest extends TestCase
         }
     }
 
-    private function submit(?InvestmentEntity $entity = null): \Illuminate\Testing\TestResponse
+    private function submit(?InvestmentEntity $entity = null, ?UploadedFile $file = null): \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($this->admin)->post(route('investment-requests.store'), [
             'entity_id' => ($entity ?? $this->entity)->id,
             'concept'   => 'Compra de tanque',
             'amount'    => '$150,000',
-            'file'      => UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
+            'file'      => $file ?? UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
         ]);
+    }
+
+    // Un .docx de verdad (por dentro es un ZIP) con sus partes en otro orden que el de Word: así el
+    // servidor no lo reconoce como Word, como pasa con muchos archivos en producción.
+    private function docxAsZip(string $name): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'docx');
+        $this->beforeApplicationDestroyed(fn () => @unlink($path));
+
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        foreach (['docProps/app.xml', 'docProps/core.xml', '[Content_Types].xml', '_rels/.rels', 'word/document.xml'] as $part) {
+            $zip->addFromString($part, '<x/>');
+        }
+        $zip->close();
+
+        return new UploadedFile($path, $name, null, null, true);
     }
 
     public function test_al_capturar_arranca_el_flujo_fijo_de_la_razon_social(): void
@@ -156,6 +173,35 @@ class InvestmentApprovalFlowTest extends TestCase
         $this->submit($ajena)->assertSessionHasErrorsIn('createInvestmentRequest', 'entity_id');
 
         $this->assertSame(0, InvestmentRequest::count());
+    }
+
+    public function test_acepta_el_anexo_8_en_word_aunque_el_servidor_no_lo_reconozca(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+
+        $docx = $this->docxAsZip('Anexo 8 - Tanque.docx');
+        $this->assertNotSame('docx', $docx->guessExtension(), 'El .docx de prueba no debe parecer Word.');
+
+        $this->submit(file: $docx)->assertSessionHasNoErrors();
+        $this->submit(file: UploadedFile::fake()->create('Anexo 8 - Tanque.doc', 100, 'application/msword'))
+            ->assertSessionHasNoErrors();
+
+        // Siguen fuera otro formato de Office y un Word sin "Anexo 8" en el nombre.
+        $this->submit(file: UploadedFile::fake()->create('Anexo 8 - Tanque.pptx', 100))
+            ->assertSessionHasErrorsIn('createInvestmentRequest', ['file' => 'El archivo debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).']);
+        $this->submit(file: UploadedFile::fake()->create('Tanque.docx', 100))
+            ->assertSessionHasErrorsIn('createInvestmentRequest', 'file');
+
+        $requests = InvestmentRequest::orderBy('id')->get();
+        $this->assertSame(['Anexo 8 - Tanque.docx', 'Anexo 8 - Tanque.doc'], $requests->pluck('original_name')->all());
+
+        // El navegador no puede mostrar un Word: hay "Descargar", pero no "Ver".
+        foreach ($requests as $request) {
+            $this->actingAs($this->admin)->get(route('investment-requests.show', $request))
+                ->assertOk()
+                ->assertSee(route('investment-requests.download', $request), false)
+                ->assertDontSee(route('investment-requests.preview', $request), false);
+        }
     }
 
     public function test_cada_aprobador_ve_su_turno_en_mis_aprobaciones(): void

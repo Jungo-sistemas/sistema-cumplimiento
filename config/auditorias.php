@@ -65,4 +65,20 @@ return [
     // Días inhábiles adicionales a los de la LFT (AAAA-MM-DD), p. ej. un puente que da la empresa.
     'dias_inhabiles' => [],
 
+    /*
+    | Cada cuántos meses se audita un proceso según su "Impacto para evaluación"
+    | (regulations.evaluation_impact). Se cuenta desde la última auditoría finalizada.
+    */
+    'frecuencia_meses' => [
+        'alto'  => 3,
+        'medio' => 6,
+        'bajo'  => 12,
+    ],
+
+    /*
+    | Proceso nuevo (nunca auditado): su primera auditoría toca a los N meses de que se creó o se
+    | cargó, sin importar el impacto. Después sigue la frecuencia de arriba. (Cliente, dic 2026.)
+    */
+    'primera_auditoria_meses' => 3,
+
 ];

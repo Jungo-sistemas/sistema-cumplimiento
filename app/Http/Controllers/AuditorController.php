@@ -8,6 +8,7 @@ use App\Models\AuditChecklistItem;
 use App\Models\AuditFinding;
 use App\Models\Regulation;
 use App\Models\User;
+use App\Services\AuditCalendarService;
 use App\Services\AuditChecklistService;
 use App\Services\AuditFindingService;
 use App\Services\ChecklistAnnexes;
@@ -57,6 +58,10 @@ class AuditorController extends Controller
         $tab = $request->query('tab') === 'finalizadas' ? 'finalizadas' : 'ejecucion';
         // poca_anticipacion: el enlace de la campana (programadas con menos de las horas mínimas).
         $filters = array_filter($request->only(['empresa', 'estado', 'q', 'poca_anticipacion']));
+        // El admin (líder de auditores) filtra por auditor; el auditor solo ve las suyas.
+        if ($user->isAdmin() && $request->filled('auditor')) {
+            $filters['auditor'] = (string) $request->query('auditor');
+        }
 
         $audits = Audit::visibleToAuditor($user)
             ->with(['regulation', 'company', 'auditees', 'auditor'])
@@ -69,6 +74,7 @@ class AuditorController extends Controller
             ->when($tab === 'ejecucion' && ! empty($filters['poca_anticipacion']), fn ($c) => $c->filter(fn ($a) => $a->short_notice_at !== null
                 && $a->started_at === null && $a->scheduled_at !== null && ! Audit::isPastLocal($a->scheduled_at)))
             ->when($filters['empresa'] ?? null, fn ($c, $company) => $c->filter(fn ($a) => $this->companyName($a) === $company))
+            ->when($filters['auditor'] ?? null, fn ($c, $auditor) => $c->filter(fn ($a) => $a->auditor_id === (int) $auditor))
             ->when($tab === 'ejecucion' ? ($filters['estado'] ?? null) : null, fn ($c, $stage) => $c->filter(fn ($a) => $a->auditorStage() === $stage))
             ->when($filters['q'] ?? null, fn ($c, $q) => $c->filter(fn ($a) => Str::contains(
                 Str::lower(($a->regulation?->code ?? '') . ' ' . ($a->regulation?->name ?? '') . ' ' . $a->auditees->pluck('name')->join(' ')),
@@ -88,6 +94,65 @@ class AuditorController extends Controller
             'regulations' => $this->regulationsFor($user),
             'people'      => $this->peopleFor($user),
             'auditors'    => $user->isAdmin() ? $this->auditorsFor($user) : collect(),
+        ]);
+    }
+
+    // ------------------------------------------------------------------ Calendario
+
+    /**
+     * Calendario: cada proceso auditable con su periodicidad según el impacto para evaluación
+     * (alto 3 meses, medio 6, bajo 12) y cuándo le toca. Un proceso nunca auditado toca a los
+     * 3 meses de creado, sin importar el impacto (AuditCalendarService).
+     */
+    public function calendar(Request $request, AuditCalendarService $calendar)
+    {
+        $user = $request->user();
+        // Es la vista del líder de auditores: revisa cómo va cada auditor. Los auditores no la ven.
+        abort_unless($user->isAdmin(), 403);
+
+        $filters = array_filter($request->only(['empresa', 'impacto', 'estado', 'auditor', 'q']));
+
+        $start = Audit::localNow()->startOfMonth();
+        $months = collect(range(0, 11))->map(fn ($i) => $start->copy()->addMonthsNoOverflow($i));
+
+        $all = $calendar->rows($this->regulationsFor($user), $months);
+        $companies = $all->pluck('company')->filter()->unique()->sort()->values();
+        $byAuditor = $calendar->byAuditor($all, $this->groupAuditors($user));
+
+        $order = [
+            AuditCalendarService::STATUS_OVERDUE    => 0,
+            AuditCalendarService::STATUS_THIS_MONTH => 1,
+            AuditCalendarService::STATUS_SCHEDULED  => 2,
+            AuditCalendarService::STATUS_ON_TIME    => 3,
+            AuditCalendarService::STATUS_NO_IMPACT  => 4,
+        ];
+
+        $rows = $all
+            ->when($filters['empresa'] ?? null, fn ($c, $company) => $c->where('company', $company))
+            ->when($filters['impacto'] ?? null, fn ($c, $impact) => $c->filter(fn ($r) => $impact === 'sin' ? $r->impact === null : $r->impact === $impact))
+            ->when($filters['estado'] ?? null, fn ($c, $status) => $c->where('status', $status))
+            ->when($filters['auditor'] ?? null, fn ($c, $auditor) => $c->filter(fn ($r) => $auditor === 'sin'
+                ? $r->auditor === null
+                : $r->auditor?->id === (int) $auditor))
+            ->when($filters['q'] ?? null, fn ($c, $q) => $c->filter(fn ($r) => Str::contains(
+                Str::lower($r->regulation->code . ' ' . $r->regulation->name), Str::lower($q)
+            )))
+            ->sortBy(fn ($r) => [$order[$r->status] ?? 9, $r->nextDue?->timestamp ?? PHP_INT_MAX])
+            ->values();
+
+        return view('auditorias.calendar', [
+            'tab'       => null,
+            'filters'   => $filters,
+            'companies' => $companies,
+            'months'    => $months,
+            'rows'      => $rows,
+            'byAuditor' => $byAuditor,
+            'summary'   => [
+                'vencidas' => $all->where('status', AuditCalendarService::STATUS_OVERDUE)->count(),
+                'esteMes'  => $all->where('status', AuditCalendarService::STATUS_THIS_MONTH)->count(),
+                'nuevos'   => $all->where('isNew', true)->count(),
+                'sinImpacto' => $all->whereNull('impact')->count(),
+            ],
         ]);
     }
 
@@ -609,12 +674,20 @@ class AuditorController extends Controller
             ->whereNull('obsoleted_at')
             ->whereRaw('UPPER(TRIM(code)) LIKE ?', [self::AUDITABLE_CODE_PREFIX . '%'])
             ->orderBy('code')
-            ->get(['id', 'code', 'name', 'company_id', 'group_id']);
+            ->get(['id', 'code', 'name', 'company_id', 'group_id', 'evaluation_impact', 'created_at']);
     }
 
     private function peopleFor(User $user)
     {
         return User::where('group_id', $user->group_id)->where('status', 'active')->orderBy('name')->get(['id', 'name', 'email']);
+    }
+
+    /** Usuarios con rol de auditor en el grupo (activos). */
+    private function groupAuditors(User $user)
+    {
+        return User::where('group_id', $user->group_id)->where('status', 'active')
+            ->whereHas('role', fn ($q) => $q->where('slug', 'auditor'))
+            ->orderBy('name')->get(['id', 'name']);
     }
 
     /** A quién puede asignar un admin: los auditores del grupo o él mismo. */
