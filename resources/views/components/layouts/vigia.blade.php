@@ -195,7 +195,9 @@
                 $item('Auditorías', 'auditorias.audits.index', 'clipboard', request()->routeIs('auditorias.audits.*')),
                 $item('Hallazgos', 'auditorias.findings.index', 'flag', request()->routeIs('auditorias.findings.*')),
             ];
+            // Calendario e indicadores: vista del líder de auditores (admin), no del auditor.
             if ($user->isAdmin()) {
+                array_splice($auditoriasItems, 1, 0, [$item('Calendario', 'auditorias.calendar', 'calendar', request()->routeIs('auditorias.calendar'))]);
                 $auditoriasItems[] = $item('Indicadores de auditorías', 'auditorias.indicators', 'chart', request()->routeIs('auditorias.indicators'));
             }
             $sections[] = ['title' => 'Auditorías', 'items' => $auditoriasItems];

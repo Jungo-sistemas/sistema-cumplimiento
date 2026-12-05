@@ -43,9 +43,14 @@
     @include('auditorias.partials.filters', [
         'action'      => route('auditorias.audits.index'),
         'placeholder' => 'Buscar por procedimiento o persona auditada...',
-        'selects'     => $tab === 'ejecucion'
-            ? [['name' => 'estado', 'label' => 'Estado', 'all' => 'Todos los estados', 'options' => collect([Audit::STAGE_UNSCHEDULED, Audit::STAGE_SCHEDULED, Audit::STAGE_READY, Audit::STAGE_CAPTURE])->mapWithKeys(fn ($s) => [$s => $s])->all()]]
-            : [],
+        'selects'     => array_merge(
+            auth()->user()->isAdmin() && $auditors->isNotEmpty()
+                ? [['name' => 'auditor', 'label' => 'Auditor', 'all' => 'Todos los auditores', 'options' => $auditors->pluck('name', 'id')->all()]]
+                : [],
+            $tab === 'ejecucion'
+                ? [['name' => 'estado', 'label' => 'Estado', 'all' => 'Todos los estados', 'options' => collect([Audit::STAGE_UNSCHEDULED, Audit::STAGE_SCHEDULED, Audit::STAGE_READY, Audit::STAGE_CAPTURE])->mapWithKeys(fn ($s) => [$s => $s])->all()]]
+                : [],
+        ),
     ])
 
     @if($tab === 'ejecucion' && ! empty($filters['poca_anticipacion']))
