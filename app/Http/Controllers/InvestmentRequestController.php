@@ -134,7 +134,9 @@ class InvestmentRequestController extends Controller
             'deadline_at'  => ['nullable', 'date'],
             'requested_by' => ['nullable', 'integer', 'exists:users,id'],
             'file'         => [
-                'required', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,xls,xlsx',
+                // "extensions" (la extensión del nombre) y no "mimes" (el tipo que detecta el servidor):
+                // el servidor ve muchos Word y Excel como ZIP y los rechazaba. Igual que en Procesos.
+                'required', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,xls,xlsx,doc,docx',
                 // Evita subir otro documento por error: el nombre debe decir que es el Anexo 8
                 // ("Anexo 8", "ANEXO_8", "anexo-08"…).
                 function ($attribute, $file, $fail) {
@@ -147,7 +149,7 @@ class InvestmentRequestController extends Controller
             ],
         ], [
             'amount.integer'          => 'El monto debe ser una cantidad entera, sin centavos.',
-            'file.mimes'              => 'El archivo debe ser PDF, JPG, PNG o Excel (XLS, XLSX).',
+            'file.extensions'         => 'El archivo debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).',
         ]);
 
         // Solo se puede elegir una razón social de la lista que el usuario ve.
