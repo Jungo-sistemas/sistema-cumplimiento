@@ -76,6 +76,15 @@ class AuditWorkflowEndToEndTest extends TestCase
         $this->assertSame('Edita el documento vigente.', $steps[1]['que']);
     }
 
+    public function test_el_criterio_se_nombra_con_su_numero_de_paso(): void
+    {
+        $nombre = fn (string $text, ?array $activity) => (new AuditChecklistItem(['text' => $text, 'activity' => $activity]))->label();
+
+        $this->assertSame('Paso 1A. Alta del documento', $nombre('Alta del documento', ['numero' => '1A']));
+        $this->assertSame('Paso 3. Bitácora', $nombre('Paso 3. Bitácora', ['numero' => '3'])); // criterio viejo: ya lo traía
+        $this->assertSame('El extintor está vigente.', $nombre('El extintor está vigente.', null)); // pregunta fija o del auditor
+    }
+
     public function test_recorrido_completo_de_auditoria_y_hallazgos(): void
     {
         Notification::fake();
@@ -187,6 +196,10 @@ class AuditWorkflowEndToEndTest extends TestCase
         $this->assertSame('Operador de llenado.', $paso1->activity['quien']);
         $this->assertSame(AuditChecklistItem::SOURCE_AUDITOR, $propio->source);
 
+        // "Registrar hallazgo" nombra el criterio con su número de paso ("Paso 1. …"), no con su lugar en la lista.
+        $html = $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))->getContent();
+        $this->assertSame(1, preg_match("/criterios: JSON\.parse\('[^']*Paso 1\. Conexi/", $html), 'Registrar hallazgo no dice "Paso 1."');
+
         $soporte = $this->actingAs($auditor)->post(route('auditorias.audits.items.support', [$audit, $paso1]), [
             'file' => UploadedFile::fake()->image('anden.jpg'),
         ], ['Accept' => 'application/json'])->assertOk()->json();
@@ -247,6 +260,12 @@ class AuditWorkflowEndToEndTest extends TestCase
             ->assertSee('Hay que reforzar la conexión a tierra')->assertSee('anden.jpg');
         $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))->assertRedirect(route('auditorias.audits.result', $audit));
         $this->actingAs($ana)->get(route('mi-espacio.audits', ['tab' => 'historial']))->assertSee('50 / 100');
+
+        // El hallazgo dice de qué paso salió: en su detalle (Resultado y Hallazgos) y en la página del auditado.
+        $detalle = collect($this->actingAs($auditor)->get(route('auditorias.audits.result', $audit))->viewData('findings'))->firstWhere('id', $menor->id);
+        $this->assertSame('Paso 2. Bitácora de descarga', $detalle['criterio']);
+        $this->actingAs($ana)->get(route('mi-espacio.findings.show', $menor))
+            ->assertSee('Criterio del checklist:')->assertSee('Paso 2. Bitácora de descarga');
 
         // ---- 4. Causa raíz: Ana la manda, el auditor la devuelve, Ana corrige, el auditor aprueba ----
         $this->actingAs($ana)->post(route('mi-espacio.findings.root-cause', $menor), [

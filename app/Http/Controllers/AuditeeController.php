@@ -253,7 +253,7 @@ class AuditeeController extends Controller
     {
         $this->authorizeFinding($request->user(), $finding);
 
-        $finding->load(['audit.regulation.publishedVersion', 'audit.company', 'audit.auditor:id,name,email', 'responsible:id,name', 'submissions.files', 'submissions.user:id,name', 'events.user:id,name']);
+        $finding->load(['audit.regulation.publishedVersion', 'audit.company', 'audit.auditor:id,name,email', 'responsible:id,name', 'submissions.files', 'submissions.user:id,name', 'events.user:id,name', 'checklistItem']);
         $isResponsible = $finding->responsible_id === $request->user()->id;
 
         return view('mi-espacio.finding', [

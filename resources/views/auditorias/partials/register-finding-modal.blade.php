@@ -6,7 +6,7 @@
     Usa $procedimiento, $items y $auditees de esa página. --}}
 <div x-data="{
         abierto: false,
-        criterios: @js($items->pluck('text')->values()),
+        criterios: @js($items->map->label()->values()),
         criterio: null,
         indice: null,
         titulo: '',
@@ -68,7 +68,7 @@
                 </div>
                 <div>
                     <div class="text-sm font-semibold text-gray-900">Criterio del checklist</div>
-                    <p class="mt-1 text-[15px] text-gray-700" x-text="criterio === null ? '' : (criterio + 1) + '. ' + criterios[criterio]"></p>
+                    <p class="mt-1 text-[15px] text-gray-700" x-text="criterio === null ? '' : criterios[criterio]"></p>
                 </div>
             </div>
 

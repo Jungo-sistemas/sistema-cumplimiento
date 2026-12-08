@@ -42,6 +42,9 @@
                 <p class="mt-3 whitespace-pre-line text-[15px] text-gray-700">{{ $finding->description }}</p>
 
                 <dl class="mt-4 grid grid-cols-1 gap-x-8 gap-y-1 text-sm text-gray-600 sm:grid-cols-2">
+                    @if($finding->checklistItem)
+                        <div class="sm:col-span-2"><dt class="inline text-gray-400">Criterio del checklist:</dt> <dd class="inline">{{ $finding->checklistItem->label() }}</dd></div>
+                    @endif
                     <div><dt class="inline text-gray-400">Proceso:</dt> <dd class="inline">{{ $regulation?->name ?? '—' }}</dd></div>
                     <div><dt class="inline text-gray-400">Empresa:</dt> <dd class="inline">{{ $audit->company?->procesos_name ?? $audit->company?->name ?? '—' }}</dd></div>
                     <div><dt class="inline text-gray-400">Auditoría:</dt> <dd class="inline">{{ $audit->scheduledLabel() ?? ucfirst($audit->plannedMonthLabel()) }}</dd></div>

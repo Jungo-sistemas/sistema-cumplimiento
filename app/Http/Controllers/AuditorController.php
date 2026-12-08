@@ -562,7 +562,7 @@ class AuditorController extends Controller
             'codigo'      => $this->findingCode($finding),
             'titulo'      => $finding->point,
             'descripcion' => $finding->description,
-            'criterio'    => $finding->checklistItem?->text,
+            'criterio'    => $finding->checklistItem?->label(),
             'proceso'     => trim(($finding->audit->regulation?->code ? $finding->audit->regulation->code . ' — ' : '') . ($finding->audit->regulation?->name ?? '')),
             'empresa'     => $this->companyName($finding->audit),
             'responsable' => $finding->responsible?->name ?? '—',
