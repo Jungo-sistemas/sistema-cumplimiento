@@ -23,8 +23,11 @@ class ProcedureActivityReader
         'evidencia'   => '/^Evidencias?(\s+requerida)?\s*:\s*/iu',
     ];
 
-    /** Título de paso: "Paso 2. Entrega…" (también con ":" o guion) o, en la plantilla anterior, "2. Entrega…". */
-    private const TITLE = '/^Paso\s+(\d+)\s*[.:\-–—]\s*(\S.*)$/iu';
+    /**
+     * Título de paso: "Paso 2. Entrega…" (también con ":" o guion) o, en la plantilla anterior, "2. Entrega…".
+     * El número puede llevar una letra cuando un paso tiene variantes: "Paso 1A. Alta…", "Paso 1B. Edición…".
+     */
+    private const TITLE = '/^Paso\s+(\d+[A-Z]?)\s*[.:\-–—]\s*(\S.*)$/iu';
     private const OLD_TITLE = '/^(\d{1,2})\.\s+(\p{Lu}.*)$/u';
 
     /** Punto numerado dentro de Cómo: "1.", "1.1", "6.1", pegado o no al texto, que empieza con mayúscula. */
@@ -35,7 +38,7 @@ class ProcedureActivityReader
 
     /**
      * @param  string[]  $pages
-     * @return array<int, array{numero:int, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string, otros:array}>
+     * @return array<int, array{numero:string, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string, otros:array}>
      */
     public static function steps(array $pages): array
     {
@@ -73,7 +76,7 @@ class ProcedureActivityReader
             if ($title = self::titleAt($lines, $i)) {
                 $close();
                 $skipping = false;
-                $current = ['numero' => (int) $title[1], 'titulo' => trim($title[2]), 'responsable' => '', 'quien' => '',
+                $current = ['numero' => strtoupper($title[1]), 'titulo' => trim($title[2]), 'responsable' => '', 'quien' => '',
                     'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => []];
 
                 continue;

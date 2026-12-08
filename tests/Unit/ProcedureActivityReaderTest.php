@@ -38,12 +38,12 @@ class ProcedureActivityReaderTest extends TestCase
 
         $this->assertCount(2, $steps);
         $this->assertSame([
-            'numero' => 1, 'titulo' => 'Recepción del carrotanque', 'responsable' => 'Jefe de patio',
+            'numero' => '1', 'titulo' => 'Recepción del carrotanque', 'responsable' => 'Jefe de patio',
             'quien' => 'Operador de patio.', 'que' => 'Recibe el carrotanque y revisa los sellos.',
             'como' => ['1. Verifica el número del carro.', '2. Revisa los sellos contra la guía.'],
             'cuando' => 'Al llegar el tren.', 'donde' => 'Patio 3.', 'evidencia' => 'Formato F-ALC-005 firmado.', 'otros' => [],
         ], $steps[0]);
-        $this->assertSame([2, 'Descarga', 'Operador', 'Descarga el producto.'], [$steps[1]['numero'], $steps[1]['titulo'], $steps[1]['responsable'], $steps[1]['que']]);
+        $this->assertSame(['2', 'Descarga', 'Operador', 'Descarga el producto.'], [$steps[1]['numero'], $steps[1]['titulo'], $steps[1]['responsable'], $steps[1]['que']]);
         $this->assertSame('', $steps[1]['evidencia']); // lo de "Resultado / Entregable" ya no es del paso
     }
 
@@ -61,10 +61,10 @@ class ProcedureActivityReaderTest extends TestCase
             . "Evidencia: Expediente digital.\n"]);
 
         $this->assertCount(2, $steps);
-        $this->assertSame([1, 'Revisión de documentos'], [$steps[0]['numero'], $steps[0]['titulo']]);
+        $this->assertSame(['1', 'Revisión de documentos'], [$steps[0]['numero'], $steps[0]['titulo']]);
         $this->assertSame(['Preparación: Junta la factura y el pedido.', 'Revisión: Compara los montos.'], $steps[0]['como']);
         $this->assertSame([['etiqueta' => 'Riesgo de Seguridad y Sanciones', 'texto' => 'Multa del SAT si no se corrige.']], $steps[0]['otros']);
-        $this->assertSame([2, 'Archivo', 'Expediente digital.'], [$steps[1]['numero'], $steps[1]['titulo'], $steps[1]['evidencia']]);
+        $this->assertSame(['2', 'Archivo', 'Expediente digital.'], [$steps[1]['numero'], $steps[1]['titulo'], $steps[1]['evidencia']]);
     }
 
     public function test_omite_la_funcion_transversal_sin_pegarla_al_paso_anterior(): void
@@ -81,9 +81,28 @@ class ProcedureActivityReaderTest extends TestCase
             . "Responsable: Ejecutivo de cuenta\n"
             . "Qué: Da seguimiento al pago.\n"]);
 
-        $this->assertSame([1, 2], array_column($steps, 'numero'));
+        $this->assertSame(['1', '2'], array_column($steps, 'numero'));
         $this->assertSame('Correo con la respuesta al cliente.', $steps[0]['evidencia']);
         $this->assertSame('Da seguimiento al pago.', $steps[1]['que']);
+    }
+
+    public function test_lee_los_pasos_con_letra_como_1a_y_1b(): void
+    {
+        $steps = ProcedureActivityReader::steps(["Descripción del proceso / Actividades\n"
+            . "Detonante del proceso:\nUn documento nuevo o un cambio.\n"
+            . "Paso 1A. Alta del documento\n"
+            . "Responsable: Propietario\n"
+            . "Qué: Captura el documento nuevo.\n"
+            . "Paso 1b. Edición del documento\n"
+            . "Responsable: Propietario\n"
+            . "Qué: Edita el documento vigente.\n"
+            . "Paso 2. Baja del documento\n"
+            . "Responsable: Control de documentos\n"]);
+
+        // "1b" se muestra como "1B"; lo de antes del primer paso (el detonante) no es paso.
+        $this->assertSame(['1A', '1B', '2'], array_column($steps, 'numero'));
+        $this->assertSame(['Alta del documento', 'Captura el documento nuevo.'], [$steps[0]['titulo'], $steps[0]['que']]);
+        $this->assertSame('Edita el documento vigente.', $steps[1]['que']);
     }
 
     public function test_sin_pasos_no_regresa_nada(): void
