@@ -91,6 +91,7 @@
             noAplica(r) { return r.resultado === 'no_aplica' },
             capturado(r) { return r.resultado !== '' },
             necesitaHallazgo(resultado) { return resultado === 'no_cumple' || resultado === 'parcial' },
+            faltaHallazgo(i) { return this.necesitaHallazgo(this.respuestas[i].resultado) && this.hallazgos[i].length === 0 },
             // Mismo título fijo que arma el servidor al finalizar (AuditChecklistItem::findingTitle).
             tituloHallazgo(i) {
                 const resultado = this.respuestas[i].resultado;
