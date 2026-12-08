@@ -9,7 +9,9 @@ namespace App\Services;
  * seguido de "Responsable:", con sus campos Quién / Qué / Cómo / Cuándo / Dónde / Evidencia.
  *
  * Regresa lo mismo que AuditChecklistService::parseSteps, más "otros": las etiquetas propias del
- * paso ("Riesgo de Seguridad y Sanciones: ...") como ['etiqueta' => ..., 'texto' => ...].
+ * paso ("Riesgo de Seguridad y Sanciones: ...") como ['etiqueta' => ..., 'texto' => ...]. Y
+ * "encabezado": los renglones "Aplica a: ..." entre el título y "Responsable:", que el documento
+ * pone en gris bajo el título, como el responsable.
  */
 class ProcedureActivityReader
 {
@@ -23,19 +25,28 @@ class ProcedureActivityReader
         'evidencia'   => '/^Evidencias?(\s+requerida)?\s*:\s*/iu',
     ];
 
-    /** Título de paso: "Paso 2. Entrega…" (también con ":" o guion) o, en la plantilla anterior, "2. Entrega…". */
-    private const TITLE = '/^Paso\s+(\d+)\s*[.:\-–—]\s*(\S.*)$/iu';
+    /**
+     * Título de paso: "Paso 2. Entrega…" (también con ":" o guion) o, en la plantilla anterior, "2. Entrega…".
+     * El número puede llevar una letra cuando un paso tiene variantes: "Paso 1A. Alta…", "Paso 1B. Edición…".
+     */
+    private const TITLE = '/^Paso\s+(\d+[A-Z]?)\s*[.:\-–—]\s*(\S.*)$/iu';
     private const OLD_TITLE = '/^(\d{1,2})\.\s+(\p{Lu}.*)$/u';
 
     /** Punto numerado dentro de Cómo: "1.", "1.1", "6.1", pegado o no al texto, que empieza con mayúscula. */
     private const POINT = '/^(\d{1,2}\.(?:\d{1,2}\.?)*)\s*(?=[A-ZÁÉÍÓÚÑ“"¿¡])/u';
+
+    /**
+     * Renglones que el documento pone entre el título y "Responsable:", en gris bajo el título. Es una
+     * lista cerrada: otro "Palabra:" ahí es el segundo renglón del título ("… en el sistema" / "SAP: alta").
+     */
+    private const HEADER = '/^Aplica\s+(a|para)\s*:/iu';
 
     /** Secciones que vienen después de las actividades. */
     private const END = '/^(Resultado\s*\/\s*Entregable|Riesgos\s+conocidos|Secci[oó]n\s+de\s+referencia|Historial\s+de\s+(revisiones|cambios)|Control\s+de\s+cambios|Anexos\s*:?$)/iu';
 
     /**
      * @param  string[]  $pages
-     * @return array<int, array{numero:int, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string, otros:array}>
+     * @return array<int, array{numero:string, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string, otros:array, encabezado:array}>
      */
     public static function steps(array $pages): array
     {
@@ -73,8 +84,8 @@ class ProcedureActivityReader
             if ($title = self::titleAt($lines, $i)) {
                 $close();
                 $skipping = false;
-                $current = ['numero' => (int) $title[1], 'titulo' => trim($title[2]), 'responsable' => '', 'quien' => '',
-                    'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => []];
+                $current = ['numero' => strtoupper($title[1]), 'titulo' => trim($title[2]), 'responsable' => '', 'quien' => '',
+                    'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => [], 'encabezado' => []];
 
                 continue;
             }
@@ -101,6 +112,14 @@ class ProcedureActivityReader
                 } else {
                     $current[$known] = $value;
                 }
+
+                continue;
+            }
+
+            // "Aplica a: ..." entre el título y "Responsable:" (puede haber varios): va aparte, no pegado al título.
+            if (in_array($field, [null, 'encabezado'], true) && preg_match(self::HEADER, $line)) {
+                $field = 'encabezado';
+                $current['encabezado'][] = $line;
 
                 continue;
             }
@@ -138,6 +157,9 @@ class ProcedureActivityReader
                     $last = count($current['como']) - 1;
                     $current['como'][$last] = self::join($current['como'][$last], $line);
                 }
+            } elseif ($field === 'encabezado') {
+                $last = count($current['encabezado']) - 1;
+                $current['encabezado'][$last] = self::join($current['encabezado'][$last], $line);
             } elseif ($field === 'otros') {
                 $last = count($current['otros']) - 1;
                 $current['otros'][$last]['texto'] = self::join($current['otros'][$last]['texto'], $line);
@@ -194,13 +216,16 @@ class ProcedureActivityReader
         return $out;
     }
 
-    /** El título de paso del renglón $i, si lo es: le sigue "Responsable:" en los 3 renglones siguientes. */
+    /**
+     * El título de paso del renglón $i, si lo es: le sigue "Responsable:" en los 4 renglones siguientes
+     * (el título y el "Aplica a:" pueden ocupar dos renglones cada uno).
+     */
     private static function titleAt(array $lines, int $i): ?array
     {
         if (! preg_match(self::TITLE, $lines[$i], $m) && ! preg_match(self::OLD_TITLE, $lines[$i], $m)) {
             return null;
         }
-        foreach (array_slice($lines, $i + 1, 3) as $next) {
+        foreach (array_slice($lines, $i + 1, 4) as $next) {
             if (self::fieldOf($next) === 'responsable') {
                 return $m;
             }

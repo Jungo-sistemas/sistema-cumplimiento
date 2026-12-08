@@ -88,12 +88,13 @@ class AuditChecklistService
     /**
      * Pasos del procedimiento a partir del HTML de su versión: un renglón "Paso N. Título" seguido
      * de "Responsable:", "Quién:", "Qué:", "Cómo:", "Cuándo:", "Dónde:" y "Evidencia requerida:".
+     * El número puede llevar una letra ("Paso 1A.", "Paso 1B."), por eso se guarda como texto.
      *
-     * @return array<int, array{numero:int, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string}>
+     * @return array<int, array{numero:string, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string}>
      */
     public static function parseSteps(string $html): array
     {
-        if (trim($html) === '' || ! preg_match('/Paso\s+\d+\./u', $html)) {
+        if (trim($html) === '' || ! preg_match('/Paso\s+\d+[A-Za-z]?\./u', $html)) {
             return [];
         }
 
@@ -120,11 +121,11 @@ class AuditChecklistService
                 continue;
             }
 
-            if (preg_match('/^Paso\s+(\d+)\.\s*(.+)$/u', $text, $m)) {
+            if (preg_match('/^Paso\s+(\d+[A-Za-z]?)\.\s*(.+)$/u', $text, $m)) {
                 if ($current) {
                     $steps[] = $current;
                 }
-                $current = ['numero' => (int) $m[1], 'titulo' => $m[2], 'responsable' => '', 'quien' => '', 'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => ''];
+                $current = ['numero' => strtoupper($m[1]), 'titulo' => $m[2], 'responsable' => '', 'quien' => '', 'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => ''];
 
                 continue;
             }
