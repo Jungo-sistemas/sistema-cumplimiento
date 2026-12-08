@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Commands\Concerns\ResolvesGroupOption;
 use App\Mail\UserInvitationMail;
 use App\Models\Company;
 use App\Models\Group;
@@ -24,9 +25,9 @@ use Illuminate\Support\Str;
  *   Empresa    una del grupo (por defecto, el de VIDENCI); vacía = todo el grupo. Se busca por su
  *              nombre o por su nombre en Procesos (SAVSA → VIDENCI); si no, por parecido, y solo si
  *              coincide con una sola. --alias="Migar=MIGAR CAPITAL" fija la que no se encuentre.
- *   Qué hará   Consultar → Solo Vista, Capturar → Operativo. Los administradores se dan de alta a
- *              mano en Usuarios, porque ahí eligen sus avisos.
- *   Áreas      Cumplimiento Fiscal y/o Regulatorio; vacía o "Ambas" = las dos.
+ *   Qué hará   Consultar → Solo Vista, con solo Procesos y Auditorías. Capturar → Operativo. Los
+ *              administradores se dan de alta a mano en Usuarios, porque ahí eligen sus avisos.
+ *   Áreas      Solo para Capturar: Cumplimiento Fiscal y/o Regulatorio; vacía o "Ambas" = las dos.
  *
  * No crea empresas, roles ni grupos, y no toca a quien ya tiene cuenta (se salta). Si alguna fila
  * trae un error, no guarda nada. Las invitaciones salen por la cola, espaciadas (--por-minuto),
@@ -34,6 +35,8 @@ use Illuminate\Support\Str;
  */
 class ImportUsers extends Command
 {
+    use ResolvesGroupOption;
+
     protected $signature = 'users:import
                             {archivo : Ruta del CSV (Nombre completo, Correo de la empresa, Empresa, Qué hará, Áreas)}
                             {--group= : Grupo de las empresas (por defecto, el de la empresa VIDENCI)}
@@ -203,10 +206,11 @@ class ImportUsers extends Command
                 continue;
             }
 
-            $modules = $this->modules($row['areas']);
+            // Solo Vista entra solo a Procesos y Auditorías (decisión del 8 de diciembre de 2026).
+            $modules = $slug === 'readonly' ? ['procesos'] : $this->modules($row['areas']);
 
             if ($modules === null) {
-                $errors[] = "Fila {$line}: «Áreas» debe ser Cumplimiento Fiscal, Cumplimiento Regulatorio o las dos (dice «{$row['areas']}»).";
+                $errors[] = "Fila {$line}: para Capturar, «Áreas» debe ser Cumplimiento Fiscal, Cumplimiento Regulatorio o las dos (dice «{$row['areas']}»).";
                 continue;
             }
 
@@ -360,16 +364,6 @@ class ImportUsers extends Command
         $minutes = (int) ceil($count / $perMinute);
 
         return $minutes === 1 ? 'menos de 1 minuto' : "unos {$minutes} minutos";
-    }
-
-    private function group(): ?Group
-    {
-        $groupId = $this->option('group') ?: Company::query()
-            ->where('otras', false)
-            ->whereRaw('UPPER(name) = ?', ['VIDENCI'])
-            ->value('group_id');
-
-        return $groupId ? Group::find($groupId) : null;
     }
 
     /** Empresas a las que se puede asignar a alguien: activas, sin las "otras" ni la carpeta confidencial DIRECCIÓN. */
