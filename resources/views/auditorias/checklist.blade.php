@@ -275,6 +275,10 @@
                             <div>
                                 <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Se evalúa con la actividad</div>
                                 <p class="mt-1 text-sm font-semibold text-gray-900">Paso {{ $criterio->activity['numero'] }}. {{ $criterio->activity['titulo'] }}</p>
+                                {{-- "Aplica a: ..." del paso, en gris, para decidir el No aplica sin abrir los criterios. --}}
+                                @foreach($criterio->activity['encabezado'] ?? [] as $nota)
+                                    <p class="mt-0.5 text-sm italic text-gray-500">{{ $nota }}</p>
+                                @endforeach
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 @if($anexos[$i] ?? [])
