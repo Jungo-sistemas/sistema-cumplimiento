@@ -89,6 +89,7 @@ class ImportUsersCommandTest extends TestCase
             ->expectsOutputToContain('"Activar cuenta" de la invitación lleva a ' . config('app.url'))
             ->expectsOutputToContain('por su nombre en Procesos')
             ->expectsOutputToContain('Todo el grupo VIGIA')
+            ->expectsOutputToContain('Procesos y Auditorías')
             ->expectsOutputToContain('No se guardó nada')
             ->assertSuccessful();
 
@@ -115,7 +116,8 @@ class ImportUsersCommandTest extends TestCase
         $ana = $this->user('ana@vigia.com.mx');
         $this->assertSame('Ana López', $ana->name);
         $this->assertSame(['readonly', 'VIDENCI', 'company', $this->group->id], [$ana->role->slug, $ana->company->name, $ana->scope_level, $ana->group_id]);
-        $this->assertSame(['cumplimiento', ['fiscal', 'regulatorio']], [$ana->module_access, $ana->portal_modules]);
+        // Solo Vista: solo Procesos y Auditorías.
+        $this->assertSame(['procesos', null], [$ana->module_access, $ana->portal_modules]);
         $this->assertSame('invited', $ana->status);
         $this->assertNull($ana->password);
         $this->assertSame(64, strlen($ana->invite_token));
@@ -126,10 +128,11 @@ class ImportUsersCommandTest extends TestCase
         $this->assertSame([null, 'group', $this->group->id], [$luis->company_id, $luis->scope_level, $luis->group_id]);
 
         $eva = $this->user('eva@vigia.com.mx');
-        $this->assertSame(['operative', 'ASESORÍAS DAVAL', ['fiscal']], [$eva->role->slug, $eva->company->name, $eva->portal_modules]);
+        $this->assertSame(['operative', 'ASESORÍAS DAVAL', 'cumplimiento', ['fiscal']], [$eva->role->slug, $eva->company->name, $eva->module_access, $eva->portal_modules]);
 
+        // A Solo Vista no le cuenta «Áreas».
         $ivan = $this->user('ivan@vigia.com.mx');
-        $this->assertSame(['SOLTRACK / TRONCALNET', ['regulatorio']], [$ivan->company->name, $ivan->portal_modules]);
+        $this->assertSame(['SOLTRACK / TRONCALNET', 'procesos', null], [$ivan->company->name, $ivan->module_access, $ivan->portal_modules]);
 
         // Una invitación por persona, por la cola y a 3 segundos una de otra (20 por minuto).
         Mail::assertQueuedCount(4);
@@ -170,7 +173,7 @@ class ImportUsersCommandTest extends TestCase
             'Correo Malo,correo-malo,SAVSA,Consultar,',
             'Repetido,bien@vigia.com.mx,SAVSA,Consultar,',
             'Jefa,jefa@vigia.com.mx,SAVSA,Administrar,',
-            'Sin Area,area@vigia.com.mx,SAVSA,Consultar,Procesos',
+            'Sin Area,area@vigia.com.mx,SAVSA,Capturar,Procesos',
             ',sinnombre@vigia.com.mx,SAVSA,Consultar,',
             'Kiwi,kiwi@vigia.com.mx,Kiwi Gas,Consultar,',
             'Otro Grupo,biomex@vigia.com.mx,Biomex,Consultar,',
@@ -182,7 +185,7 @@ class ImportUsersCommandTest extends TestCase
             ->expectsOutputToContain('Fila 3: el correo «correo-malo» no es válido.')
             ->expectsOutputToContain('Fila 4: el correo bien@vigia.com.mx ya viene en la fila 2.')
             ->expectsOutputToContain('Fila 5: «Qué hará» debe ser Consultar o Capturar')
-            ->expectsOutputToContain('Fila 6: «Áreas» debe ser')
+            ->expectsOutputToContain('Fila 6: para Capturar, «Áreas» debe ser')
             ->expectsOutputToContain('Fila 7: falta el nombre')
             ->expectsOutputToContain('Empresa «Kiwi Gas» (fila 8): no hay una empresa así en el grupo')
             ->expectsOutputToContain('Empresa «Biomex»')
