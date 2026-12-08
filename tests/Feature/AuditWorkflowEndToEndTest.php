@@ -271,6 +271,11 @@ class AuditWorkflowEndToEndTest extends TestCase
         $this->actingAs($auditor)->get(route('auditorias.audits.result', $audit))
             ->assertOk()->assertSee('50 / 100')->assertSee('No cumple - Bitácora de descarga')
             ->assertSee('Hay que reforzar la conexión a tierra')->assertSee('anden.jpg');
+
+        // Resultado nombra el criterio por su paso (en Qué hay que corregir y en la evaluación completa), no por su lugar en la lista.
+        $resultado = $this->actingAs($auditor)->get(route('auditorias.audits.result', $audit))->getContent();
+        $this->assertSame(2, substr_count($resultado, 'Paso 2. Bitácora de descarga'), 'Resultado no dice "Paso 2." en las dos listas');
+
         $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))->assertRedirect(route('auditorias.audits.result', $audit));
         $this->actingAs($ana)->get(route('mi-espacio.audits', ['tab' => 'historial']))->assertSee('50 / 100');
 
