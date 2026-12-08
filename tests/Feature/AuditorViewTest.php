@@ -343,7 +343,7 @@ class AuditorViewTest extends TestCase
     {
         Storage::disk('private')->put('procesos/p-alc-300.pdf', self::pdf([
             ['Descripcion del proceso / Actividades', 'Paso 1. Recepcion del carrotanque', 'Responsable: Jefe de patio', 'Que: Recibe el carrotanque.', 'Evidencia requerida: Bitacora firmada.', 'Riesgo de Seguridad y Sanciones: Multa del cliente.'],
-            ['Paso 2. Descarga', 'Responsable: Operador', 'Que: Descarga el producto.'],
+            ['Paso 2. Descarga', 'Aplica a: carros llenos.', 'Responsable: Operador', 'Que: Descarga el producto.'],
         ]));
         $this->version('procesos/p-alc-300.pdf', 'P-ALC-300.pdf');
         $audit = $this->audit();
@@ -354,10 +354,13 @@ class AuditorViewTest extends TestCase
         $this->assertSame('Bitacora firmada.', $items[1]->evidence);
         $this->assertSame('Jefe de patio', $items[1]->activity['responsable']);
         $this->assertSame([['etiqueta' => 'Riesgo de Seguridad y Sanciones', 'texto' => 'Multa del cliente.']], $items[1]->activity['otros']);
+        // "Aplica a:" va aparte (en gris en la ventana de criterios), no pegado al título del paso.
+        $this->assertSame(['Aplica a: carros llenos.'], $items[2]->activity['encabezado']);
 
         // La tarjeta dice "2. Recepcion…" (no "2. Paso 1. …"); el número del paso va en la actividad.
         $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()
-            ->assertSee('2. Recepcion del carrotanque')->assertSee('Paso 1. Recepcion del carrotanque')->assertDontSee('2. Paso 1.');
+            ->assertSee('2. Recepcion del carrotanque')->assertSee('Paso 1. Recepcion del carrotanque')->assertDontSee('2. Paso 1.')
+            ->assertSee('x-for="nota in (a.encabezado ?? [])"', false);
     }
 
     public function test_ver_procedimiento_completo_abre_directo_el_documento(): void

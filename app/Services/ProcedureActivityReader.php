@@ -9,7 +9,9 @@ namespace App\Services;
  * seguido de "Responsable:", con sus campos Quién / Qué / Cómo / Cuándo / Dónde / Evidencia.
  *
  * Regresa lo mismo que AuditChecklistService::parseSteps, más "otros": las etiquetas propias del
- * paso ("Riesgo de Seguridad y Sanciones: ...") como ['etiqueta' => ..., 'texto' => ...].
+ * paso ("Riesgo de Seguridad y Sanciones: ...") como ['etiqueta' => ..., 'texto' => ...]. Y
+ * "encabezado": los renglones con etiqueta entre el título y "Responsable:" ("Aplica a: ..."),
+ * que el documento pone en gris bajo el título, como el responsable.
  */
 class ProcedureActivityReader
 {
@@ -38,7 +40,7 @@ class ProcedureActivityReader
 
     /**
      * @param  string[]  $pages
-     * @return array<int, array{numero:string, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string, otros:array}>
+     * @return array<int, array{numero:string, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string, otros:array, encabezado:array}>
      */
     public static function steps(array $pages): array
     {
@@ -77,7 +79,7 @@ class ProcedureActivityReader
                 $close();
                 $skipping = false;
                 $current = ['numero' => strtoupper($title[1]), 'titulo' => trim($title[2]), 'responsable' => '', 'quien' => '',
-                    'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => []];
+                    'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => [], 'encabezado' => []];
 
                 continue;
             }
@@ -104,6 +106,14 @@ class ProcedureActivityReader
                 } else {
                     $current[$known] = $value;
                 }
+
+                continue;
+            }
+
+            // Etiqueta entre el título y "Responsable:" ("Aplica a: ..."): va aparte, no pegada al título.
+            if ($field === null && preg_match('/^\p{Lu}[\p{L} ,\/—–-]{2,60}:/u', $line)) {
+                $field = 'encabezado';
+                $current['encabezado'][] = $line;
 
                 continue;
             }
@@ -141,6 +151,9 @@ class ProcedureActivityReader
                     $last = count($current['como']) - 1;
                     $current['como'][$last] = self::join($current['como'][$last], $line);
                 }
+            } elseif ($field === 'encabezado') {
+                $last = count($current['encabezado']) - 1;
+                $current['encabezado'][$last] = self::join($current['encabezado'][$last], $line);
             } elseif ($field === 'otros') {
                 $last = count($current['otros']) - 1;
                 $current['otros'][$last]['texto'] = self::join($current['otros'][$last]['texto'], $line);

@@ -41,7 +41,7 @@ class ProcedureActivityReaderTest extends TestCase
             'numero' => '1', 'titulo' => 'Recepción del carrotanque', 'responsable' => 'Jefe de patio',
             'quien' => 'Operador de patio.', 'que' => 'Recibe el carrotanque y revisa los sellos.',
             'como' => ['1. Verifica el número del carro.', '2. Revisa los sellos contra la guía.'],
-            'cuando' => 'Al llegar el tren.', 'donde' => 'Patio 3.', 'evidencia' => 'Formato F-ALC-005 firmado.', 'otros' => [],
+            'cuando' => 'Al llegar el tren.', 'donde' => 'Patio 3.', 'evidencia' => 'Formato F-ALC-005 firmado.', 'otros' => [], 'encabezado' => [],
         ], $steps[0]);
         $this->assertSame(['2', 'Descarga', 'Operador', 'Descarga el producto.'], [$steps[1]['numero'], $steps[1]['titulo'], $steps[1]['responsable'], $steps[1]['que']]);
         $this->assertSame('', $steps[1]['evidencia']); // lo de "Resultado / Entregable" ya no es del paso
@@ -103,6 +103,24 @@ class ProcedureActivityReaderTest extends TestCase
         $this->assertSame(['1A', '1B', '2'], array_column($steps, 'numero'));
         $this->assertSame(['Alta del documento', 'Captura el documento nuevo.'], [$steps[0]['titulo'], $steps[0]['que']]);
         $this->assertSame('Edita el documento vigente.', $steps[1]['que']);
+    }
+
+    public function test_la_etiqueta_entre_el_titulo_y_el_responsable_no_se_pega_al_titulo(): void
+    {
+        $steps = ProcedureActivityReader::steps(["Descripción del proceso / Actividades\n"
+            . "Paso 1. Aviso a los destinatarios y registro de\nlectura\n"
+            . "Aplica a: documentos nuevos o modificados.\n"
+            . "Responsable: Propietario\n"
+            . "Qué: Avisa al personal.\n"
+            . "Paso 2. Baja\n"
+            . "Aplica a: documentos que ya no se usan,\nsin excepción.\n"
+            . "Responsable: Control de documentos\n"]);
+
+        // El título en dos renglones se sigue uniendo; "Aplica a:" (aunque siga en otro renglón) va aparte.
+        $this->assertSame(['Aviso a los destinatarios y registro de lectura', 'Baja'], array_column($steps, 'titulo'));
+        $this->assertSame(['Aplica a: documentos nuevos o modificados.'], $steps[0]['encabezado']);
+        $this->assertSame(['Aplica a: documentos que ya no se usan, sin excepción.'], $steps[1]['encabezado']);
+        $this->assertSame(['Propietario', 'Avisa al personal.'], [$steps[0]['responsable'], $steps[0]['que']]);
     }
 
     public function test_sin_pasos_no_regresa_nada(): void
