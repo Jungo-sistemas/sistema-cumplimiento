@@ -555,7 +555,7 @@ class AuditorViewTest extends TestCase
             ->assertSee('0 / 100')
             ->assertSee('No supo dónde consultarlo.')
             ->assertSee('Hay que capacitar al equipo.')
-            ->assertSee('Bitácora sin firma')->assertSee('Crítico')
+            ->assertSee('No cumple - El auditado conoce sus procedimientos')->assertSee('Crítico')
             ->assertSee('2 de 3 asistieron')->assertSee('No asistió');
     }
 

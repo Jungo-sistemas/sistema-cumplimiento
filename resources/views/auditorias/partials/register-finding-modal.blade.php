@@ -1,5 +1,6 @@
 {{-- Ventana "Registrar hallazgo". Solo se incluye en el checklist de una auditoría En curso.
-    Cada criterio la abre con: @click="$dispatch('registrar-hallazgo', { criterio: número })"
+    Cada criterio la abre con: @click="$dispatch('registrar-hallazgo', { criterio: número, titulo: tituloHallazgo(número) })"
+    (el título es fijo: lo arma el checklist con el resultado y el criterio).
     También se abre sola al elegir No cumple o Parcial en un criterio sin hallazgo, y con los datos de
     un hallazgo al dar "Editar". Al guardar, le manda el hallazgo al checklist (hallazgo-guardado),
     que lo guarda como borrador; se envía a su responsable al finalizar la auditoría.
@@ -19,7 +20,7 @@
             this.abierto = true;
             this.criterio = detalle.criterio;
             this.indice = detalle.indice ?? null;
-            this.titulo = h.titulo ?? '';
+            this.titulo = detalle.titulo ?? '';
             this.descripcion = h.descripcion ?? '';
             this.severidad = h.severidad ?? '';
             this.responsable = h.responsable_id ?? @js($auditees->count() === 1 ? $auditees->first()['id'] : null);
@@ -27,7 +28,6 @@
         },
         guardar() {
             this.errores = {};
-            if (! this.titulo.trim()) this.errores.titulo = 'Escribe el título del hallazgo.';
             if (! this.descripcion.trim()) this.errores.descripcion = 'Describe lo que encontraste.';
             if (! this.severidad) this.errores.severidad = 'Elige la clasificación.';
             if (! this.responsable) this.errores.responsable = 'Elige al responsable.';
@@ -37,7 +37,6 @@
                     criterio: this.criterio,
                     indice: this.indice,
                     hallazgo: {
-                        titulo: this.titulo.trim(),
                         descripcion: this.descripcion.trim(),
                         severidad: this.severidad,
                         responsable_id: Number(this.responsable),
@@ -73,10 +72,9 @@
             </div>
 
             <div>
-                <label for="hallazgo-titulo" class="mb-2 block text-sm font-semibold text-gray-900">Título del hallazgo</label>
-                <input id="hallazgo-titulo" type="text" x-model="titulo" maxlength="255" placeholder="Describe la desviación observada"
-                       class="h-12 w-full rounded-lg border-gray-200 text-[15px] focus:border-brand focus:ring-brand">
-                <p x-show="errores.titulo" x-text="errores.titulo" class="mt-1 text-sm text-red-600"></p>
+                <span class="mb-2 block text-sm font-semibold text-gray-900">Título del hallazgo</span>
+                <p class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-3 text-[15px] text-gray-700" x-text="titulo"></p>
+                <p class="mt-1 text-sm text-gray-500">Se arma con el resultado y el criterio: si cambias el resultado, cambia el título.</p>
             </div>
 
             <div>
