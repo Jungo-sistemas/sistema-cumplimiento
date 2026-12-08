@@ -123,6 +123,23 @@ class ProcedureActivityReaderTest extends TestCase
         $this->assertSame(['Propietario', 'Avisa al personal.'], [$steps[0]['responsable'], $steps[0]['que']]);
     }
 
+    public function test_solo_aplica_a_va_aparte_aunque_el_titulo_y_la_etiqueta_ocupen_dos_renglones(): void
+    {
+        $steps = ProcedureActivityReader::steps(["Descripción del proceso / Actividades\n"
+            . "Paso 1. Registro del pedido en el\nsistema\n"
+            . "Aplica a: pedidos nacionales y de\nimportación.\n"
+            . "Responsable: Compras\n"
+            . "Paso 2. Alta del pedido en el sistema\nSAP: liberación\n"
+            . "Responsable: Compras\n"
+            . "Paso 3. Cierre\nAplica a: pedidos abiertos.\nAplica para: Compras y Almacén.\n"
+            . "Responsable: Compras\n"]);
+
+        // Paso 1: "Responsable:" llega en el 4.º renglón y el paso no se pierde. Paso 2: "SAP:" no es
+        // "Aplica a:", es el segundo renglón del título. Paso 3: dos "Aplica" seguidos, cada uno aparte.
+        $this->assertSame(['Registro del pedido en el sistema', 'Alta del pedido en el sistema SAP: liberación', 'Cierre'], array_column($steps, 'titulo'));
+        $this->assertSame([['Aplica a: pedidos nacionales y de importación.'], [], ['Aplica a: pedidos abiertos.', 'Aplica para: Compras y Almacén.']], array_column($steps, 'encabezado'));
+    }
+
     public function test_sin_pasos_no_regresa_nada(): void
     {
         $this->assertSame([], ProcedureActivityReader::steps([]));

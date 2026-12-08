@@ -94,7 +94,7 @@ class AuditChecklistService
      */
     public static function parseSteps(string $html): array
     {
-        if (trim($html) === '' || ! preg_match('/Paso\s+\d+[A-Z]?\./u', $html)) {
+        if (trim($html) === '' || ! preg_match('/Paso\s+\d+[A-Za-z]?\./u', $html)) {
             return [];
         }
 
@@ -121,11 +121,11 @@ class AuditChecklistService
                 continue;
             }
 
-            if (preg_match('/^Paso\s+(\d+[A-Z]?)\.\s*(.+)$/u', $text, $m)) {
+            if (preg_match('/^Paso\s+(\d+[A-Za-z]?)\.\s*(.+)$/u', $text, $m)) {
                 if ($current) {
                     $steps[] = $current;
                 }
-                $current = ['numero' => $m[1], 'titulo' => $m[2], 'responsable' => '', 'quien' => '', 'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => ''];
+                $current = ['numero' => strtoupper($m[1]), 'titulo' => $m[2], 'responsable' => '', 'quien' => '', 'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => ''];
 
                 continue;
             }

@@ -360,7 +360,9 @@ class AuditorViewTest extends TestCase
         // La tarjeta dice "2. Recepcion…" (no "2. Paso 1. …"); el número del paso va en la actividad.
         $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()
             ->assertSee('2. Recepcion del carrotanque')->assertSee('Paso 1. Recepcion del carrotanque')->assertDontSee('2. Paso 1.')
-            ->assertSee('x-for="nota in (a.encabezado ?? [])"', false);
+            ->assertSee('x-for="nota in (a.encabezado ?? [])"', false)
+            // En la tarjeta: entre > y < (dentro de la etiqueta), no solo en los datos de la ventana.
+            ->assertSee('>Aplica a: carros llenos.<', false);
     }
 
     public function test_ver_procedimiento_completo_abre_directo_el_documento(): void

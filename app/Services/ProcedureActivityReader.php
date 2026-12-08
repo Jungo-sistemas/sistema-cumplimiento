@@ -10,8 +10,8 @@ namespace App\Services;
  *
  * Regresa lo mismo que AuditChecklistService::parseSteps, más "otros": las etiquetas propias del
  * paso ("Riesgo de Seguridad y Sanciones: ...") como ['etiqueta' => ..., 'texto' => ...]. Y
- * "encabezado": los renglones con etiqueta entre el título y "Responsable:" ("Aplica a: ..."),
- * que el documento pone en gris bajo el título, como el responsable.
+ * "encabezado": los renglones "Aplica a: ..." entre el título y "Responsable:", que el documento
+ * pone en gris bajo el título, como el responsable.
  */
 class ProcedureActivityReader
 {
@@ -34,6 +34,12 @@ class ProcedureActivityReader
 
     /** Punto numerado dentro de Cómo: "1.", "1.1", "6.1", pegado o no al texto, que empieza con mayúscula. */
     private const POINT = '/^(\d{1,2}\.(?:\d{1,2}\.?)*)\s*(?=[A-ZÁÉÍÓÚÑ“"¿¡])/u';
+
+    /**
+     * Renglones que el documento pone entre el título y "Responsable:", en gris bajo el título. Es una
+     * lista cerrada: otro "Palabra:" ahí es el segundo renglón del título ("… en el sistema" / "SAP: alta").
+     */
+    private const HEADER = '/^Aplica\s+(a|para)\s*:/iu';
 
     /** Secciones que vienen después de las actividades. */
     private const END = '/^(Resultado\s*\/\s*Entregable|Riesgos\s+conocidos|Secci[oó]n\s+de\s+referencia|Historial\s+de\s+(revisiones|cambios)|Control\s+de\s+cambios|Anexos\s*:?$)/iu';
@@ -110,8 +116,8 @@ class ProcedureActivityReader
                 continue;
             }
 
-            // Etiqueta entre el título y "Responsable:" ("Aplica a: ..."): va aparte, no pegada al título.
-            if ($field === null && preg_match('/^\p{Lu}[\p{L} ,\/—–-]{2,60}:/u', $line)) {
+            // "Aplica a: ..." entre el título y "Responsable:" (puede haber varios): va aparte, no pegado al título.
+            if (in_array($field, [null, 'encabezado'], true) && preg_match(self::HEADER, $line)) {
                 $field = 'encabezado';
                 $current['encabezado'][] = $line;
 
@@ -210,13 +216,16 @@ class ProcedureActivityReader
         return $out;
     }
 
-    /** El título de paso del renglón $i, si lo es: le sigue "Responsable:" en los 3 renglones siguientes. */
+    /**
+     * El título de paso del renglón $i, si lo es: le sigue "Responsable:" en los 4 renglones siguientes
+     * (el título y el "Aplica a:" pueden ocupar dos renglones cada uno).
+     */
     private static function titleAt(array $lines, int $i): ?array
     {
         if (! preg_match(self::TITLE, $lines[$i], $m) && ! preg_match(self::OLD_TITLE, $lines[$i], $m)) {
             return null;
         }
-        foreach (array_slice($lines, $i + 1, 3) as $next) {
+        foreach (array_slice($lines, $i + 1, 4) as $next) {
             if (self::fieldOf($next) === 'responsable') {
                 return $m;
             }

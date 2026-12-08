@@ -69,7 +69,7 @@ class AuditWorkflowEndToEndTest extends TestCase
     public function test_los_pasos_con_letra_tambien_se_vuelven_criterios(): void
     {
         $steps = AuditChecklistService::parseSteps('<h3>Paso 1A. Alta del documento</h3><p>Qué: Captura el documento nuevo.</p>'
-            . '<h3>Paso 1B. Edición del documento</h3><p>Qué: Edita el documento vigente.</p>'
+            . '<h3>Paso 1b. Edición del documento</h3><p>Qué: Edita el documento vigente.</p>'
             . '<h3>Paso 2. Baja del documento</h3><p>Qué: Pide la baja.</p>');
 
         $this->assertSame(['1A', '1B', '2'], array_column($steps, 'numero'));
