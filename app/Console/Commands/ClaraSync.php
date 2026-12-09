@@ -54,7 +54,7 @@ class ClaraSync extends Command
             $account->refresh();
 
             if (! $run) {
-                $rows[] = [$account->id, $account->name, '—', '—', '—', $sync->blockedReason($account)
+                $rows[] = [$account->id, $account->name, '—', '—', '—', '—', $sync->blockedReason($account)
                     ?? ($sync->syncedToday($account) ? 'Ya se actualizó hoy' : 'Otra actualización en curso')];
                 continue;
             }
@@ -66,11 +66,12 @@ class ClaraSync extends Command
                 strtoupper($run->status),
                 $run->api_calls,
                 "{$run->fetched} ({$run->created_count} nuevas)",
+                $run->invoices_found,
                 $run->error ?? 'Desde ' . $run->window_start?->format('d/m/Y'),
             ];
         }
 
-        $this->table(['ID', 'Cuenta', 'Resultado', 'Llamadas', 'Transacciones', 'Detalle'], $rows);
+        $this->table(['ID', 'Cuenta', 'Resultado', 'Llamadas', 'Transacciones', 'Folios', 'Detalle'], $rows);
         $this->info("Llamadas a Clara en esta corrida: $totalCalls");
 
         return self::SUCCESS;
