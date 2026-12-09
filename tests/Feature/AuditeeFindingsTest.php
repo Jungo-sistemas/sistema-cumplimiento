@@ -99,6 +99,23 @@ class AuditeeFindingsTest extends TestCase
         return $this->actingAs($this->ana)->post(route('mi-espacio.findings.evidence', $finding), ['files' => $files] + $extra);
     }
 
+    // Un .docx de verdad (por dentro es un ZIP) con sus partes en otro orden que el de Word: así el
+    // servidor lo ve como ZIP, como pasa en producción con Word, Excel y PowerPoint.
+    private function docxAsZip(string $name): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'docx');
+        $this->beforeApplicationDestroyed(fn () => @unlink($path));
+
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        foreach (['docProps/app.xml', 'docProps/core.xml', '[Content_Types].xml', '_rels/.rels', 'word/document.xml'] as $part) {
+            $zip->addFromString($part, '<x/>');
+        }
+        $zip->close();
+
+        return new UploadedFile($path, $name, null, null, true);
+    }
+
     /** Lleva el hallazgo hasta el seguimiento (causa raíz aprobada). */
     private function toFollowUp(AuditFinding $finding): AuditFinding
     {
@@ -266,6 +283,17 @@ class AuditeeFindingsTest extends TestCase
             ['registrado', 'causa_enviada', 'causa_aprobada', 'evidencia_enviada', 'evidencia_rechazada', 'evidencia_enviada', 'evidencia_aceptada'],
             $finding->events()->pluck('action')->all()
         );
+    }
+
+    public function test_acepta_word_y_excel_aunque_el_servidor_los_vea_como_zip(): void
+    {
+        $finding = $this->toFollowUp($this->finding());
+        $enviar = fn (UploadedFile $file) => $this->actingAs($this->ana)->post(route('mi-espacio.findings.evidence', $finding), ['files' => [$file]]);
+
+        $enviar(UploadedFile::fake()->create('programa.exe', 10))->assertSessionHasErrors('files.0');
+        $enviar($this->docxAsZip('Bitácora firmada.docx'))->assertSessionHasNoErrors();
+
+        $this->assertSame('Bitácora firmada.docx', $finding->fresh()->latestSubmission->files->sole()->original_name);
     }
 
     public function test_solo_el_responsable_envia(): void
