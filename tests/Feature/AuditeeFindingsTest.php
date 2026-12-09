@@ -319,7 +319,6 @@ class AuditeeFindingsTest extends TestCase
         // Word, Excel y PowerPoint no se convierten (LibreOffice con archivos de cualquier usuario es un
         // riesgo de seguridad), y Chrome y Edge no muestran HEIC: se descargan.
         $ver($word)->assertDownload('Plan.docx');
-
         $ver($heic)->assertDownload('foto-iphone.heic');
 
         // Lo ve quien puede descargarlo (el auditor); alguien ajeno no.
