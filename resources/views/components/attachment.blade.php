@@ -1,5 +1,5 @@
 {{-- Archivo adjunto: el nombre lo abre en otra pestaña y al lado va "Descargar".
-     Si el navegador no lo puede mostrar (HEIC, por ejemplo), el nombre lo descarga.
+     Si no se puede mostrar (Word, Excel, PowerPoint o HEIC), el nombre lo descarga.
      Uso: <x-attachment :nombre="$file->original_name" :ver="route(...)" :descargar="route(...)" />
      En las listas que arma Alpine se usa auditorias/partials/attachment-alpine (mismo diseño). --}}
 @props(['nombre', 'ver', 'descargar'])

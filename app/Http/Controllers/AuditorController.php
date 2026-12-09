@@ -406,7 +406,7 @@ class AuditorController extends Controller
         abort_unless($item->audit_id === $audit->id && $item->source === AuditChecklistItem::SOURCE_AUDITOR, 403);
 
         foreach ($item->files as $file) {
-            Storage::disk('private')->delete([$file->path, FilePreview::previewPath($file->path)]);
+            Storage::disk('private')->delete($file->path);
         }
         $item->delete();
 
@@ -438,7 +438,7 @@ class AuditorController extends Controller
     public function deleteSupport(Request $request, AuditChecklistFile $file): JsonResponse
     {
         $this->authorizeCapture($request->user(), $file->item->audit);
-        Storage::disk('private')->delete([$file->path, FilePreview::previewPath($file->path)]);
+        Storage::disk('private')->delete($file->path);
         $file->delete();
 
         return response()->json(['ok' => true]);

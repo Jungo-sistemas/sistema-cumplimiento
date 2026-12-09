@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Support\FilePreview;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
@@ -13,8 +12,8 @@ class AuditFindingFile extends Model
 
     protected static function booted(): void
     {
-        // El archivo físico se va con su registro, y también su copia en PDF si alguien le dio "Ver".
-        static::deleting(fn (AuditFindingFile $file) => Storage::disk('private')->delete([$file->path, FilePreview::previewPath($file->path)]));
+        // El archivo físico se va con su registro.
+        static::deleting(fn (AuditFindingFile $file) => Storage::disk('private')->delete($file->path));
     }
 
     public function submission(): BelongsTo

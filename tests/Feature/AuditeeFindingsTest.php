@@ -17,9 +17,7 @@ use App\Notifications\AuditFindingAssignedNotification;
 use App\Notifications\AuditFindingReviewedNotification;
 use App\Notifications\AuditFindingSubmittedNotification;
 use App\Services\AuditFindingService;
-use App\Services\OfficeDocumentConverter;
 use App\Support\BusinessDays;
-use App\Support\FilePreview;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -305,26 +303,23 @@ class AuditeeFindingsTest extends TestCase
         $this->actingAs($this->ana)->post(route('mi-espacio.findings.evidence', $finding), ['files' => [
             UploadedFile::fake()->create('bitacora.pdf', 10, 'application/pdf'),
             UploadedFile::fake()->image('foto.jpg'),
-            $this->docxAsZip('Plan de acción.docx'),
-            $this->docxAsZip('Avance.xlsx'),
+            UploadedFile::fake()->image('imagen-de-edge.jfif'),
+            $this->docxAsZip('Plan.docx'),
             UploadedFile::fake()->create('foto-iphone.heic', 10),
         ]])->assertSessionHasNoErrors();
-        [$pdf, $foto, $word, $excel, $heic] = $finding->fresh()->latestSubmission->files->all();
+        [$pdf, $foto, $jfif, $word, $heic] = $finding->fresh()->latestSubmission->files->sortBy('id')->values()->all();
         $ver = fn (AuditFindingFile $file, ?User $user = null) => $this->actingAs($user ?? $this->ana)->get(route('mi-espacio.findings.file.preview', $file));
 
         // PDF y fotos se muestran tal cual, con el tipo que pone el sistema (no el del archivo).
         $respuesta = $ver($pdf)->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertStringStartsWith('inline', $respuesta->headers->get('Content-Disposition'));
         $ver($foto)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->assertStringStartsWith('inline', $ver($jfif)->assertOk()->assertHeader('Content-Type', 'image/jpeg')->headers->get('Content-Disposition'));
 
-        // Word: se convierte a PDF una sola vez (la segunda vez usa la copia). Si LibreOffice falla (Excel aquí), se descarga.
-        $this->mock(OfficeDocumentConverter::class, fn ($mock) => $mock->shouldReceive('toPdf')->twice()
-            ->andReturnUsing(fn (string $path, string $extension) => $extension === 'docx' ? '%PDF-1.4 copia' : null));
-        $ver($word)->assertOk()->assertHeader('Content-Type', 'application/pdf');
-        $this->assertSame('%PDF-1.4 copia', $ver($word)->streamedContent());
-        $ver($excel)->assertDownload('Avance.xlsx');
+        // Word, Excel y PowerPoint no se convierten (LibreOffice con archivos de cualquier usuario es un
+        // riesgo de seguridad), y Chrome y Edge no muestran HEIC: se descargan.
+        $ver($word)->assertDownload('Plan.docx');
 
-        // HEIC: Chrome y Edge no lo muestran, se descarga.
         $ver($heic)->assertDownload('foto-iphone.heic');
 
         // Lo ve quien puede descargarlo (el auditor); alguien ajeno no.
@@ -332,14 +327,10 @@ class AuditeeFindingsTest extends TestCase
         $outsider = User::factory()->create(['group_id' => $this->group->id, 'status' => 'active', 'role_id' => $this->ana->role_id, 'scope_level' => 'group']);
         $ver($pdf, $outsider)->assertForbidden();
 
-        // La página del auditado: el nombre abre en otra pestaña y al lado va Descargar; el HEIC solo se descarga.
+        // La página del auditado: el nombre abre en otra pestaña y al lado va Descargar; el Word y el HEIC solo se descargan.
         $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
             ->assertSee(route('mi-espacio.findings.file.preview', $pdf))->assertSee('Descargar')
-            ->assertDontSee(route('mi-espacio.findings.file.preview', $heic));
-
-        // Al borrar el archivo se va también su copia en PDF.
-        $word->delete();
-        Storage::disk('private')->assertMissing(FilePreview::previewPath($word->path));
+            ->assertDontSee(route('mi-espacio.findings.file.preview', $word))->assertDontSee(route('mi-espacio.findings.file.preview', $heic));
     }
 
     public function test_solo_el_responsable_envia(): void

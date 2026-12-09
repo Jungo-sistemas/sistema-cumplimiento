@@ -344,7 +344,7 @@ class AuditeeController extends Controller
 
     // Por extensión, no por tipo detectado: el servidor de producción ve los Word, Excel y PowerPoint
     // como ZIP (igual que en Procesos e Inversiones).
-    private const EVIDENCE_EXTENSIONS = 'pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp,heic,heif';
+    private const EVIDENCE_EXTENSIONS = 'pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,jfif,png,webp,heic,heif';
 
     /**
      * Ve el hallazgo su responsable, el auditor de la auditoría, cualquiera de sus auditados, los
