@@ -49,10 +49,14 @@
         <div class="mb-4 rounded-md bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
             {{ $errors->first('ai') }}
         </div>
+    @elseif($errors->createRegulation->any())
+        <div class="mb-4 rounded-md bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
+            No se generó el documento: revisa los campos marcados en rojo y vuelve a intentarlo.
+        </div>
     @endif
 
     <div
-        x-data="wizardApp({{ $selectedCompanyId ?? 'null' }}, {{ $hasGroupScope ? 'true' : 'false' }}, {{ Js::from((object) (old() ?? [])) }})"
+        x-data="wizardApp({{ $selectedCompanyId ?? 'null' }}, {{ $hasGroupScope ? 'true' : 'false' }}, {{ Js::from((object) (old() ?? [])) }}, {{ Js::from((object) collect($errors->createRegulation->getMessages())->map(fn ($m) => $m[0])->all()) }})"
         x-init="init()"
         class="pb-12"
     >
@@ -752,7 +756,7 @@
     </div>
 
     <script>
-    function wizardApp(preselectedCompanyId, hasGroupScope, oldInput = {}) {
+    function wizardApp(preselectedCompanyId, hasGroupScope, oldInput = {}, serverErrors = {}) {
         return {
             currentBlock: 1,
             hasGroupScope: hasGroupScope,
@@ -792,7 +796,8 @@
                 requerimientos_normativos:    '',
             },
 
-            errors: {},
+            // Lo que rechazó el servidor (p. ej. un texto demasiado largo) — antes no se mostraba.
+            errors: { ...serverErrors },
 
             // Map block number → array of required field names
             blockFieldMap: {
@@ -832,6 +837,10 @@
                         ? ['1', 'true', true].includes(oldInput[field])
                         : String(oldInput[field]);
                 });
+
+                const withError = Object.keys(this.blockFieldMap)
+                    .find(b => this.blockFieldMap[b].some(f => this.errors[f]));
+                if (withError) this.currentBlock = Number(withError);
             },
 
             blockColor(b) {

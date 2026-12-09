@@ -14,7 +14,7 @@
 |   y sin "SA DE CV"). null = todavía no existe: la razón social se muestra igual y la solicitud
 |   queda a nivel grupo. Al darla de alta, poner aquí su nombre y volver a correr el comando.
 | - Puestos: el orden de aprobación es el de InvestmentApprovalService::POSITIONS
-|   (Gerente → DD → CFO → CEO → Consejero). null = ese puesto no aplica ("NA" o vacío).
+|   (Gerente → DD → CFO → CEO → Dirección de Consejo). null = ese puesto no aplica ("NA" o vacío).
 | - Personas: nombre completo tal como está (o estará) en su usuario, o su correo.
 */
 
@@ -38,7 +38,7 @@ $row = fn (string $name, string $holding, string $unit, ?string $company, ?strin
     'DD'        => $dd,
     'CFO'       => $cfo,
     'CEO'       => $ceo,
-    'Consejero' => $consejero,
+    'Dirección de Consejo' => $consejero,
 ];
 
 return [

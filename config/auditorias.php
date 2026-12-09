@@ -9,6 +9,13 @@ return [
     'aviso_dias_antes' => (int) env('AUDITORIAS_AVISO_DIAS_ANTES', 3),
 
     /*
+    | Anticipación mínima (en horas) con la que se programa una auditoría. Se puede programar con
+    | menos, pero el auditor tiene que confirmarlo; el aviso a los auditados sale en ese momento y
+    | quien recibe los avisos de auditorías lo ve en sus notificaciones.
+    */
+    'horas_minimas_aviso' => (int) env('AUDITORIAS_HORAS_MINIMAS_AVISO', 48),
+
+    /*
     | Zona horaria en que el auditor escribe la fecha y hora de la auditoría (y en la que se muestra).
     | El sistema corre en UTC: sin esto, "hoy a las 9:30" en México se comparaba contra la hora UTC
     | (6 h adelante) y salía "La fecha tiene que ser futura".
@@ -57,5 +64,21 @@ return [
 
     // Días inhábiles adicionales a los de la LFT (AAAA-MM-DD), p. ej. un puente que da la empresa.
     'dias_inhabiles' => [],
+
+    /*
+    | Cada cuántos meses se audita un proceso según su "Impacto para evaluación"
+    | (regulations.evaluation_impact). Se cuenta desde la última auditoría finalizada.
+    */
+    'frecuencia_meses' => [
+        'alto'  => 3,
+        'medio' => 6,
+        'bajo'  => 12,
+    ],
+
+    /*
+    | Proceso nuevo (nunca auditado): su primera auditoría toca a los N meses de que se creó o se
+    | cargó, sin importar el impacto. Después sigue la frecuencia de arriba. (Cliente, dic 2026.)
+    */
+    'primera_auditoria_meses' => 3,
 
 ];

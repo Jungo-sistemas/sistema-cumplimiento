@@ -31,6 +31,7 @@ class EnsureModuleAccess
             'documents.*',
             'investment-requests.*',
             'dashboard',
+            'tarjeta-clara.*', // importar el Excel de Tarjeta Clara (Flujos)
             'coming-soon', // Fiscal, Regulatorio, Objetivos, Flujos y Cursos van con el acceso a Cumplimiento
         ],
     ];
@@ -69,6 +70,9 @@ class EnsureModuleAccess
         'investment-requests.download',
         'investment-requests.approve',
         'investment-requests.reject',
+        // El admin que aprueba en un flujo lo puede editar aunque no tenga Flujos (el controlador lo valida).
+        'investment-requests.flows',
+        'investment-requests.flows.update',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -96,6 +100,16 @@ class EnsureModuleAccess
                 abort_unless($request->isMethod('GET'), 403, 'No tienes acceso a la gestión de Procesos.');
 
                 return redirect()->route('mi-espacio.home');
+            }
+
+            // El auditor no consulta procesos desde Gestión: solo Auditorías. Los procedimientos los
+            // ve en Mi espacio (sus rutas están en AUDITEE_ROUTES), igual que cualquier auditado.
+            if ($user->isAuditor()
+                && $request->routeIs('processes.*', 'procesos.*', 'regulation-versions.*', 'gestion.*')
+                && ! $request->routeIs(...self::AUDITEE_ROUTES)) {
+                abort_unless($request->isMethod('GET'), 403, 'El auditor no tiene acceso a la gestión de Procesos.');
+
+                return redirect()->route('auditorias.home');
             }
 
             return $next($request);

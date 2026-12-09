@@ -23,7 +23,8 @@ class SyncInvestmentApprovalFlows extends Command
 {
     protected $signature = 'investments:sync-approval-flows
         {--group= : ID del grupo (por omisión, el de las empresas del archivo)}
-        {--dry-run : Solo muestra lo que haría, sin guardar}';
+        {--dry-run : Solo muestra lo que haría, sin guardar}
+        {--sobrescribir-editados : También rehace los flujos que un admin cambió en la app}';
 
     protected $description = 'Carga las razones sociales de Anexos 8 y su flujo fijo de aprobación';
 
@@ -76,11 +77,30 @@ class SyncInvestmentApprovalFlows extends Command
                 'is_active'  => true,
             ]);
 
-            $steps = $this->buildSteps($row, $entity, $users, $warnings);
+            // Un flujo que un admin cambió en la app ("Flujos de aprobación") manda sobre el archivo:
+            // se deja como está, salvo que se pida --sobrescribir-editados.
+            $keepEdited = $entity->exists && $entity->flow_edited_at && ! $this->option('sobrescribir-editados');
+
+            if ($keepEdited) {
+                $steps = InvestmentApprovalStep::where('investment_entity_id', $entity->id)->orderBy('sequence_order')->get()
+                    ->map(fn ($s) => $s->only(['sequence_order', 'position', 'approver_name', 'user_id']))->all();
+                $warnings[] = "El flujo de \"{$row['name']}\" se cambió en la app el {$entity->flow_edited_at->format('d/m/Y')}: se dejó como está (usa --sobrescribir-editados para tomar el del archivo).";
+            } else {
+                $steps = $this->buildSteps($row, $entity, $users, $warnings);
+            }
 
             if (! $dryRun) {
-                DB::transaction(function () use ($entity, $steps) {
+                DB::transaction(function () use ($entity, $steps, $keepEdited) {
+                    if (! $keepEdited) {
+                        $entity->flow_edited_by = null;
+                        $entity->flow_edited_at = null;
+                    }
                     $entity->save();
+
+                    if ($keepEdited) {
+                        return;
+                    }
+
                     InvestmentApprovalStep::where('investment_entity_id', $entity->id)->delete();
                     foreach ($steps as $step) {
                         InvestmentApprovalStep::create($step + ['investment_entity_id' => $entity->id]);

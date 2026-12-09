@@ -207,6 +207,10 @@ class SuperAdminController extends Controller
             return back()->with('error', 'No se puede eliminar la empresa porque tiene usuarios asociados.');
         }
 
+        if ($company->claraAccounts()->exists()) {
+            return back()->with('error', 'No se puede eliminar la empresa porque tiene cuentas de Tarjeta Clara.');
+        }
+
         $company->delete();
 
         return redirect()

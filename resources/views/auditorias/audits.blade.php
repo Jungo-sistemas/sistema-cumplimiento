@@ -10,6 +10,7 @@
         $colores = [
             Audit::STAGE_UNSCHEDULED => 'bg-gray-100 text-gray-700',
             Audit::STAGE_SCHEDULED   => 'bg-brand-50 text-brand',
+            Audit::STAGE_READY       => 'bg-blue-50 text-blue-700',
             Audit::STAGE_CAPTURE     => 'bg-amber-50 text-amber-700',
             Audit::STAGE_DONE        => 'bg-green-50 text-green-700',
         ];
@@ -42,10 +43,22 @@
     @include('auditorias.partials.filters', [
         'action'      => route('auditorias.audits.index'),
         'placeholder' => 'Buscar por procedimiento o persona auditada...',
-        'selects'     => $tab === 'ejecucion'
-            ? [['name' => 'estado', 'label' => 'Estado', 'all' => 'Todos los estados', 'options' => collect([Audit::STAGE_UNSCHEDULED, Audit::STAGE_SCHEDULED, Audit::STAGE_CAPTURE])->mapWithKeys(fn ($s) => [$s => $s])->all()]]
-            : [],
+        'selects'     => array_merge(
+            auth()->user()->isAdmin() && $auditors->isNotEmpty()
+                ? [['name' => 'auditor', 'label' => 'Auditor', 'all' => 'Todos los auditores', 'options' => $auditors->pluck('name', 'id')->all()]]
+                : [],
+            $tab === 'ejecucion'
+                ? [['name' => 'estado', 'label' => 'Estado', 'all' => 'Todos los estados', 'options' => collect([Audit::STAGE_UNSCHEDULED, Audit::STAGE_SCHEDULED, Audit::STAGE_READY, Audit::STAGE_CAPTURE])->mapWithKeys(fn ($s) => [$s => $s])->all()]]
+                : [],
+        ),
     ])
+
+    @if($tab === 'ejecucion' && ! empty($filters['poca_anticipacion']))
+        <div class="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span>Mostrando las programadas con menos de {{ Audit::minNoticeHours() }} horas de anticipación que todavía no se hacen.</span>
+            <a href="{{ route('auditorias.audits.index', \Illuminate\Support\Arr::except($filters, 'poca_anticipacion')) }}" class="font-semibold text-amber-900 underline">Ver todas</a>
+        </div>
+    @endif
 
     <div class="rounded-2xl border border-gray-200 bg-white p-4 sm:p-8">
         <div class="overflow-x-auto rounded-xl border border-gray-200">
@@ -76,14 +89,20 @@
                                 @if($stage === Audit::STAGE_SCHEDULED && $audit->notice_sent_at)
                                     <div class="mt-1 text-xs text-gray-500">Auditados avisados</div>
                                 @endif
+                                @if($tab === 'ejecucion' && $audit->short_notice_at && ! $audit->started_at)
+                                    <div class="mt-1.5"><span class="whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Menos de {{ Audit::minNoticeHours() }} h de aviso</span></div>
+                                @endif
                             </td>
                             <td class="px-4 py-5 text-gray-700">{{ $audit->result ?? '—' }}</td>
                             <td class="px-4 py-5 text-right">
                                 <div class="flex justify-end gap-2">
-                                    @if($tab === 'ejecucion' && $audit->isRunBy(auth()->user()))
+                                    @if($tab === 'ejecucion' && $audit->isRunBy(auth()->user()) && $audit->canStart())
+                                        @include('auditorias.partials.start-button', ['audit' => $audit, 'size' => 'sm'])
+                                    @endif
+                                    @if($tab === 'ejecucion' && $audit->isRunBy(auth()->user()) && ! $audit->started_at)
                                         <button type="button"
                                                 @click="$dispatch('programar-fecha', @js(['url' => route('auditorias.audits.schedule', $audit), 'proceso' => $audit->regulation?->name, 'auditados' => $audit->auditees->pluck('name')->join(', '), 'actual' => $audit->scheduledLabel(), 'fecha' => $audit->scheduled_at?->toDateString(), 'hora' => $audit->scheduled_at?->format('H:i')]))"
-                                                class="whitespace-nowrap rounded-lg border-2 border-gray-300 px-3 py-1.5 text-sm font-semibold text-brand-ink hover:bg-gray-50">{{ $audit->scheduled_at ? 'Cambiar fecha' : 'Poner fecha' }}</button>
+                                                class="whitespace-nowrap rounded-lg border-2 border-gray-300 px-3 py-1.5 text-sm font-semibold text-brand-ink hover:bg-gray-50">{{ $audit->scheduled_at ? 'Reprogramar' : 'Poner fecha' }}</button>
                                     @endif
                                     <a href="{{ $tab === 'finalizadas' ? route('auditorias.audits.result', $audit) : route('auditorias.audits.checklist', $audit) }}"
                                        class="whitespace-nowrap inline-flex rounded-lg border-2 border-brand px-3 py-1.5 text-sm font-semibold text-brand hover:bg-brand-50">{{ $tab === 'finalizadas' ? 'Ver resultado' : ($stage === Audit::STAGE_CAPTURE && $audit->isRunBy(auth()->user()) ? 'Capturar checklist' : 'Consultar') }}</a>

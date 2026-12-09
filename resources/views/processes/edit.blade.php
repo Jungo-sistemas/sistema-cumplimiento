@@ -77,10 +77,14 @@
         <div class="mb-4 rounded-md bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
             {{ $errors->first('ai') }}
         </div>
+    @elseif($errors->any())
+        <div class="mb-4 rounded-md bg-red-50 border border-red-200 text-red-700 px-4 py-3 text-sm">
+            No se generó el documento: revisa los campos marcados en rojo y vuelve a intentarlo.
+        </div>
     @endif
 
     <div
-        x-data="wizardApp({{ Js::from($initialForm) }})"
+        x-data="wizardApp({{ Js::from($initialForm) }}, {{ Js::from((object) collect($errors->getMessages())->except('ai')->map(fn ($m) => $m[0])->all()) }})"
         x-init="init()"
         class="pb-12"
     >
@@ -648,7 +652,7 @@
     </div>
 
     <script>
-    function wizardApp(initialForm) {
+    function wizardApp(initialForm, serverErrors = {}) {
         return {
             currentBlock: 1,
 
@@ -656,7 +660,9 @@
 
             form: initialForm,
 
-            errors: {},
+            // Lo que rechazó el servidor (p. ej. un texto demasiado largo) — antes no se mostraba y
+            // la página solo regresaba con el formulario lleno, sin decir por qué.
+            errors: { ...serverErrors },
 
             blockFieldMap: {
                 1: ['process_type_id', 'document_type', 'nombre', 'codigo', 'quien_elabora', 'quien_aprueba', 'fecha_vigencia', 'motivo_creacion'],
@@ -676,7 +682,11 @@
                 6: 'Contexto',
             },
 
-            init() {},
+            init() {
+                const withError = Object.keys(this.blockFieldMap)
+                    .find(b => this.blockFieldMap[b].some(f => this.errors[f]));
+                if (withError) this.currentBlock = Number(withError);
+            },
 
             blockColor(b) { return '#5B1690'; },
             blockColorBg(b) { return '#eff6ff'; },

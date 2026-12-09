@@ -41,4 +41,29 @@ return [
         'change_model' => env('ANTHROPIC_CHANGE_MODEL', 'claude-haiku-4-5-20251001'),
     ],
 
+    // API de Tarjeta Clara (una key por razón social, ver ClaraAccount).
+    'clara' => [
+        'base_url' => env('CLARA_BASE_URL', 'https://public-api.mx.clara.com'),
+        // Carpeta con una subcarpeta por empresa (api2026_credentials.json, public_key.crt,
+        // private_key.key). Solo la usa ClaraAccountSeeder para cargar las credenciales; va fuera
+        // del proyecto y nunca en git.
+        'credentials_path' => env('CLARA_CREDENTIALS_PATH'),
+        // "Una actualización al día por empresa" se cuenta en este huso horario.
+        'timezone' => env('CLARA_TIMEZONE', 'America/Mexico_City'),
+        // Primera actualización de una cuenta sin datos previos (ni Excel): desde esta fecha de
+        // última actualización. Vacío = los últimos 7 días.
+        'sync_from' => env('CLARA_SYNC_FROM'),
+        // Tope de páginas (100 transacciones c/u) en una actualización, para no gastar llamadas de más.
+        'max_pages' => (int) env('CLARA_MAX_PAGES', 30),
+        // Folios fiscales: cuántas transacciones con factura se consultan por actualización (una
+        // llamada cada una, solo una vez por transacción). 0 = no se piden.
+        'invoice_lookups' => (int) env('CLARA_INVOICE_LOOKUPS', 25),
+        // Avisos del tablero: llamadas del plan al mes, las que se apartan para pruebas hechas
+        // fuera del sistema (no quedan en clara_sync_runs) y desde qué % de uso se avisa.
+        'monthly_call_limit' => (int) env('CLARA_MONTHLY_CALL_LIMIT', 2000),
+        'reserved_calls' => (int) env('CLARA_RESERVED_CALLS', 15),
+        'calls_warning_pct' => (int) env('CLARA_CALLS_WARNING_PCT', 80),
+        'timeout' => (int) env('CLARA_TIMEOUT', 30),
+    ],
+
 ];

@@ -15,6 +15,12 @@
     <div class="flex items-center justify-between">
         <h1 class="text-2xl font-semibold text-brand">Solicitud de Inversiones</h1>
         <div class="flex items-center gap-3">
+            @if($user->isAdmin() && \App\Models\InvestmentEntity::query()->flowEditableBy($user)->exists())
+                <a href="{{ route('investment-requests.flows') }}"
+                   class="px-4 py-2 rounded-md border border-brand text-brand text-sm font-semibold hover:bg-brand-50">
+                    Editar flujos
+                </a>
+            @endif
             @if($user->isAdmin() || $user->isOperative())
                 <button type="button"
                         x-data
@@ -343,13 +349,13 @@
                         <input type="file"
                                name="file"
                                required
-                               accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx"
+                               accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.doc,.docx"
                                class="block w-full rounded-md border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-sm">
                         @if($errors->createInvestmentRequest->has('file'))
                             <p class="text-sm text-red-600 mt-1">{{ $errors->createInvestmentRequest->first('file') }}</p>
                         @endif
                         <div class="text-xs text-gray-500 mt-1">
-                            PDF, JPG, PNG o Excel. Máximo 10 MB. El nombre del archivo debe incluir "Anexo 8".
+                            PDF, JPG, PNG, Excel o Word. Máximo 10 MB. El nombre del archivo debe incluir "Anexo 8".
                         </div>
                     </div>
 

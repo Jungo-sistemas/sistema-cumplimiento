@@ -117,5 +117,11 @@ class Company extends Model
     {
         return $this->hasMany(InvestmentEntity::class);
     }
+
+    // Cuentas de Tarjeta Clara (una por razón social con credenciales de la API).
+    public function claraAccounts()
+    {
+        return $this->hasMany(ClaraAccount::class);
+    }
 }
 

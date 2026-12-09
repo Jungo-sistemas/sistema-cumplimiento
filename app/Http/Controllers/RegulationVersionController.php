@@ -32,10 +32,6 @@ class RegulationVersionController extends Controller
         abort_unless($user->canAccessCompany($regulation->company), 403);
         abort_unless(! $regulation->hasActiveApprovalFlow(), 403, 'No se puede subir una nueva versión mientras el documento está en proceso de aprobación.');
 
-        // "outdated" (documento viejo de referencia, sin flujo) cuenta igual que "approved": subir
-        // una versión nueva es justo la forma de reemplazarlo — a partir de ahí sí necesita su
-        // primera revisión real.
-        $wasApproved = in_array($regulation->approval_status, ['approved', 'outdated'], true);
         $previousValidUntil = $regulation->currentVersion?->valid_until;
 
         $data = $request->validate([
@@ -86,27 +82,99 @@ class RegulationVersionController extends Controller
             ]);
         });
 
-        // Si el archivo subido reemplaza un documento rechazado, esta carga es (se asume) la
-        // corrección — avisar a los admins que ya pueden reiniciar el flujo, igual que saveEdit()
-        // y confirmEditDraft().
-        app(ApprovalFlowService::class)->notifyIfCorrectedAfterRejection($regulation);
+        // Todo cambio reinicia el flujo: queda sin flujo y se avisa a los admins para reasignarlo.
+        app(ApprovalFlowService::class)->restartAfterChange($regulation, $user);
 
-        // Si el archivo subido reemplaza un documento ya aprobado, ese contenido nuevo no ha sido
-        // revisado por nadie — no puede seguir mostrándose como "aprobado".
-        if ($wasApproved) {
-            // Si el admin va a ver el modal de revisión, el aviso a aprobadores espera a su decisión.
-            app(ApprovalFlowService::class)->resubmit($regulation, notify: ! ($user->isAdmin() && $regulation->flow_locked));
+        return $this->afterChangeRedirect($regulation, $user, 'Nueva versión subida correctamente.');
+    }
 
-            if ($user->isAdmin()) {
-                return redirect()
-                    ->route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1])
-                    ->with('success', 'Nueva versión subida correctamente. El documento vuelve a estar en revisión.');
-            }
+    /**
+     * "Cargar documento corregido": un documento rechazado se corrigió fuera de la plataforma (en
+     * Word, en la computadora) y se sube el archivo. Reemplaza el archivo de la versión actual sin
+     * crear otra: el número de versión y su renglón en el historial se quedan igual, porque esa
+     * versión nunca se aprobó. Lo puede hacer quien puede editar el documento.
+     */
+    public function replaceRejected(Request $request, RegulationVersion $version)
+    {
+        $user = auth()->user();
+        $regulation = $version->regulation;
+
+        abort_unless($regulation->isEditableBy($user), 403);
+        abort_unless($regulation->isRejected(), 403, 'Solo se puede cargar el documento corregido de un documento rechazado.');
+        abort_unless($version->is_current, 403, 'Solo se puede reemplazar la versión actual.');
+        if ($this->isLockedByOther($version, $user->id)) {
+            return back()->with('error', 'Otra persona está editando el documento en línea; espera a que termine.');
+        }
+
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            // "extensions" y no "mimes": ver store().
+            'file'               => ['required', 'file', 'max:10240', 'extensions:pdf,doc,docx,xls,xlsx,ppt,pptx'],
+            'change_description' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'file.required'   => 'Elige el archivo corregido.',
+            'file.max'        => 'El archivo no puede pesar más de 10 MB.',
+            'file.extensions' => 'El archivo debe ser PDF, Word, Excel o PowerPoint.',
+        ]);
+        // El formulario va en una ventana sin errores por campo: se avisa con el mensaje general.
+        if ($validator->fails()) {
+            return back()->with('error', $validator->errors()->first());
+        }
+        $data = $validator->validated();
+
+        $file = $request->file('file');
+        $path = $file->store("regulations/{$regulation->company_id}/{$regulation->id}/versions", 'private');
+        $oldPath = $version->file_path;
+
+        $version->update([
+            'file_path'          => $path,
+            'original_name'      => $file->getClientOriginalName(),
+            'disk'               => 'private',
+            'mime_type'          => $file->getMimeType(),
+            // El contenido ahora vive en el archivo subido: lo editado en línea y su tabla de cambios
+            // ya no corresponden (igual que una versión recién subida).
+            'body_html'          => null,
+            'keeps_docx_layout'  => false,
+            'changes_table'      => null,
+            'draft_html'         => null,
+            'draft_saved_at'     => null,
+            'editing_by'         => null,
+            'editing_expires_at' => null,
+            'change_description' => filled($data['change_description'] ?? null) ? $data['change_description'] : $version->change_description,
+            'responsible_name'   => $user->name,
+            'issued_at'          => now()->toDateString(),
+            'uploaded_by'        => $user->id,
+        ]);
+
+        // El archivo rechazado (y su vista previa en PDF) ya no se usa: la versión apunta al nuevo.
+        if ($oldPath && $oldPath !== $path) {
+            $stillUsed = RegulationVersion::withTrashed()->where('file_path', $oldPath)->exists();
+            Storage::disk('private')->delete(array_filter([$stillUsed ? null : $oldPath, $oldPath . '.preview.pdf']));
+        }
+
+        // Igual que editar: el flujo se reinicia y los admins lo reasignan.
+        app(ApprovalFlowService::class)->restartAfterChange($regulation, $user);
+
+        return $this->afterChangeRedirect(
+            $regulation, $user,
+            'Documento corregido cargado en la versión ' . sprintf('%02d', $version->version_number) . '.'
+        );
+    }
+
+    /**
+     * Después de un cambio el proceso queda sin flujo: un admin cae directo en el modal para
+     * asignarlo; a los demás se les dice que ya se avisó a los administradores.
+     */
+    private function afterChangeRedirect(Regulation $regulation, User $user, string $message)
+    {
+        if ($user->isProcessAdmin()) {
+            return redirect()
+                ->route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1])
+                ->with('success', $message . ' El flujo se reinició: asígnalo de nuevo.');
         }
 
         return redirect()
             ->route('processes.show', $regulation)
-            ->with('success', 'Nueva versión subida correctamente.');
+            ->with('success', $message . ' El flujo se reinició y se avisó a los administradores para que lo asignen.');
     }
 
     private const LOCK_MINUTES = 30;
@@ -531,8 +599,6 @@ class RegulationVersionController extends Controller
         ]);
 
         $regulation = $version->regulation;
-        // "outdated" cuenta igual que "approved" — ver RegulationController::confirmEditDraft().
-        $wasApproved = in_array($regulation->approval_status, ['approved', 'outdated'], true);
 
         $changeDescription = $data['change_description'] ?? null;
         $changeJustification = $data['change_justification'];
@@ -638,30 +704,10 @@ class RegulationVersionController extends Controller
                 ->with('success', 'El documento ya se había guardado como nueva versión.');
         }
 
-        // Si el reglamento estaba rechazado, esta edición libre es (se asume) la corrección —
-        // avisar a los admins que ya pueden reiniciar el flujo.
-        app(ApprovalFlowService::class)->notifyIfCorrectedAfterRejection($regulation);
+        // Todo cambio reinicia el flujo: queda sin flujo y se avisa a los admins para reasignarlo.
+        app(ApprovalFlowService::class)->restartAfterChange($regulation, $user);
 
-        // Si en cambio ya estaba aprobado, el contenido acaba de cambiar bajo un documento que se
-        // consideraba definitivo — no puede seguir "aprobado" sin que alguien lo revise de nuevo.
-        if ($wasApproved) {
-            // Si el admin va a ver el modal de revisión, el aviso a aprobadores espera a su decisión.
-            app(ApprovalFlowService::class)->resubmit($regulation, notify: ! ($user->isAdmin() && $regulation->flow_locked));
-
-            // Igual que confirmEditDraft(): ya que el flujo se reinició, se le da al admin la
-            // oportunidad de reconsiderar el nivel de impacto (y por lo tanto el flujo de
-            // aprobadores) en el mismo momento, en vez de que tenga que acordarse de entrar
-            // aparte a "Editar flujo".
-            if ($user->isAdmin()) {
-                return redirect()
-                    ->route('processes.show', ['regulation' => $regulation->id, 'review_flow' => 1])
-                    ->with('success', 'Documento editado y guardado como nueva versión. El documento vuelve a estar en revisión.');
-            }
-        }
-
-        return redirect()
-            ->route('processes.show', $regulation)
-            ->with('success', 'Documento editado y guardado como nueva versión.');
+        return $this->afterChangeRedirect($regulation, $user, 'Documento editado y guardado como nueva versión.');
     }
 
     /**

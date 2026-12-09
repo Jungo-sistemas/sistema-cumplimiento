@@ -28,27 +28,37 @@
 
     <div class="mb-4 flex items-center justify-between gap-4">
         <a href="{{ route('auditorias.audits.index') }}" class="text-sm font-semibold text-brand hover:underline">Volver a auditorías</a>
-        @if($canRun)
+        @if($canRun && ! $audit->started_at)
             <button type="button"
                     @click="$dispatch('programar-fecha', @js(['url' => route('auditorias.audits.schedule', $audit), 'proceso' => $procedimiento, 'auditados' => $auditados, 'actual' => $audit->scheduledLabel(), 'fecha' => $audit->scheduled_at?->toDateString(), 'hora' => $audit->scheduled_at?->format('H:i')]))"
-                    class="ml-auto rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink hover:bg-gray-50">{{ $audit->scheduled_at ? 'Cambiar fecha' : 'Poner fecha' }}</button>
+                    class="ml-auto rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink hover:bg-gray-50">{{ $audit->scheduled_at ? 'Reprogramar' : 'Poner fecha' }}</button>
         @endif
-        <span class="rounded-full px-3 py-1 text-xs font-semibold {{ $stage === Audit::STAGE_CAPTURE ? 'bg-amber-50 text-amber-700' : 'bg-brand-50 text-brand' }}">{{ $stage }}</span>
+        <span class="rounded-full px-3 py-1 text-xs font-semibold {{ match ($stage) { Audit::STAGE_CAPTURE => 'bg-amber-50 text-amber-700', Audit::STAGE_READY => 'bg-blue-50 text-blue-700', default => 'bg-brand-50 text-brand' } }}">{{ $stage }}</span>
     </div>
 
     @include('mi-espacio.partials.header', [
         'title'    => 'Checklist de auditoría',
-        'subtitle' => $procedimiento . ' · ' . $auditados . ($audit->scheduled_at ? ' · ' . $audit->scheduledLabel() : ''),
+        'subtitle' => $procedimiento . ' · ' . $auditados . ($audit->scheduled_at ? ' · ' . $audit->scheduledLabel() : '')
+            . ($audit->started_at ? ' · Iniciada: ' . $audit->startedLabel() : ''),
     ])
+
+    @if($audit->reschedule_reason)
+        <p class="-mt-6 mb-6 whitespace-pre-line text-sm text-gray-600"><span class="font-semibold text-gray-900">Motivo de la última reprogramación:</span> {{ $audit->reschedule_reason }}</p>
+    @endif
 
     @if(! $editable)
         <div class="mb-6 rounded-2xl border border-brand-100 bg-brand-50 p-5 text-[15px] text-brand-ink">
             @if(! $canRun)
                 Solo el auditor asignado ({{ $audit->auditor?->name ?? 'sin asignar' }}) captura este checklist. Aquí puedes consultarlo.
             @elseif(! $audit->scheduled_at)
-                Esta auditoría todavía no tiene fecha. Ponle fecha cuando la acuerdes con el auditado; el checklist se captura ese día.
+                Esta auditoría todavía no tiene fecha. Ponle fecha cuando la acuerdes con el auditado; se inicia ese día.
+            @elseif($audit->canStart())
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <span>Hoy es la auditoría. Cuando empiece la reunión, iníciala para capturar el checklist; queda registrada la hora de inicio.</span>
+                    @include('auditorias.partials.start-button', ['audit' => $audit, 'size' => 'lg'])
+                </div>
             @else
-                El checklist se captura a partir del día de la auditoría ({{ $audit->scheduledLabel() }}). Mientras tanto puedes revisar los criterios que se van a evaluar.
+                La auditoría se inicia el día programado ({{ $audit->scheduledLabel() }}). Mientras tanto puedes revisar los criterios que se van a evaluar.
             @endif
         </div>
     @endif
@@ -186,7 +196,7 @@
         <div class="mb-6 flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-gray-200 bg-white p-6">
             <div class="sm:flex-1">
                 <h2 class="text-base font-semibold text-gray-900">Sesión por Microsoft Teams</h2>
-                <p class="mt-2 text-sm text-gray-600">{{ $editable ? 'Registra las respuestas y las observaciones durante la llamada. Guarda el avance de vez en cuando.' : 'La captura corresponde al auditor asignado el día de la auditoría.' }}</p>
+                <p class="mt-2 text-sm text-gray-600">{{ $editable ? 'Registra las respuestas y las observaciones durante la llamada. Guarda el avance de vez en cuando.' : 'La captura corresponde al auditor asignado, una vez que inicia la auditoría.' }}</p>
             </div>
 
             <div class="flex flex-col items-start gap-3 sm:items-end">
@@ -232,9 +242,10 @@
                 <h2 class="text-base font-semibold text-gray-900">Procedimiento auditado</h2>
                 <p class="mt-1 text-sm text-gray-600">{{ $procedimiento }}{{ $items->contains('source', 'proceso') ? ' · Los criterios de cada paso abren la actividad del procedimiento con la que se evalúa.' : ' · Este proceso no trae pasos estructurados: agrega los criterios que vas a evaluar.' }}</p>
             </div>
-            @if($audit->regulation)
-                <a href="{{ route('processes.show', $audit->regulation) }}" target="_blank" rel="noopener"
-                   class="rounded-lg border-2 border-brand px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-50">Ver procedimiento completo y anexos</a>
+            {{-- Abre directo el documento vigente, igual que el botón "Ver" de Procesos. --}}
+            @if($audit->regulation?->currentVersion)
+                <a href="{{ route('regulation-versions.preview', $audit->regulation->currentVersion) }}" target="_blank" rel="noopener"
+                   class="rounded-lg border-2 border-brand px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-50">Ver procedimiento completo</a>
             @endif
         </div>
 
@@ -259,13 +270,46 @@
                         <p class="mt-1 text-[15px] text-gray-700">{{ $criterio->description }}</p>
                     @endif
                     @if($criterio->activity)
-                        <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border-l-4 border-brand bg-gray-50 px-4 py-3">
+                        {{-- relative: la lista de "Ver anexos" se acomoda respecto a este recuadro (a lo ancho en celular). --}}
+                        <div class="relative mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border-l-4 border-brand bg-gray-50 px-4 py-3">
                             <div>
                                 <div class="text-xs font-semibold uppercase tracking-wider text-gray-500">Se evalúa con la actividad</div>
-                                <p class="mt-1 text-sm font-semibold text-gray-900">{{ $criterio->activity['numero'] }}. {{ $criterio->activity['titulo'] }}</p>
+                                <p class="mt-1 text-sm font-semibold text-gray-900">Paso {{ $criterio->activity['numero'] }}. {{ $criterio->activity['titulo'] }}</p>
+                                {{-- "Aplica a: ..." del paso, en gris, para decidir el No aplica sin abrir los criterios. --}}
+                                @foreach($criterio->activity['encabezado'] ?? [] as $nota)
+                                    <p class="mt-0.5 text-sm italic text-gray-500">{{ $nota }}</p>
+                                @endforeach
                             </div>
-                            <a href="#" role="button" @click.prevent="$dispatch('ver-criterios', { indice: {{ $i }} })"
-                               class="rounded-lg border-2 border-brand px-3 py-1.5 text-sm font-semibold text-brand hover:bg-brand-50">Criterios a evaluar</a>
+                            <div class="flex flex-wrap items-center gap-2">
+                                @if($anexos[$i] ?? [])
+                                    {{-- Los anexos que menciona este paso; cada uno abre su documento, como "Ver". Son
+                                         enlaces (no botones) para que sirvan aunque el fieldset esté apagado. --}}
+                                    <div x-data="{ abierto: false }" @click.outside="abierto = false" @keydown.escape.window="abierto = false">
+                                        <a href="#" role="button" @click.prevent="abierto = ! abierto" :aria-expanded="abierto" @keydown.space.prevent="$el.click()"
+                                           class="inline-flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-sm font-semibold"
+                                           :class="abierto ? 'border-brand bg-brand-50 text-brand' : 'border-gray-300 text-gray-700 hover:border-brand hover:text-brand'">
+                                            <x-icon name="paperclip" class="h-4 w-4" />
+                                            <span>Ver anexos</span>
+                                        </a>
+                                        <div x-show="abierto" x-cloak x-transition
+                                             class="absolute inset-x-0 top-full z-20 mt-2 rounded-lg border border-gray-200 bg-white p-3 shadow-xl sm:left-auto sm:w-80">
+                                            <div class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Anexos de este paso</div>
+                                            <ul class="space-y-1">
+                                                @foreach($anexos[$i] as $anexo)
+                                                    <li>
+                                                        <a href="{{ $anexo['url'] }}" target="_blank" rel="noopener" class="flex gap-2 rounded px-2 py-1.5 text-sm hover:bg-brand-50">
+                                                            <span class="shrink-0 font-mono font-semibold text-brand">{{ $anexo['code'] }}</span>
+                                                            <span class="text-gray-700">{{ $anexo['name'] }}</span>
+                                                        </a>
+                                                    </li>
+                                                @endforeach
+                                            </ul>
+                                        </div>
+                                    </div>
+                                @endif
+                                <a href="#" role="button" @click.prevent="$dispatch('ver-criterios', { indice: {{ $i }} })" @keydown.space.prevent="$el.click()"
+                                   class="rounded-lg border-2 border-brand px-3 py-1.5 text-sm font-semibold text-brand hover:bg-brand-50">Criterios a evaluar</a>
+                            </div>
                         </div>
                     @endif
                     @if($criterio->evidence)
@@ -292,27 +336,28 @@
                                 class="w-full rounded-lg border-gray-200 bg-gray-50 text-[15px] focus:border-brand focus:ring-brand"></textarea>
                     </div>
 
-                    @if($editable)
-                        <div class="mt-5">
-                            <span class="mb-2 block text-sm font-semibold text-gray-900">Soporte de la revisión (opcional)</span>
-                            <div class="flex flex-wrap gap-3">
-                                <button type="button" @click="$refs.archivos{{ $i }}.click()"
-                                        class="inline-flex items-center gap-2 rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink hover:bg-gray-50">
-                                    <x-icon name="paperclip" class="h-4 w-4" />
-                                    <span>Elegir archivos</span>
-                                </button>
-                                <button type="button" @click="$refs.foto{{ $i }}.click()"
-                                        class="inline-flex items-center gap-2 rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink hover:bg-gray-50">
-                                    <x-icon name="camera" class="h-4 w-4" />
-                                    <span>Tomar foto</span>
-                                </button>
-                            </div>
+                    {{-- Los botones siempre se ven; el fieldset de arriba los bloquea a quien solo consulta. --}}
+                    <div class="mt-5">
+                        <span class="mb-2 block text-sm font-semibold text-gray-900">Soporte de la revisión (opcional)</span>
+                        <div class="flex flex-wrap gap-3">
+                            <button type="button" @click="$refs.archivos{{ $i }}.click()"
+                                    class="inline-flex items-center gap-2 rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink enabled:hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
+                                <x-icon name="paperclip" class="h-4 w-4" />
+                                <span>Elegir archivos</span>
+                            </button>
+                            <button type="button" @click="$refs.foto{{ $i }}.click()"
+                                    class="inline-flex items-center gap-2 rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink enabled:hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">
+                                <x-icon name="camera" class="h-4 w-4" />
+                                <span>Tomar foto</span>
+                            </button>
+                        </div>
+                        @if($editable)
                             <input type="file" multiple class="hidden" x-ref="archivos{{ $i }}"
                                    @change="agregarSoportes({{ $i }}, @js(route('auditorias.audits.items.support', [$audit, $criterio])), $event.target, false)">
                             <input type="file" accept="image/*" capture="environment" class="hidden" x-ref="foto{{ $i }}"
                                    @change="agregarSoportes({{ $i }}, @js(route('auditorias.audits.items.support', [$audit, $criterio])), $event.target, true)">
-                        </div>
-                    @endif
+                        @endif
+                    </div>
 
                     <ul x-show="soportes[{{ $i }}].length" class="mt-3 space-y-2">
                         <template x-for="(soporte, n) in soportes[{{ $i }}]" :key="soporte.id">
@@ -325,33 +370,34 @@
                         </template>
                     </ul>
 
-                    @if($editable)
-                        <div class="mt-5 border-t border-gray-200 pt-5">
-                            <div class="flex flex-wrap items-center justify-between gap-4">
-                                <p class="text-sm" :class="faltaHallazgo({{ $i }}) ? 'font-semibold text-red-700' : 'text-gray-600'"
-                                   x-text="faltaHallazgo({{ $i }}) ? 'No cumple y Parcial necesitan un hallazgo: regístralo aquí.' : 'Registra los hallazgos que identifiques en este criterio.'">Registra los hallazgos que identifiques en este criterio.</p>
-                                <button type="button" @click="$dispatch('registrar-hallazgo', { criterio: {{ $i }} })"
-                                        class="rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink hover:bg-gray-50">Registrar hallazgo</button>
-                            </div>
+                    {{-- Quien solo consulta ve los hallazgos registrados, sin Editar ni Eliminar. --}}
+                    <div class="mt-5 border-t border-gray-200 pt-5">
+                        <div class="flex flex-wrap items-center justify-between gap-4">
+                            <p class="text-sm" :class="faltaHallazgo({{ $i }}) ? 'font-semibold text-red-700' : 'text-gray-600'"
+                               x-text="faltaHallazgo({{ $i }}) ? 'No cumple y Parcial necesitan un hallazgo: regístralo aquí.' : 'Registra los hallazgos que identifiques en este criterio.'">Registra los hallazgos que identifiques en este criterio.</p>
+                            <button type="button" @click="$dispatch('registrar-hallazgo', { criterio: {{ $i }} })"
+                                    class="rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink enabled:hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">Registrar hallazgo</button>
+                        </div>
 
-                            <ul x-show="hallazgos[{{ $i }}].length" class="mt-4 space-y-3">
-                                <template x-for="(hallazgo, n) in hallazgos[{{ $i }}]" :key="n">
-                                    <li class="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
-                                        <div>
-                                            <p class="font-semibold text-gray-900" x-text="hallazgo.titulo"></p>
-                                            <p class="mt-1 text-sm text-gray-600" x-text="clasificaciones[hallazgo.severidad] + ' · Responsable: ' + personas[hallazgo.responsable_id] + ' · Cierre en ' + (hallazgo.severidad === 'critico' ? {{ AuditFinding::totalDays('critico') }} : {{ AuditFinding::totalDays('no_critico') }}) + ' días hábiles'"></p>
-                                        </div>
+                        <ul x-show="hallazgos[{{ $i }}].length" class="mt-4 space-y-3">
+                            <template x-for="(hallazgo, n) in hallazgos[{{ $i }}]" :key="n">
+                                <li class="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
+                                    <div>
+                                        <p class="font-semibold text-gray-900" x-text="hallazgo.titulo"></p>
+                                        <p class="mt-1 text-sm text-gray-600" x-text="clasificaciones[hallazgo.severidad] + ' · Responsable: ' + personas[hallazgo.responsable_id] + ' · Cierre en ' + (hallazgo.severidad === 'critico' ? {{ AuditFinding::totalDays('critico') }} : {{ AuditFinding::totalDays('no_critico') }}) + ' días hábiles'"></p>
+                                    </div>
+                                    @if($editable)
                                         <div class="flex gap-2">
                                             <button type="button" @click="editar({{ $i }}, n)"
                                                     class="rounded-lg border-2 border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-brand-ink hover:bg-gray-50">Editar</button>
                                             <button type="button" @click="eliminar({{ $i }}, n)"
                                                     class="rounded-lg border-2 border-red-200 bg-white px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50">Eliminar</button>
                                         </div>
-                                    </li>
-                                </template>
-                            </ul>
-                        </div>
-                    @endif
+                                    @endif
+                                </li>
+                            </template>
+                        </ul>
+                    </div>
                 </div>
             @endforeach
 

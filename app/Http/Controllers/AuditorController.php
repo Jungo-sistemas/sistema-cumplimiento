@@ -8,12 +8,15 @@ use App\Models\AuditChecklistItem;
 use App\Models\AuditFinding;
 use App\Models\Regulation;
 use App\Models\User;
+use App\Services\AuditCalendarService;
 use App\Services\AuditChecklistService;
 use App\Services\AuditFindingService;
+use App\Services\ChecklistAnnexes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -53,7 +56,12 @@ class AuditorController extends Controller
     {
         $user = $request->user();
         $tab = $request->query('tab') === 'finalizadas' ? 'finalizadas' : 'ejecucion';
-        $filters = array_filter($request->only(['empresa', 'estado', 'q']));
+        // poca_anticipacion: el enlace de la campana (programadas con menos de las horas mínimas).
+        $filters = array_filter($request->only(['empresa', 'estado', 'q', 'poca_anticipacion']));
+        // El admin (líder de auditores) filtra por auditor; el auditor solo ve las suyas.
+        if ($user->isAdmin() && $request->filled('auditor')) {
+            $filters['auditor'] = (string) $request->query('auditor');
+        }
 
         $audits = Audit::visibleToAuditor($user)
             ->with(['regulation', 'company', 'auditees', 'auditor'])
@@ -63,7 +71,10 @@ class AuditorController extends Controller
         $companies = $audits->map(fn ($a) => $this->companyName($a))->filter()->unique()->sort()->values();
 
         $rows = $audits
+            ->when($tab === 'ejecucion' && ! empty($filters['poca_anticipacion']), fn ($c) => $c->filter(fn ($a) => $a->short_notice_at !== null
+                && $a->started_at === null && $a->scheduled_at !== null && ! Audit::isPastLocal($a->scheduled_at)))
             ->when($filters['empresa'] ?? null, fn ($c, $company) => $c->filter(fn ($a) => $this->companyName($a) === $company))
+            ->when($filters['auditor'] ?? null, fn ($c, $auditor) => $c->filter(fn ($a) => $a->auditor_id === (int) $auditor))
             ->when($tab === 'ejecucion' ? ($filters['estado'] ?? null) : null, fn ($c, $stage) => $c->filter(fn ($a) => $a->auditorStage() === $stage))
             ->when($filters['q'] ?? null, fn ($c, $q) => $c->filter(fn ($a) => Str::contains(
                 Str::lower(($a->regulation?->code ?? '') . ' ' . ($a->regulation?->name ?? '') . ' ' . $a->auditees->pluck('name')->join(' ')),
@@ -86,6 +97,65 @@ class AuditorController extends Controller
         ]);
     }
 
+    // ------------------------------------------------------------------ Calendario
+
+    /**
+     * Calendario: cada proceso auditable con su periodicidad según el impacto para evaluación
+     * (alto 3 meses, medio 6, bajo 12) y cuándo le toca. Un proceso nunca auditado toca a los
+     * 3 meses de creado, sin importar el impacto (AuditCalendarService).
+     */
+    public function calendar(Request $request, AuditCalendarService $calendar)
+    {
+        $user = $request->user();
+        // Es la vista del líder de auditores: revisa cómo va cada auditor. Los auditores no la ven.
+        abort_unless($user->isAdmin(), 403);
+
+        $filters = array_filter($request->only(['empresa', 'impacto', 'estado', 'auditor', 'q']));
+
+        $start = Audit::localNow()->startOfMonth();
+        $months = collect(range(0, 11))->map(fn ($i) => $start->copy()->addMonthsNoOverflow($i));
+
+        $all = $calendar->rows($this->regulationsFor($user), $months);
+        $companies = $all->pluck('company')->filter()->unique()->sort()->values();
+        $byAuditor = $calendar->byAuditor($all, $this->groupAuditors($user));
+
+        $order = [
+            AuditCalendarService::STATUS_OVERDUE    => 0,
+            AuditCalendarService::STATUS_THIS_MONTH => 1,
+            AuditCalendarService::STATUS_SCHEDULED  => 2,
+            AuditCalendarService::STATUS_ON_TIME    => 3,
+            AuditCalendarService::STATUS_NO_IMPACT  => 4,
+        ];
+
+        $rows = $all
+            ->when($filters['empresa'] ?? null, fn ($c, $company) => $c->where('company', $company))
+            ->when($filters['impacto'] ?? null, fn ($c, $impact) => $c->filter(fn ($r) => $impact === 'sin' ? $r->impact === null : $r->impact === $impact))
+            ->when($filters['estado'] ?? null, fn ($c, $status) => $c->where('status', $status))
+            ->when($filters['auditor'] ?? null, fn ($c, $auditor) => $c->filter(fn ($r) => $auditor === 'sin'
+                ? $r->auditor === null
+                : $r->auditor?->id === (int) $auditor))
+            ->when($filters['q'] ?? null, fn ($c, $q) => $c->filter(fn ($r) => Str::contains(
+                Str::lower($r->regulation->code . ' ' . $r->regulation->name), Str::lower($q)
+            )))
+            ->sortBy(fn ($r) => [$order[$r->status] ?? 9, $r->nextDue?->timestamp ?? PHP_INT_MAX])
+            ->values();
+
+        return view('auditorias.calendar', [
+            'tab'       => null,
+            'filters'   => $filters,
+            'companies' => $companies,
+            'months'    => $months,
+            'rows'      => $rows,
+            'byAuditor' => $byAuditor,
+            'summary'   => [
+                'vencidas' => $all->where('status', AuditCalendarService::STATUS_OVERDUE)->count(),
+                'esteMes'  => $all->where('status', AuditCalendarService::STATUS_THIS_MONTH)->count(),
+                'nuevos'   => $all->where('isNew', true)->count(),
+                'sinImpacto' => $all->whereNull('impact')->count(),
+            ],
+        ]);
+    }
+
     /** Programa una auditoría: proceso, auditados y (opcional) fecha y hora. */
     public function store(Request $request)
     {
@@ -103,7 +173,9 @@ class AuditorController extends Controller
         ]);
 
         $regulation = $this->regulationsFor($user)->firstWhere('id', (int) $data['regulation_id']);
-        abort_unless($regulation, 422, 'Proceso no válido.');
+        if (! $regulation) {
+            return back()->withErrors(['regulation_id' => 'Solo se pueden auditar los procesos con código P-… (los demás están desactualizados).'])->withInput();
+        }
 
         $auditorId = $user->isAuditor() ? $user->id : (int) ($data['auditor_id'] ?? $user->id);
         if (! $user->isAuditor() && ! $this->auditorsFor($user)->contains('id', $auditorId)) {
@@ -123,18 +195,49 @@ class AuditorController extends Controller
         if ($at && Audit::isPastLocal($at)) { // hora de México, no la UTC del servidor
             return back()->withErrors(['fecha' => 'La fecha tiene que ser futura.'])->withInput();
         }
+        // Con menos de 48 h sí se puede, pero el auditor lo confirma en la ventana (confirmar_poca_anticipacion).
+        if ($at && Audit::isShortNotice($at) && ! $request->boolean('confirmar_poca_anticipacion')) {
+            return back()->withErrors(['fecha' => $this->shortNoticeMessage()])->withInput();
+        }
 
-        $audit = Audit::create([
-            'group_id'      => $user->group_id,
-            'company_id'    => $regulation->company_id,
-            'regulation_id' => $regulation->id,
-            'auditor_id'    => $auditorId,
-            'planned_for'   => ($at ?? now())->copy()->startOfMonth()->toDateString(),
-        ]);
-        $audit->auditees()->attach($auditeeIds->all());
+        // Doble clic o reenvío: la misma auditoría (proceso, auditor y auditados) acabada de crear
+        // no se duplica. El botón también se bloquea, pero esto cubre conexiones lentas; el candado
+        // por usuario hace que dos envíos simultáneos se revisen uno después del otro.
+        $audit = Cache::lock('auditorias.store.' . $user->id, 15)->block(10, function () use ($user, $regulation, $auditorId, $auditeeIds, $at) {
+            $sameAuditees = $auditeeIds->sort()->values()->all();
+            $duplicate = Audit::where('regulation_id', $regulation->id)
+                ->where('auditor_id', $auditorId)
+                ->where('status', Audit::STATUS_PLANNED)
+                ->where('created_at', '>=', now()->subMinutes(2))
+                ->with('auditees:id')
+                ->get()
+                ->first(fn (Audit $a) => $a->auditees->pluck('id')->sort()->values()->all() === $sameAuditees);
+            if ($duplicate) {
+                return null;
+            }
 
-        if ($at) {
-            $audit->schedule($at);
+            $audit = Audit::create([
+                'group_id'      => $user->group_id,
+                'company_id'    => $regulation->company_id,
+                'regulation_id' => $regulation->id,
+                'auditor_id'    => $auditorId,
+                'planned_for'   => ($at ?? now())->copy()->startOfMonth()->toDateString(),
+                // Explícito: con solo el default de la base, el modelo recién creado no lo trae y
+                // schedule() no mandaba el aviso inmediato (salía hasta el comando diario).
+                'status'        => Audit::STATUS_PLANNED,
+            ]);
+            $audit->auditees()->attach($auditeeIds->all());
+
+            if ($at) {
+                $audit->schedule($at);
+            }
+
+            return $audit;
+        });
+
+        if (! $audit) {
+            return redirect()->route('auditorias.audits.index')
+                ->with('success', 'Esa auditoría ya se había creado; no se duplicó.');
         }
 
         return redirect()->route('auditorias.audits.index')
@@ -143,24 +246,91 @@ class AuditorController extends Controller
                 : 'Auditoría creada sin fecha. Ponle fecha cuando la acuerdes con el auditado.');
     }
 
+    /**
+     * "Iniciar auditoría": el auditor asignado la arranca el día de la auditoría; queda la hora y
+     * desde ahí captura el checklist. Repetir el clic no hace nada (ya está iniciada).
+     */
+    public function start(Request $request, Audit $audit)
+    {
+        $this->authorizeRun($request->user(), $audit);
+
+        if ($audit->started_at === null) {
+            if (! $audit->canStart()) {
+                return back()->with('error', $audit->scheduled_at
+                    ? "La auditoría se inicia el día programado ({$audit->scheduledLabel()})."
+                    : 'Ponle fecha a la auditoría antes de iniciarla.');
+            }
+            $audit->start();
+        }
+
+        return redirect()->route('auditorias.audits.checklist', $audit)
+            ->with('success', "Auditoría iniciada el {$audit->startedLabel()}. Ya puedes capturar el checklist.");
+    }
+
+    private function shortNoticeMessage(): string
+    {
+        return 'La auditoría sería en menos de ' . Audit::minNoticeHours() . ' horas. Confírmalo para programarla.';
+    }
+
     /** Fija o cambia el día y la hora (el aviso al auditado lo maneja Audit::schedule). */
     public function schedule(Request $request, Audit $audit)
     {
         $this->authorizeRun($request->user(), $audit);
         abort_unless($audit->status === Audit::STATUS_PLANNED, 422, 'La auditoría ya está finalizada.');
+        if ($audit->started_at !== null) {
+            return back()->with('error', 'La auditoría ya se inició; ya no se puede reprogramar.');
+        }
 
-        $data = $request->validate([
-            'fecha' => ['required', 'date_format:Y-m-d'],
-            'hora'  => ['required', 'date_format:H:i'],
-        ], ['fecha.required' => 'Elige la fecha.', 'hora.required' => 'Elige la hora.']);
+        // Si algo falla se vuelve a abrir esta misma ventana con el mensaje (bolsa 'schedule'). Antes
+        // el error llegaba como 'fecha' y abría "Programar auditoría", que lo tapaba: parecía que
+        // no hacía nada.
+        $reopen = fn (string $message, string $field = 'fecha') => back()
+            ->withErrors([$field => $message], 'schedule')
+            ->with('reprogramar', [
+                'url'       => route('auditorias.audits.schedule', $audit),
+                'proceso'   => ($audit->regulation?->code ? $audit->regulation->code . ' · ' : '') . $audit->regulation?->name,
+                'auditados' => $audit->auditees->pluck('name')->join(', '),
+                'actual'    => $audit->scheduledLabel(),
+                'fecha'     => $request->input('fecha'),
+                'hora'      => $request->input('hora'),
+                'motivo'    => $request->input('motivo'),
+            ]);
 
-        $at = Carbon::parse("{$data['fecha']} {$data['hora']}");
+        $fecha = (string) $request->input('fecha');
+        $hora = (string) $request->input('hora');
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) || ! preg_match('/^\d{2}:\d{2}$/', substr($hora, 0, 5))) {
+            return $reopen('Elige la fecha y la hora.');
+        }
+
+        $at = Carbon::parse("{$fecha} " . substr($hora, 0, 5));
         if (Audit::isPastLocal($at)) { // hora de México, no la UTC del servidor
-            return back()->withErrors(['fecha' => 'La fecha tiene que ser futura.']);
+            return $reopen('La fecha tiene que ser futura.');
+        }
+        if (Audit::isShortNotice($at) && ! $request->boolean('confirmar_poca_anticipacion')) {
+            return $reopen($this->shortNoticeMessage());
+        }
+
+        // La misma fecha y hora no es una reprogramación: no se guarda nada ni se avisa a nadie.
+        if ($audit->scheduled_at?->format('Y-m-d H:i') === $at->format('Y-m-d H:i')) {
+            return $reopen('Elige una fecha u hora distinta.');
+        }
+
+        // Reprogramar (cambiar una fecha que ya estaba puesta) pide el motivo; ponerla por primera vez no.
+        $motivo = null;
+        if ($audit->scheduled_at !== null) {
+            // El navegador manda cada salto de línea como \r\n (2 caracteres), pero el maxlength del
+            // campo lo cuenta como 1: se deja en \n para que los dos cuenten igual.
+            $motivo = str_replace("\r\n", "\n", trim((string) $request->input('motivo')));
+            if ($motivo === '') {
+                return $reopen('Escribe el motivo de la reprogramación.', 'motivo');
+            }
+            if (mb_strlen($motivo) > Audit::RESCHEDULE_REASON_MAX) {
+                return $reopen('El motivo no puede pasar de ' . Audit::RESCHEDULE_REASON_MAX . ' caracteres.', 'motivo');
+            }
         }
 
         $hadNotice = $audit->notice_sent_at !== null;
-        $audit->schedule($at);
+        $audit->schedule($at, $motivo);
 
         return back()->with('success', "Fecha registrada: {$audit->scheduledLabel()}. " . match (true) {
             $hadNotice              => 'Se avisó a los auditados del cambio.',
@@ -195,6 +365,7 @@ class AuditorController extends Controller
             'canRun'   => $audit->isRunBy($user),
             'items'    => $items,
             'people'   => $this->participants($audit),
+            'anexos'   => ChecklistAnnexes::forItems($audit, $items),
         ]);
     }
 
@@ -486,6 +657,13 @@ class AuditorController extends Controller
         return $audit?->company?->procesos_name ?? $audit?->company?->name;
     }
 
+    /** Código de los procesos que se pueden auditar: los nuevos (P-ALC-002…). Los REG-… están desactualizados (nov 2026). */
+    public const AUDITABLE_CODE_PREFIX = 'P-';
+
+    /**
+     * Procesos que se pueden auditar (lista de "Programar auditoría" y validación al crearla): solo
+     * los de código P-…; los demás (REG-…) están desactualizados y no se auditan.
+     */
     private function regulationsFor(User $user)
     {
         return Regulation::query()
@@ -494,13 +672,22 @@ class AuditorController extends Controller
             ->where('is_active', true)
             ->where('is_annex', false)
             ->whereNull('obsoleted_at')
+            ->whereRaw('UPPER(TRIM(code)) LIKE ?', [self::AUDITABLE_CODE_PREFIX . '%'])
             ->orderBy('code')
-            ->get(['id', 'code', 'name', 'company_id', 'group_id']);
+            ->get(['id', 'code', 'name', 'company_id', 'group_id', 'evaluation_impact', 'created_at']);
     }
 
     private function peopleFor(User $user)
     {
         return User::where('group_id', $user->group_id)->where('status', 'active')->orderBy('name')->get(['id', 'name', 'email']);
+    }
+
+    /** Usuarios con rol de auditor en el grupo (activos). */
+    private function groupAuditors(User $user)
+    {
+        return User::where('group_id', $user->group_id)->where('status', 'active')
+            ->whereHas('role', fn ($q) => $q->where('slug', 'auditor'))
+            ->orderBy('name')->get(['id', 'name']);
     }
 
     /** A quién puede asignar un admin: los auditores del grupo o él mismo. */
@@ -519,7 +706,7 @@ class AuditorController extends Controller
     private function authorizeCapture(User $user, Audit $audit): void
     {
         $this->authorizeRun($user, $audit);
-        abort_unless($audit->isCapturable(), 422, 'El checklist solo se captura desde el día de la auditoría y antes de finalizarla.');
+        abort_unless($audit->isCapturable(), 422, 'El checklist se captura con la auditoría iniciada y antes de finalizarla.');
     }
 
     private function checklistPayload(Request $request): array

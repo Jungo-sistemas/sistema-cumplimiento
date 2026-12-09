@@ -26,17 +26,22 @@ class Audit extends Model
 
     protected $fillable = [
         'group_id', 'company_id', 'regulation_id', 'auditor_id',
-        'planned_for', 'scheduled_at', 'status', 'result', 'completed_at', 'notice_sent_at',
-        'score', 'conclusions', 'attendance',
+        'planned_for', 'scheduled_at', 'started_at', 'status', 'result', 'completed_at', 'notice_sent_at', 'short_notice_at',
+        'score', 'conclusions', 'attendance', 'reschedule_reason',
     ];
+
+    /** Largo máximo del motivo de una reprogramación. */
+    public const RESCHEDULE_REASON_MAX = 500;
 
     protected function casts(): array
     {
         return [
             'planned_for'    => 'date',
             'scheduled_at'   => 'datetime',
+            'started_at'     => 'datetime',
             'completed_at'   => 'datetime',
             'notice_sent_at' => 'datetime',
+            'short_notice_at' => 'datetime',
             'attendance'     => 'array',
             'score'          => 'integer',
         ];
@@ -45,7 +50,8 @@ class Audit extends Model
     // Estado como lo ve el auditor.
     public const STAGE_UNSCHEDULED = 'Sin fecha';
     public const STAGE_SCHEDULED   = 'Programada';
-    public const STAGE_CAPTURE     = 'En captura';
+    public const STAGE_READY       = 'Por iniciar'; // ya llegó el día; el auditor la inicia con el botón
+    public const STAGE_CAPTURE     = 'En curso';    // iniciada: se captura el checklist
     public const STAGE_DONE        = 'Finalizada';
 
     public function checklistItems(): HasMany
@@ -72,20 +78,43 @@ class Audit extends Model
         return $this->auditor_id === $user->id;
     }
 
-    /** Sin fecha / Programada / En captura (ya llegó el día) / Finalizada. */
+    /**
+     * Sin fecha / Programada / Por iniciar (ya llegó el día) / En curso (el auditor la inició) /
+     * Finalizada.
+     */
     public function auditorStage(): string
     {
         return match (true) {
             $this->status === self::STATUS_COMPLETED => self::STAGE_DONE,
+            $this->started_at !== null               => self::STAGE_CAPTURE,
             $this->scheduled_at === null             => self::STAGE_UNSCHEDULED,
-            $this->scheduled_at->copy()->startOfDay()->lte(self::localNow()) => self::STAGE_CAPTURE,
+            $this->scheduled_at->copy()->startOfDay()->lte(self::localNow()) => self::STAGE_READY,
             default                                  => self::STAGE_SCHEDULED,
         };
     }
 
+    /** El checklist se captura solo ya iniciada y antes de finalizarla. */
     public function isCapturable(): bool
     {
-        return $this->status === self::STATUS_PLANNED && $this->auditorStage() === self::STAGE_CAPTURE;
+        return $this->status === self::STATUS_PLANNED && $this->started_at !== null;
+    }
+
+    /** El auditor ya puede iniciarla: llegó el día y no se ha iniciado. */
+    public function canStart(): bool
+    {
+        return $this->status === self::STATUS_PLANNED && $this->auditorStage() === self::STAGE_READY;
+    }
+
+    /** Inicia la auditoría (queda la hora, en el reloj del cliente como scheduled_at). */
+    public function start(): void
+    {
+        $this->update(['started_at' => self::localNow()]);
+    }
+
+    /** "25 de noviembre de 2026, 10:05" */
+    public function startedLabel(): ?string
+    {
+        return $this->started_at?->locale('es')->isoFormat('D [de] MMMM [de] YYYY, HH:mm');
     }
 
     /** "18 nov 2026" */
@@ -152,6 +181,31 @@ class Audit extends Model
     public static function noticeDays(): int
     {
         return max(0, (int) config('auditorias.aviso_dias_antes', 3));
+    }
+
+    /** Anticipación mínima en horas (config auditorias.horas_minimas_aviso). */
+    public static function minNoticeHours(): int
+    {
+        return max(0, (int) config('auditorias.horas_minimas_aviso', 48));
+    }
+
+    /** La fecha cae dentro de las horas mínimas: se puede, pero el auditor tiene que confirmarlo. */
+    public static function isShortNotice(CarbonInterface $at): bool
+    {
+        return $at->lt(self::localNow()->addHours(self::minNoticeHours()));
+    }
+
+    /**
+     * Programadas con poca anticipación que todavía no se hacen: lo que ve en la campana quien
+     * recibe los avisos de auditorías.
+     */
+    public function scopeShortNoticeUpcoming(Builder $query, int $groupId): Builder
+    {
+        return $query->where('group_id', $groupId)
+            ->where('status', self::STATUS_PLANNED)
+            ->whereNull('started_at')
+            ->whereNotNull('short_notice_at')
+            ->where('scheduled_at', '>=', self::localNow());
     }
 
     /** Último día que cae dentro del aviso: una auditoría con fecha hasta ese día ya se avisa. */
@@ -226,10 +280,17 @@ class Audit extends Model
      * El auditor fija (o cambia) el día y la hora. El auditado se entera unos días antes
      * (aviso_dias_antes): si la fecha ya cae dentro de ese plazo, el aviso sale ahora; si no, lo
      * manda audits:notify-upcoming cuando llegue. Si ya se le había avisado, se le avisa del cambio.
+     * $reason es el motivo de la reprogramación: se guarda solo el último (al ponerla por primera vez, null).
+     * Con menos de las horas mínimas (ya confirmado por el auditor) queda marcada en short_notice_at;
+     * como cae dentro de los días de aviso, a los auditados les llega el correo en este momento.
      */
-    public function schedule(CarbonInterface $at): void
+    public function schedule(CarbonInterface $at, ?string $reason = null): void
     {
-        $this->update(['scheduled_at' => Carbon::instance($at)]);
+        $this->update([
+            'scheduled_at'      => Carbon::instance($at),
+            'reschedule_reason' => $reason,
+            'short_notice_at'   => self::isShortNotice($at) ? now() : null,
+        ]);
 
         if ($this->status !== self::STATUS_PLANNED) {
             return;
@@ -243,7 +304,7 @@ class Audit extends Model
             return;
         }
 
-        if ($this->isNoticeDue()) {
+        if ($this->isNoticeDue() || $this->short_notice_at !== null) {
             $this->sendNotice();
         }
     }

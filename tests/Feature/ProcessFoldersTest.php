@@ -12,8 +12,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Dentro de una empresa los procesos se ven por carpetas (tipo de proceso); el filtro de tipo de
- * documento y el buscador salen ya dentro de la carpeta.
+ * Dentro de una empresa los procesos se ven en lista, con el tipo de proceso como filtro (las
+ * carpetas por tipo se quitaron el 26-nov-2026). Solo quedan las carpetas de empresa y DIRECCIÓN.
  */
 class ProcessFoldersTest extends TestCase
 {
@@ -49,69 +49,114 @@ class ProcessFoldersTest extends TestCase
         ]);
     }
 
-    public function test_la_empresa_muestra_carpetas_por_tipo_sin_filtros(): void
+    public function test_la_empresa_muestra_la_lista_con_el_filtro_de_tipo_de_proceso(): void
     {
         $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
-        $this->regulation('CIERRE MENSUAL', $this->finanzas);
+        $this->regulation('ALTA DE PROVEEDORES', $this->compras);
+
+        // Ya no hay carpetas: la lista sale directo, con todos los tipos y el filtro arriba.
+        $this->actingAs($this->admin)->get(route('processes.index', ['company_id' => $this->company->id]))
+            ->assertOk()
+            ->assertSee('Tipo de proceso')
+            ->assertSee('Tipo de documento')
+            ->assertSee('05 · FINANZAS Y TESORERÍA')
+            ->assertDontSee('Clientes')
+            ->assertSee('PAGO A PROVEEDORES')
+            ->assertSee('ALTA DE PROVEEDORES');
+    }
+
+    public function test_la_columna_responsable_muestra_al_primero_asignado(): void
+    {
+        $role = Role::create(['name' => 'Operativo', 'slug' => 'operative'])->id;
+        $anna = User::factory()->create(['name' => 'Anna Regina', 'group_id' => $this->group->id, 'role_id' => $role]);
+        $beto = User::factory()->create(['name' => 'Beto Ruiz', 'group_id' => $this->group->id, 'role_id' => $role]);
+
+        $pago = $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
+        $pago->responsables()->attach($anna->id, ['created_at' => now()->subDay()]);
+        $pago->responsables()->attach($beto->id, ['created_at' => now()]);
+        $this->regulation('CIERRE MENSUAL', $this->finanzas)->update(['details' => ['quien_elabora' => 'Carla Elabora']]);
+        // Varios puestos separados por ";": el primero y "+N", no la lista completa en la celda.
+        $this->regulation('CONTRATOS COMBUSTIBLES', $this->finanzas)->update(['details' => ['quien_elabora' => 'AUXILIAR DE COMPRAS; COMPRADOR; GERENTE DE COMPRAS']]);
 
         $this->actingAs($this->admin)->get(route('processes.index', ['company_id' => $this->company->id]))
             ->assertOk()
-            ->assertSeeInOrder(['05', 'FINANZAS Y TESORERÍA', '2 procedimientos', '08', 'COMPRAS', '0 procedimientos'])
-            ->assertDontSee('Clientes')
-            ->assertDontSee('PAGO A PROVEEDORES')
-            ->assertDontSee('Tipo de documento');
+            ->assertSee('Responsable')
+            ->assertSeeInOrder(['PAGO A PROVEEDORES', 'Anna Regina', '+1'])
+            ->assertSeeInOrder(['CIERRE MENSUAL', 'Elaboró:</span> Carla Elabora'], false)
+            ->assertSeeInOrder(['CONTRATOS COMBUSTIBLES', 'Elaboró:</span> AUXILIAR DE COMPRAS', '+2'], false)
+            ->assertSee('Editar responsables'); // el admin tiene el lápiz
     }
 
-    public function test_el_buscador_de_las_carpetas_encuentra_procesos_y_anexos_de_cualquier_carpeta(): void
+    public function test_el_admin_busca_personas_y_cambia_los_responsables_desde_la_lista(): void
     {
+        \Illuminate\Support\Facades\Notification::fake();
+        $role = Role::create(['name' => 'Operativo', 'slug' => 'operative'])->id;
+        $make = fn (string $name, array $extra = []) => User::factory()->create($extra + [
+            'name' => $name, 'group_id' => $this->group->id, 'company_id' => $this->company->id,
+            'scope_level' => 'company', 'status' => 'active', 'role_id' => $role,
+        ]);
+        $anna = $make('Anna Regina');
+        $beto = $make('Beto Ruiz');
+        $otraEmpresa = Company::create(['name' => 'BIOMEX', 'group_id' => $this->group->id]);
+        $make('Ana De Otra Empresa', ['company_id' => $otraEmpresa->id]);
+        $make('Ana Inactiva', ['status' => 'inactive']);
+
         $pago = $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
-        $this->regulation('ALTA DE PROVEEDORES', $this->compras)->update(['code' => 'COM-001']);
-        $this->regulation('FORMATO DE PROVEEDORES', $this->compras)->update(['is_annex' => true]);
-        $this->regulation('CIERRE MENSUAL', $this->finanzas);
+        $pago->responsables()->attach($anna->id);
 
-        $company = ['company_id' => $this->company->id];
+        // Buscador: solo activos del grupo con acceso a la empresa del proceso.
+        $nombres = $this->actingAs($this->admin)->getJson(route('processes.responsables.search', [$pago, 'q' => 'an']))
+            ->assertOk()->json('*.name');
+        $this->assertContains('Anna Regina', $nombres);
+        $this->assertNotContains('Ana De Otra Empresa', $nombres);
+        $this->assertNotContains('Ana Inactiva', $nombres);
 
-        // Por nombre, sin importar mayúsculas: las dos carpetas y también el anexo.
-        $this->actingAs($this->admin)->get(route('processes.index', $company + ['q' => 'proveedores']))
-            ->assertOk()
-            ->assertSee('3 resultados')
-            ->assertSee('PAGO A PROVEEDORES')->assertSee('ALTA DE PROVEEDORES')->assertSee('FORMATO DE PROVEEDORES')
-            ->assertSee('05 · FINANZAS Y TESORERÍA')->assertSee('08 · COMPRAS')
-            ->assertSee('Anexo')
-            ->assertDontSee('CIERRE MENSUAL')
-            ->assertSee(route('processes.show', $pago), false);
+        // Guardar: Beto se agrega (y se le avisa), Anna se quita; el orden de la lista se respeta.
+        $this->actingAs($this->admin)->patchJson(route('processes.responsables.update', $pago), ['responsables' => [$beto->id, $anna->id]])
+            ->assertOk()->assertJsonPath('responsables.0.name', 'Anna Regina')->assertJsonPath('responsables.1.name', 'Beto Ruiz');
+        \Illuminate\Support\Facades\Notification::assertSentTo($beto, \App\Notifications\RegulationAccessGrantedNotification::class);
+        \Illuminate\Support\Facades\Notification::assertNotSentTo($anna, \App\Notifications\RegulationAccessGrantedNotification::class);
 
-        // Por código.
-        $this->actingAs($this->admin)->get(route('processes.index', $company + ['q' => 'com-001']))
-            ->assertSee('1 resultado')->assertSee('ALTA DE PROVEEDORES')->assertDontSee('PAGO A PROVEEDORES');
-
-        // Sin búsqueda siguen las carpetas, con el buscador arriba.
-        $this->actingAs($this->admin)->get(route('processes.index', $company))
-            ->assertSee('Buscar procedimiento o anexo por código o nombre')
-            ->assertSee('FINANZAS Y TESORERÍA')->assertDontSee('PAGO A PROVEEDORES');
+        $this->actingAs($this->admin)->patchJson(route('processes.responsables.update', $pago), ['responsables' => [$beto->id]])
+            ->assertOk()->assertJsonCount(1, 'responsables');
+        $this->assertSame([$beto->id], $pago->responsables()->pluck('users.id')->all());
     }
 
-    public function test_dentro_de_la_carpeta_se_filtra_por_tipo_de_documento_y_se_busca(): void
+    public function test_un_operativo_no_puede_cambiar_responsables(): void
+    {
+        $operativo = User::factory()->create([
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'scope_level' => 'company', 'status' => 'active',
+            'role_id' => Role::create(['name' => 'Operativo', 'slug' => 'operative'])->id,
+        ]);
+        $pago = $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
+
+        $this->actingAs($operativo)->getJson(route('processes.responsables.search', [$pago, 'q' => 'an']))->assertForbidden();
+        $this->actingAs($operativo)->patchJson(route('processes.responsables.update', $pago), ['responsables' => [$operativo->id]])->assertForbidden();
+        $this->assertSame(0, $pago->responsables()->count());
+    }
+
+    public function test_se_filtra_por_tipo_de_proceso_tipo_de_documento_y_se_busca(): void
     {
         $this->regulation('PAGO A PROVEEDORES', $this->finanzas);
         $this->regulation('POLITICA DE GASTOS', $this->finanzas, 'Política');
         $this->regulation('ALTA DE PROVEEDORES', $this->compras);
 
-        $folder = ['company_id' => $this->company->id, 'process_type_id' => $this->finanzas->id];
+        $company = ['company_id' => $this->company->id];
 
-        $this->actingAs($this->admin)->get(route('processes.index', $folder))
+        $this->actingAs($this->admin)->get(route('processes.index', $company + ['process_type_id' => $this->finanzas->id]))
             ->assertOk()
-            ->assertSee('Tipo de documento')
             ->assertSee('PAGO A PROVEEDORES')
             ->assertSee('POLITICA DE GASTOS')
             ->assertDontSee('ALTA DE PROVEEDORES');
 
-        $this->actingAs($this->admin)->get(route('processes.index', $folder + ['document_type' => 'Política']))
+        $this->actingAs($this->admin)->get(route('processes.index', $company + ['process_type_id' => $this->finanzas->id, 'document_type' => 'Política']))
             ->assertSee('POLITICA DE GASTOS')
             ->assertDontSee('PAGO A PROVEEDORES');
 
-        $this->actingAs($this->admin)->get(route('processes.index', $folder + ['q' => 'pago']))
+        // El buscador busca en todos los tipos si no se elige uno.
+        $this->actingAs($this->admin)->get(route('processes.index', $company + ['q' => 'proveedores']))
             ->assertSee('PAGO A PROVEEDORES')
+            ->assertSee('ALTA DE PROVEEDORES')
             ->assertDontSee('POLITICA DE GASTOS');
     }
 

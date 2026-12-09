@@ -4,8 +4,18 @@
         <span class="text-gray-700 font-medium">Mis aprobaciones de inversión</span>
     </x-slot>
 
-    <h1 class="text-2xl font-semibold text-brand">Mis aprobaciones de inversión</h1>
-    <p class="text-sm text-gray-500 mt-1">Anexos 8 donde estás en el flujo de aprobación.</p>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-semibold text-brand">Mis aprobaciones de inversión</h1>
+            <p class="text-sm text-gray-500 mt-1">Anexos 8 donde estás en el flujo de aprobación.</p>
+        </div>
+        @if(\App\Models\InvestmentEntity::query()->flowEditableBy(auth()->user())->exists())
+            <a href="{{ route('investment-requests.flows') }}"
+               class="rounded-md border border-brand px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-50">
+                Editar flujos de aprobación
+            </a>
+        @endif
+    </div>
 
     @if(session('success'))
         <div class="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-green-800 text-sm">

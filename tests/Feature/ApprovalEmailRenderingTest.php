@@ -16,7 +16,7 @@ use App\Notifications\ApprovalRequestedNotification;
 use App\Notifications\ApprovalStepUnassignedNotification;
 use App\Notifications\RegulationAccessRequestedNotification;
 use App\Notifications\RegulationApprovedNotification;
-use App\Notifications\RegulationReadyToResubmitNotification;
+use App\Notifications\RegulationChangedNeedsFlowNotification;
 use App\Notifications\RegulationRejectedNotification;
 use App\Services\ApprovalFlowService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -78,7 +78,7 @@ class ApprovalEmailRenderingTest extends TestCase
             'approval-requested'          => new ApprovalRequestedNotification($regulation->fresh()),
             'regulation-approved'         => new RegulationApprovedNotification($regulation),
             'regulation-rejected'         => new RegulationRejectedNotification($regulation, 'Falta información', $lider),
-            'regulation-ready-to-resubmit' => new RegulationReadyToResubmitNotification($regulation),
+            'regulation-changed-needs-flow' => new RegulationChangedNeedsFlowNotification($regulation, $requester, 'approved'),
             'regulation-access-requested' => new RegulationAccessRequestedNotification($regulation, $requester),
             'approval-reminder'           => new ApprovalReminderNotification($regulation, 7, 1),
             'approval-overdue-escalation' => new ApprovalOverdueEscalationNotification($regulation, $lider, 21),

@@ -31,7 +31,7 @@ En el código, un "proceso" se llama **`Regulation`** (reglamento) por razones h
 | Puesto | `JobPosition` (tabla `job_positions`, pivote `user_job_positions`) | Líder, Jefe, Gerente, Dirección, Consejo. Define quién aprueba. Un usuario puede tener varios. |
 | Responsable | tabla `regulation_responsables` | Los operativos que pueden editar ese proceso. Quien lo crea queda como responsable. |
 | Nivel de impacto (del flujo) | `regulations.impact_level` | bajo, medio, medio_alto, alto. **Decide cuántos pasos tiene la aprobación.** |
-| Impacto para evaluación | `regulations.evaluation_impact` | bajo, medio, alto. No tiene nada que ver con el flujo: es para definir cada cuánto se audita. |
+| Impacto para evaluación | `regulations.evaluation_impact` | bajo, medio, alto. No tiene nada que ver con el flujo: define cada cuánto se audita (alto 3 meses, medio 6, bajo 12, desde la última auditoría finalizada; `config/auditorias.php` → `frecuencia_meses`). Un proceso nunca auditado toca a los 3 meses de creado sin importar el impacto (`primera_auditoria_meses`). Lo calcula `AuditCalendarService` y se ve en Auditorías → Calendario. |
 | Síntesis de cambios | `regulations.change_summary_*` + `RegulationChangeEvidence` | Archivo (y hasta 3 evidencias) que el admin adjunta al mandar a aprobar, para que los aprobadores sepan qué cambió. |
 
 ---
@@ -191,17 +191,25 @@ Hay cuatro maneras, y todas crean una **versión nueva** (la anterior queda en e
 | **Editar** (wizard) | Vuelve a redactar el documento con IA a partir de las respuestas del wizard. | `edit` → `previewGenerateEdit` → `confirmEditDraft` |
 | **Editar documento** (en línea) | Editor de texto (TipTap) sobre la versión vigente. | `RegulationVersionController::editForm` / `saveEdit` |
 | **Subir nueva versión** | Se sube un archivo nuevo. | `RegulationVersionController::store` |
-| **Info básica** | Cambia código, nombre, carpeta, responsables, etc. **No** crea versión; reescribe el encabezado del Word (`RegulationDocxHeaderRefresher`). | `editBasic` / `updateBasic` |
+| **Info básica** | Cambia código, nombre, carpeta, responsables, etc. **No** crea versión; reescribe el encabezado del Word (`RegulationDocxHeaderRefresher`). Si cambió algún dato (no solo responsables), también reinicia el flujo. | `editBasic` / `updateBasic` |
 
-### Si el proceso ya estaba Aprobado (o Desactualizado)
+### Todo cambio reinicia el flujo (dic 2026)
 
-Cualquier edición que cambie el contenido **lo regresa a "En revisión"** y reinicia el flujo desde el
-paso 1 (`ApprovalFlowService::resubmit()`): el contenido cambió, ya no puede seguir aprobado.
+Cualquier cambio —editar en línea, wizard, subir versión, cargar el corregido de un rechazado o
+cambiar datos en **Info básica**— deja el proceso **sin flujo**
+(`ApprovalFlowService::restartAfterChange()`), sin importar si estaba Aprobado, Rechazado,
+Desactualizado o sin flujo. Se borran nivel, aprobadores elegidos y aprobaciones: **un admin lo
+tiene que volver a asignar**. Antes se reiniciaba solo con el mismo flujo y, si editaba un
+operativo, los admins no se enteraban; "Info básica" ni siquiera lo reiniciaba.
 
-- Si quien edita es **admin**, cae en la pantalla con `?review_flow=1`, donde decide:
-  **mantener el flujo** (se avisa a los aprobadores), **cambiarlo**, o **aprobar sin flujo**. Los
-  correos a aprobadores esperan a esa decisión.
-- Si quien edita es operativo, el flujo se reinicia y se avisa directo.
+- Se manda el correo **"Se hizo un cambio, revísalo y asigna flujo"**
+  (`RegulationChangedNeedsFlowNotification`) a los admins de Procesos con acceso a la empresa,
+  **menos a quien hizo el cambio**.
+- Si quien cambia es **admin**, cae en la ficha con `?review_flow=1`: un modal le pide **Asignar
+  flujo** o **Aprobado (sin flujo)** si fue menor. Cerrarlo lo deja sin flujo (se asigna desde el
+  listado). Ya no existe "Mantener flujo actual".
+- En Info básica, cambiar solo responsables **no** cuenta como cambio. Si se guarda sin cambiar
+  nada, tampoco. En un Desactualizado, Info básica no lo saca de Desactualizado.
 - La nueva versión conserva la vigencia anterior hasta que se vuelva a aprobar.
 
 ### Detalles del editor en línea
@@ -282,8 +290,9 @@ el código, solo afecta a los flujos que se asignen a partir de ese momento.
   aprobar o rechazar (el rechazo pide motivo, máx. 5,000 caracteres).
 - El permiso para aprobar es **tener una aprobación pendiente asignada**, aunque no tenga acceso
   general a esa empresa. Un doble clic o una pestaña vieja no da error: regresa a Mis aprobaciones.
-- **Rechazado →** se corrige (editando) y el admin da **Reenviar** (`resubmit`), que reinicia desde
-  el paso 1. Al editar un rechazado se avisa a los admins que ya está corregido.
+- **Rechazado →** al corregirlo (cualquier edición) queda sin flujo y se avisa a los admins para que
+  lo reasignen (ver sección 7). **Reenviar** (`resubmit`, mismo flujo desde el paso 1) solo aplica a
+  un rechazado que se reenvía sin cambios.
 
 ### Recordatorios (comando diario 8:00)
 

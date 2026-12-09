@@ -9,10 +9,12 @@ use App\Models\Company;
 use App\Models\Group;
 use App\Models\ProcessType;
 use App\Models\Regulation;
+use App\Models\RegulationVersion;
 use App\Models\Role;
 use App\Models\User;
 use App\Notifications\AuditFindingAssignedNotification;
 use App\Services\AuditFindingService;
+use App\Services\OfficeDocumentConverter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -52,7 +54,7 @@ class AuditorViewTest extends TestCase
         $type = ProcessType::create(['group_id' => $this->group->id, 'name' => 'Operaciones', 'is_active' => true]);
         $this->regulation = Regulation::create([
             'group_id' => $this->group->id, 'company_id' => $this->company->id, 'process_type_id' => $type->id,
-            'code' => 'ALC-300', 'name' => 'Carga de autotanques', 'is_active' => true, 'approval_status' => 'approved',
+            'code' => 'P-ALC-300', 'name' => 'Carga de autotanques', 'is_active' => true, 'approval_status' => 'approved',
         ]);
     }
 
@@ -70,6 +72,7 @@ class AuditorViewTest extends TestCase
         $audit = Audit::create($attributes + [
             'group_id' => $this->group->id, 'company_id' => $this->company->id, 'regulation_id' => $this->regulation->id,
             'auditor_id' => $this->auditor->id, 'planned_for' => '2026-11-01', 'scheduled_at' => '2026-11-17 09:00:00',
+            'started_at' => '2026-11-17 09:05:00', // en curso (el auditor ya la inició)
         ]);
         $audit->auditees()->attach([$this->ana->id, $this->luis->id]);
 
@@ -89,18 +92,70 @@ class AuditorViewTest extends TestCase
         return $extra + ['titulo' => 'Bitácora sin firma', 'descripcion' => 'Falta la firma.', 'severidad' => 'no_critico', 'responsable_id' => $this->ana->id];
     }
 
+    /** Versión vigente del proceso con su archivo (subido en Word o PDF, sin body_html). */
+    private function version(string $path, string $name): RegulationVersion
+    {
+        return RegulationVersion::create([
+            'regulation_id' => $this->regulation->id, 'version_number' => 1, 'is_current' => true,
+            'file_path' => $path, 'original_name' => $name, 'disk' => 'private',
+        ]);
+    }
+
+    /** Un formato (anexo) de la misma empresa, cargado en Procesos con su versión vigente. */
+    private function annex(string $code, string $name, array $extra = []): Regulation
+    {
+        $annex = Regulation::create($extra + [
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'process_type_id' => $this->regulation->process_type_id,
+            'code' => $code, 'name' => $name, 'is_active' => true, 'is_annex' => true, 'approval_status' => 'approved',
+        ]);
+        Storage::disk('private')->put("procesos/{$code}.pdf", self::pdf([[$code]]));
+        RegulationVersion::create([
+            'regulation_id' => $annex->id, 'version_number' => 1, 'is_current' => true,
+            'file_path' => "procesos/{$code}.pdf", 'original_name' => "{$code}.pdf", 'disk' => 'private',
+        ]);
+
+        return $annex;
+    }
+
+    /** PDF mínimo hecho a mano: una página por arreglo de renglones (texto sin acentos ni paréntesis). */
+    private static function pdf(array $pages): string
+    {
+        $objects = [1 => '<< /Type /Catalog /Pages 2 0 R >>', 3 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+        $kids = [];
+        foreach ($pages as $lines) {
+            $stream = "BT /F1 11 Tf 14 TL 50 780 Td\n" . implode('', array_map(fn ($line) => "({$line}) Tj T*\n", $lines)) . 'ET';
+            $page = count($objects) + 2;
+            $objects[$page] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ' . ($page + 1) . ' 0 R >>';
+            $objects[$page + 1] = '<< /Length ' . strlen($stream) . " >>\nstream\n{$stream}\nendstream";
+            $kids[] = "{$page} 0 R";
+        }
+        $objects[2] = '<< /Type /Pages /Kids [' . implode(' ', $kids) . '] /Count ' . count($kids) . ' >>';
+        ksort($objects);
+
+        $pdf = "%PDF-1.4\n";
+        $xref = "xref\n0 " . (count($objects) + 1) . "\n0000000000 65535 f \n";
+        foreach ($objects as $number => $body) {
+            $xref .= sprintf("%010d 00000 n \n", strlen($pdf));
+            $pdf .= "{$number} 0 obj\n{$body}\nendobj\n";
+        }
+
+        return $pdf . $xref . 'trailer << /Size ' . (count($objects) + 1) . " /Root 1 0 R >>\nstartxref\n" . strlen($pdf) . "\n%%EOF";
+    }
+
     public function test_todas_las_pantallas_del_auditor_cargan(): void
     {
         $captura = $this->audit();
-        $programada = $this->audit(['scheduled_at' => '2026-11-25 10:00:00']);
-        $sinFecha = $this->audit(['scheduled_at' => null]);
+        $porIniciar = $this->audit(['started_at' => null]);
+        $programada = $this->audit(['scheduled_at' => '2026-11-25 10:00:00', 'started_at' => null]);
+        $sinFecha = $this->audit(['scheduled_at' => null, 'started_at' => null]);
         $finalizada = $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now(), 'result' => '80 / 100', 'score' => 80]);
         app(AuditFindingService::class)->register($finalizada, $this->ana, 'Hallazgo de prueba', 'Detalle');
 
         foreach ([
             route('auditorias.home'),
             route('auditorias.audits.index'), route('auditorias.audits.index', ['tab' => 'finalizadas']),
-            route('auditorias.audits.checklist', $captura), route('auditorias.audits.checklist', $programada),
+            route('auditorias.audits.checklist', $captura), route('auditorias.audits.checklist', $porIniciar),
+            route('auditorias.audits.checklist', $programada),
             route('auditorias.audits.checklist', $sinFecha), route('auditorias.audits.result', $finalizada),
             route('auditorias.findings.index'), route('auditorias.findings.index', ['tab' => 'causas']),
             route('auditorias.findings.index', ['tab' => 'evidencias']),
@@ -193,16 +248,87 @@ class AuditorViewTest extends TestCase
         $this->assertSame($this->auditor->id, Audit::sole()->auditor_id);
     }
 
-    public function test_solo_la_auditoria_en_captura_se_puede_llenar(): void
+    public function test_solo_la_auditoria_en_curso_se_puede_llenar(): void
     {
-        $programada = $this->audit(['scheduled_at' => '2026-11-25 10:00:00']);
+        $programada = $this->audit(['scheduled_at' => '2026-11-25 10:00:00', 'started_at' => null]);
 
         $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $programada))
-            ->assertOk()->assertSee('Programada')->assertDontSee('Guardar avance')->assertDontSee('Registrar hallazgo');
+            ->assertOk()->assertSee('Programada')->assertDontSee('Guardar avance')->assertSee(':disabled="true || confirmando"', false);
         $this->actingAs($this->auditor)->postJson(route('auditorias.audits.checklist.save', $programada), [])->assertStatus(422);
 
         $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $this->audit()))
-            ->assertOk()->assertSee('En captura')->assertSee('Guardar avance')->assertSee('Registrar hallazgo');
+            ->assertOk()->assertSee('En curso')->assertSee('Guardar avance')->assertSee('Registrar hallazgo');
+    }
+
+    public function test_quien_consulta_ve_los_botones_bloqueados_y_los_hallazgos(): void
+    {
+        $audit = $this->audit();
+        $this->openChecklist($audit);
+
+        // El admin consulta: ve los botones, pero el fieldset los bloquea; ve la lista de hallazgos, sin Editar.
+        $this->actingAs($this->user('Alma Admin', 'admin'))->get(route('auditorias.audits.checklist', $audit))
+            ->assertOk()->assertSee('Elegir archivos')->assertSee('Tomar foto')->assertSee('Registrar hallazgo')
+            ->assertSee(':disabled="true || confirmando"', false)
+            ->assertSee('in hallazgos[0]', false)->assertDontSee('editar(0, n)', false);
+
+        // El auditor asignado, con la auditoría en curso, sí los usa.
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))
+            ->assertOk()->assertSee(':disabled="false || confirmando"', false)->assertSee('editar(0, n)', false);
+    }
+
+    public function test_el_auditor_no_consulta_procesos_desde_gestion(): void
+    {
+        // Menú de Auditorías sin la sección Procesos.
+        $this->actingAs($this->auditor)->get(route('auditorias.home'))
+            ->assertOk()
+            ->assertDontSee(route('processes.index'), false)
+            ->assertDontSee('data-tour="nav-procedimientos"', false);
+
+        // Por liga tampoco: lo regresa a Auditorías.
+        $this->actingAs($this->auditor)->get(route('processes.index'))->assertRedirect(route('auditorias.home'));
+        $this->actingAs($this->auditor)->get(route('processes.create'))->assertRedirect(route('auditorias.home'));
+
+        // En Mi espacio sí ve sus procedimientos (y abre uno como cualquier auditado).
+        $this->actingAs($this->auditor)->get(route('mi-espacio.documents'))->assertOk();
+        $this->actingAs($this->auditor)->get(route('processes.show', $this->regulation))->assertOk();
+
+        // Ya no se le pide la guía de Procesos.
+        $this->assertFalse($this->auditor->fresh()->needsProcesosGuide());
+    }
+
+    public function test_iniciar_la_auditoria_habilita_el_checklist(): void
+    {
+        $audit = $this->audit(['started_at' => null]); // hoy es el día (17 nov)
+
+        // Por iniciar: sin captura, con el botón.
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))
+            ->assertOk()->assertSee('Por iniciar')->assertSee('Iniciar auditoría');
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))
+            ->assertOk()->assertSee('Por iniciar')->assertSee('Iniciar auditoría')->assertDontSee('Guardar avance');
+        $this->actingAs($this->auditor)->postJson(route('auditorias.audits.checklist.save', $audit), [])->assertStatus(422);
+
+        // Solo el auditor asignado la inicia.
+        $this->actingAs($this->user('Alma Admin', 'admin'))->post(route('auditorias.audits.start', $audit))->assertForbidden();
+
+        // Inicia: queda la hora y abre el checklist; ya no se cambia la fecha.
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.start', $audit))
+            ->assertRedirect(route('auditorias.audits.checklist', $audit))->assertSessionHas('success');
+        $this->assertNotNull($startedAt = $audit->fresh()->started_at);
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))
+            ->assertOk()->assertSee('En curso')->assertSee('Iniciada:')->assertSee('Guardar avance')
+            ->assertDontSee("\$dispatch('programar-fecha'", false); // sin botón de Reprogramar
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-30', 'hora' => '10:00'])
+            ->assertSessionHas('error');
+
+        // Un segundo clic no cambia la hora de inicio.
+        $this->travel(5)->minutes();
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.start', $audit))->assertRedirect();
+        $this->assertEquals($startedAt, $audit->fresh()->started_at);
+
+        // Antes del día no se puede iniciar.
+        $futura = $this->audit(['scheduled_at' => '2026-11-25 10:00:00', 'started_at' => null]);
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.start', $futura))->assertSessionHas('error');
+        $this->assertNull($futura->fresh()->started_at);
     }
 
     public function test_la_primera_pregunta_es_si_el_auditado_conoce_sus_procedimientos(): void
@@ -211,6 +337,122 @@ class AuditorViewTest extends TestCase
 
         $this->assertSame('El auditado conoce sus procedimientos y sabe dónde consultarlos.', $items->first()->text);
         $this->assertTrue($items->first()->isFixed());
+    }
+
+    public function test_los_pasos_se_leen_del_pdf_del_proceso(): void
+    {
+        Storage::disk('private')->put('procesos/p-alc-300.pdf', self::pdf([
+            ['Descripcion del proceso / Actividades', 'Paso 1. Recepcion del carrotanque', 'Responsable: Jefe de patio', 'Que: Recibe el carrotanque.', 'Evidencia requerida: Bitacora firmada.', 'Riesgo de Seguridad y Sanciones: Multa del cliente.'],
+            ['Paso 2. Descarga', 'Aplica a: carros llenos.', 'Responsable: Operador', 'Que: Descarga el producto.'],
+        ]));
+        $this->version('procesos/p-alc-300.pdf', 'P-ALC-300.pdf');
+        $audit = $this->audit();
+
+        $items = $this->openChecklist($audit);
+
+        $this->assertSame(['El auditado conoce sus procedimientos y sabe dónde consultarlos.', 'Recepcion del carrotanque', 'Descarga'], $items->pluck('text')->all());
+        $this->assertSame('Bitacora firmada.', $items[1]->evidence);
+        $this->assertSame('Jefe de patio', $items[1]->activity['responsable']);
+        $this->assertSame([['etiqueta' => 'Riesgo de Seguridad y Sanciones', 'texto' => 'Multa del cliente.']], $items[1]->activity['otros']);
+        // "Aplica a:" va aparte (en gris en la ventana de criterios), no pegado al título del paso.
+        $this->assertSame(['Aplica a: carros llenos.'], $items[2]->activity['encabezado']);
+
+        // La tarjeta dice "2. Recepcion…" (no "2. Paso 1. …"); el número del paso va en la actividad.
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()
+            ->assertSee('2. Recepcion del carrotanque')->assertSee('Paso 1. Recepcion del carrotanque')->assertDontSee('2. Paso 1.')
+            ->assertSee('x-for="nota in (a.encabezado ?? [])"', false)
+            // En la tarjeta: entre > y < (dentro de la etiqueta), no solo en los datos de la ventana.
+            ->assertSee('>Aplica a: carros llenos.<', false);
+    }
+
+    public function test_ver_procedimiento_completo_abre_directo_el_documento(): void
+    {
+        Storage::disk('private')->put('procesos/p-alc-300.pdf', self::pdf([['Paso 1. Recepcion', 'Responsable: Jefe de patio']]));
+        $version = $this->version('procesos/p-alc-300.pdf', 'P-ALC-300.pdf');
+        $audit = $this->audit();
+
+        // Abre el documento vigente (como "Ver" en Procesos), no la página del proceso; el auditor sí puede verlo.
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()
+            ->assertSee(route('regulation-versions.preview', $version), false)
+            ->assertDontSee(route('processes.show', $this->regulation), false);
+        $this->actingAs($this->auditor)->get(route('regulation-versions.preview', $version))->assertOk();
+    }
+
+    public function test_ver_anexos_muestra_los_formatos_que_menciona_cada_paso(): void
+    {
+        Storage::disk('private')->put('procesos/p-alc-300.pdf', self::pdf([
+            ['Paso 1. Recepcion', 'Responsable: Jefe de patio', 'Como: Llena el f-alc-301-02 y el F-ALC-399.', 'Evidencia: F-ALC-301-02 firmado.'],
+            ['Paso 2. Descarga', 'Responsable: Operador', 'Que: Revisa el F-ALC-301.'],
+            ['Paso 3. Cierre', 'Responsable: Operador', 'Que: Archiva el expediente.'],
+        ]));
+        $this->version('procesos/p-alc-300.pdf', 'P-ALC-300.pdf');
+        $this->annex('F-ALC-301', 'Bitacora de recepcion');
+        $largo = $this->annex('F-ALC-301-02', 'Bitacora de recepcion parte 2');
+        $audit = $this->audit();
+
+        $html = $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()
+            ->assertSee(route('regulation-versions.preview', $largo->publishedVersion), false)
+            ->assertSee('Bitacora de recepcion parte 2')
+            ->getContent();
+
+        // Paso 1: en minúsculas también cuenta, una sola vez, y no se confunde con F-ALC-301; F-ALC-399 no está
+        // cargado. Paso 2: F-ALC-301. Paso 3: no menciona formatos, no lleva botón.
+        $this->assertSame(2, substr_count($html, '<span>Ver anexos</span>'));
+        $this->assertSame(1, substr_count($html, '>F-ALC-301-02</span>'));
+        $this->assertSame(1, substr_count($html, '>F-ALC-301</span>'));
+        $this->assertSame(0, substr_count($html, '>F-ALC-399</span>'));
+        // Con teclado: los 2 "Ver anexos" avisan si su lista está abierta, y Espacio da clic en esos 2 y en los
+        // 3 "Criterios a evaluar".
+        $this->assertSame(2, substr_count($html, ':aria-expanded="abierto"'));
+        $this->assertSame(5, substr_count($html, '@keydown.space.prevent="$el.click()"'));
+        $this->actingAs($this->auditor)->get(route('regulation-versions.preview', $largo->publishedVersion))->assertOk();
+    }
+
+    public function test_ver_anexos_abre_la_version_aprobada_del_formato(): void
+    {
+        Storage::disk('private')->put('procesos/p-alc-300.pdf', self::pdf([
+            ['Paso 1. Recepcion', 'Responsable: Jefe de patio', 'Como: Llena el F-ALC-301 y el F-ALC-302.'],
+        ]));
+        $this->version('procesos/p-alc-300.pdf', 'P-ALC-300.pdf');
+        $formato = $this->annex('F-ALC-301', 'Bitacora de recepcion');
+        $aprobada = $formato->publishedVersion;
+        // Se está actualizando: la v2 ya es la vigente, pero todavía no se aprueba.
+        $aprobada->update(['is_current' => false]);
+        $borrador = RegulationVersion::create([
+            'regulation_id' => $formato->id, 'version_number' => 2, 'is_current' => true,
+            'file_path' => 'procesos/F-ALC-301-v2.pdf', 'original_name' => 'F-ALC-301.pdf', 'disk' => 'private',
+        ]);
+        $this->annex('F-ALC-302', 'Formato en revision', ['approval_status' => 'pending_review']); // nunca aprobado
+
+        // Abre la versión aprobada (la que usa el auditado), no el borrador; el que nunca se aprobó no sale.
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $this->audit()))->assertOk()
+            ->assertSee(route('regulation-versions.preview', $aprobada), false)
+            ->assertDontSee(route('regulation-versions.preview', $borrador), false)
+            ->assertDontSee('>F-ALC-302</span>', false);
+    }
+
+    public function test_un_word_se_convierte_una_sola_vez_para_leer_sus_pasos(): void
+    {
+        Storage::disk('private')->put('procesos/p-alc-300.docx', 'contenido de Word');
+        $this->version('procesos/p-alc-300.docx', 'P-ALC-300.docx');
+        $pdf = self::pdf([['Paso 1. Recepcion', 'Responsable: Jefe de patio', 'Que: Recibe el carrotanque.']]);
+        $this->mock(OfficeDocumentConverter::class, function ($mock) use ($pdf) {
+            $mock->shouldReceive('isConvertible')->andReturn(true);
+            $mock->shouldReceive('toPdf')->once()->andReturn($pdf); // la segunda vez usa el PDF guardado
+        });
+        $audit = $this->audit(['scheduled_at' => '2026-11-25 10:00:00', 'started_at' => null]);
+
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()->assertSee('Paso 1. Recepcion');
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()->assertSee('Paso 1. Recepcion');
+        Storage::disk('private')->assertExists('procesos/p-alc-300.docx.preview.pdf');
+    }
+
+    public function test_si_el_documento_no_se_puede_leer_queda_la_pregunta_fija(): void
+    {
+        Storage::disk('private')->put('procesos/p-alc-300.pdf', 'esto no es un PDF');
+        $this->version('procesos/p-alc-300.pdf', 'P-ALC-300.pdf');
+
+        $this->assertCount(1, $this->openChecklist($this->audit()));
     }
 
     public function test_criterios_propios_se_agregan_y_quitan_pero_no_los_del_proceso(): void

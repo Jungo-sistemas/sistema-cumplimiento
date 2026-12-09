@@ -76,14 +76,31 @@ class InvestmentApprovalFlowTest extends TestCase
         }
     }
 
-    private function submit(?InvestmentEntity $entity = null): \Illuminate\Testing\TestResponse
+    private function submit(?InvestmentEntity $entity = null, ?UploadedFile $file = null): \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($this->admin)->post(route('investment-requests.store'), [
             'entity_id' => ($entity ?? $this->entity)->id,
             'concept'   => 'Compra de tanque',
             'amount'    => '$150,000',
-            'file'      => UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
+            'file'      => $file ?? UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
         ]);
+    }
+
+    // Un .docx de verdad (por dentro es un ZIP) con sus partes en otro orden que el de Word: así el
+    // servidor no lo reconoce como Word, como pasa con muchos archivos en producción.
+    private function docxAsZip(string $name): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'docx');
+        $this->beforeApplicationDestroyed(fn () => @unlink($path));
+
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        foreach (['docProps/app.xml', 'docProps/core.xml', '[Content_Types].xml', '_rels/.rels', 'word/document.xml'] as $part) {
+            $zip->addFromString($part, '<x/>');
+        }
+        $zip->close();
+
+        return new UploadedFile($path, $name, null, null, true);
     }
 
     public function test_al_capturar_arranca_el_flujo_fijo_de_la_razon_social(): void
@@ -158,6 +175,35 @@ class InvestmentApprovalFlowTest extends TestCase
         $this->assertSame(0, InvestmentRequest::count());
     }
 
+    public function test_acepta_el_anexo_8_en_word_aunque_el_servidor_no_lo_reconozca(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+
+        $docx = $this->docxAsZip('Anexo 8 - Tanque.docx');
+        $this->assertNotSame('docx', $docx->guessExtension(), 'El .docx de prueba no debe parecer Word.');
+
+        $this->submit(file: $docx)->assertSessionHasNoErrors();
+        $this->submit(file: UploadedFile::fake()->create('Anexo 8 - Tanque.doc', 100, 'application/msword'))
+            ->assertSessionHasNoErrors();
+
+        // Siguen fuera otro formato de Office y un Word sin "Anexo 8" en el nombre.
+        $this->submit(file: UploadedFile::fake()->create('Anexo 8 - Tanque.pptx', 100))
+            ->assertSessionHasErrorsIn('createInvestmentRequest', ['file' => 'El archivo debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).']);
+        $this->submit(file: UploadedFile::fake()->create('Tanque.docx', 100))
+            ->assertSessionHasErrorsIn('createInvestmentRequest', 'file');
+
+        $requests = InvestmentRequest::orderBy('id')->get();
+        $this->assertSame(['Anexo 8 - Tanque.docx', 'Anexo 8 - Tanque.doc'], $requests->pluck('original_name')->all());
+
+        // El navegador no puede mostrar un Word: hay "Descargar", pero no "Ver".
+        foreach ($requests as $request) {
+            $this->actingAs($this->admin)->get(route('investment-requests.show', $request))
+                ->assertOk()
+                ->assertSee(route('investment-requests.download', $request), false)
+                ->assertDontSee(route('investment-requests.preview', $request), false);
+        }
+    }
+
     public function test_cada_aprobador_ve_su_turno_en_mis_aprobaciones(): void
     {
         $this->flow([['DD', $this->dd], ['CFO', $this->cfo]]);
@@ -218,7 +264,7 @@ class InvestmentApprovalFlowTest extends TestCase
         $this->assertSame($this->entity->id, $alcom->id); // la que ya existía se actualiza, no se duplica
 
         $steps = $alcom->steps->keyBy('position');
-        $this->assertSame(['Gerente', 'DD', 'CFO', 'CEO', 'Consejero'], $steps->keys()->all());
+        $this->assertSame(['Gerente', 'DD', 'CFO', 'CEO', 'Dirección de Consejo'], $steps->keys()->all());
         $this->assertSame('Vicente Saint Martin Ochoa', $steps['Gerente']->approver_name);
         $this->assertNull($steps['Gerente']->user_id);              // aún no tiene usuario
         $this->assertSame($this->dd->id, $steps['DD']->user_id);    // "Jose Daniel Aguirre Chavarria" sin acentos
@@ -228,6 +274,83 @@ class InvestmentApprovalFlowTest extends TestCase
         $this->assertSame(26, InvestmentEntity::where('is_active', true)->count());
         $this->assertNull(InvestmentEntity::where('name', 'Grupo Vigía')->sole()->company_id);
         $this->assertSame(2, InvestmentEntity::whereHas('company', fn ($q) => $q->where('name', 'BIOMEX'))->count());
+    }
+
+    public function test_el_admin_que_aprueba_en_el_flujo_lo_edita_y_aplica_a_las_nuevas(): void
+    {
+        $this->flow([['Gerente', $this->admin], ['DD', $this->dd]]);
+        $this->submit(); // una solicitud ya en flujo: no debe cambiar
+        $nuevo = User::factory()->create(['name' => 'Nora Nueva', 'group_id' => $this->group->id, 'status' => 'active', 'role_id' => $this->dd->role_id]);
+
+        $this->actingAs($this->admin)->get(route('investment-requests.flows'))
+            ->assertOk()->assertSee('Alcom')->assertSee('Nora Nueva'); // Nora sale en el buscador
+        $this->actingAs($this->admin)->get(route('investment-requests.my-approvals'))
+            ->assertSee('Editar flujos de aprobación');
+
+        // Quita a DD, agrega a Luvia y a Nora (con un puesto nuevo) y reordena.
+        $this->actingAs($this->admin)->put(route('investment-requests.flows.update', $this->entity), ['steps' => [
+            ['position' => 'CFO', 'user_id' => $this->cfo->id],
+            ['position' => 'Gerente', 'user_id' => $this->admin->id],
+            ['position' => 'Contralor', 'user_id' => $nuevo->id],
+        ]])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            [['CFO', $this->cfo->id], ['Gerente', $this->admin->id], ['Contralor', $nuevo->id]],
+            $this->entity->fresh()->steps->map(fn ($s) => [$s->position, $s->user_id])->all()
+        );
+        $this->assertSame($this->admin->id, $this->entity->fresh()->flow_edited_by);
+
+        // La que ya estaba sigue con su flujo; la nueva toma el editado.
+        $this->assertSame([$this->admin->id, $this->dd->id], InvestmentRequest::sole()->approvals->pluck('user_id')->all());
+        $this->submit();
+        $this->assertSame([$this->cfo->id, $this->admin->id, $nuevo->id], InvestmentRequest::latest('id')->first()->approvals->pluck('user_id')->all());
+    }
+
+    public function test_solo_edita_el_admin_que_esta_en_el_flujo(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+        $steps = ['steps' => [['position' => 'DD', 'user_id' => $this->cfo->id]]];
+
+        // Admin que no aprueba en este flujo.
+        $this->actingAs($this->admin)->get(route('investment-requests.flows'))->assertForbidden();
+        $this->actingAs($this->admin)->put(route('investment-requests.flows.update', $this->entity), $steps)->assertForbidden();
+
+        // Aprueba en el flujo pero no es admin.
+        $this->actingAs($this->dd)->put(route('investment-requests.flows.update', $this->entity), $steps)->assertForbidden();
+
+        $this->assertSame([$this->dd->id], $this->entity->fresh()->steps->pluck('user_id')->all());
+    }
+
+    public function test_no_se_guarda_un_flujo_vacio_ni_con_una_persona_repetida(): void
+    {
+        $this->flow([['Gerente', $this->admin], ['DD', $this->dd]]);
+        $url = route('investment-requests.flows.update', $this->entity);
+
+        $this->actingAs($this->admin)->put($url, ['steps' => []])->assertSessionHasErrors('steps');
+        $this->actingAs($this->admin)->put($url, ['steps' => [
+            ['position' => 'Gerente', 'user_id' => $this->admin->id],
+            ['position' => 'DD', 'user_id' => $this->admin->id],
+        ]])->assertSessionHasErrors('steps');
+        $this->actingAs($this->admin)->put($url, ['steps' => [['position' => 'DD', 'user_id' => null]]])
+            ->assertSessionHasErrors('steps');
+
+        $this->assertSame([$this->admin->id, $this->dd->id], $this->entity->fresh()->steps->pluck('user_id')->all());
+    }
+
+    public function test_el_comando_no_pisa_un_flujo_editado_en_la_app(): void
+    {
+        $this->flow([['Gerente', $this->admin]]);
+        $this->actingAs($this->admin)->put(route('investment-requests.flows.update', $this->entity), ['steps' => [
+            ['position' => 'Gerente', 'user_id' => $this->admin->id],
+            ['position' => 'DD', 'user_id' => $this->dd->id],
+        ]]);
+
+        $this->artisan('investments:sync-approval-flows')->assertSuccessful();
+        $this->assertSame([$this->admin->id, $this->dd->id], $this->entity->fresh()->steps->pluck('user_id')->all());
+
+        $this->artisan('investments:sync-approval-flows', ['--sobrescribir-editados' => true])->assertSuccessful();
+        $this->assertSame(['Gerente', 'DD', 'CFO', 'CEO', 'Dirección de Consejo'], $this->entity->fresh()->steps->pluck('position')->all());
+        $this->assertNull($this->entity->fresh()->flow_edited_at);
     }
 
     public function test_el_comando_liga_a_quien_esta_con_su_nombre_completo(): void

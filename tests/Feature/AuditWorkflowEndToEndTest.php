@@ -66,6 +66,16 @@ class AuditWorkflowEndToEndTest extends TestCase
         $this->assertSame([], AuditChecklistService::parseSteps('<p>Documento subido en Word, sin pasos.</p>'));
     }
 
+    public function test_los_pasos_con_letra_tambien_se_vuelven_criterios(): void
+    {
+        $steps = AuditChecklistService::parseSteps('<h3>Paso 1A. Alta del documento</h3><p>Qué: Captura el documento nuevo.</p>'
+            . '<h3>Paso 1b. Edición del documento</h3><p>Qué: Edita el documento vigente.</p>'
+            . '<h3>Paso 2. Baja del documento</h3><p>Qué: Pide la baja.</p>');
+
+        $this->assertSame(['1A', '1B', '2'], array_column($steps, 'numero'));
+        $this->assertSame('Edita el documento vigente.', $steps[1]['que']);
+    }
+
     public function test_recorrido_completo_de_auditoria_y_hallazgos(): void
     {
         Notification::fake();
@@ -94,7 +104,7 @@ class AuditWorkflowEndToEndTest extends TestCase
         $type = ProcessType::create(['group_id' => $group->id, 'name' => 'Operaciones', 'is_active' => true]);
         $regulation = Regulation::create([
             'group_id' => $group->id, 'company_id' => $company->id, 'process_type_id' => $type->id,
-            'code' => 'ALC-300', 'name' => 'Carga de autotanques', 'is_active' => true,
+            'code' => 'P-ALC-300', 'name' => 'Carga de autotanques', 'is_active' => true,
             'approval_status' => 'approved', 'impact_level' => 'alto',
         ]);
         RegulationVersion::create([
@@ -123,7 +133,7 @@ class AuditWorkflowEndToEndTest extends TestCase
         Notification::assertNothingSent(); // faltan 5 días
 
         // Cambia la hora: todavía no se les había avisado, así que tampoco hay aviso de cambio.
-        $this->actingAs($auditor)->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-17', 'hora' => '11:00'])
+        $this->actingAs($auditor)->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-17', 'hora' => '11:00', 'motivo' => 'Luis tiene junta a las 10.'])
             ->assertSessionHas('success');
         $this->assertSame('11:00', $audit->fresh()->scheduled_at->format('H:i'));
         Notification::assertNothingSent();
@@ -133,7 +143,7 @@ class AuditWorkflowEndToEndTest extends TestCase
 
         // Antes del día el checklist solo se consulta: ya muestra los pasos del proceso.
         $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))
-            ->assertOk()->assertSee('El checklist se captura a partir del día')
+            ->assertOk()->assertSee('La auditoría se inicia el día programado')
             ->assertSee('Paso 1. Conexión a tierra')->assertDontSee('Agregar criterio');
         $this->assertSame(0, AuditChecklistItem::count());
         $this->actingAs($auditor)->postJson(route('auditorias.audits.checklist.save', $audit), [])->assertStatus(422);
@@ -148,7 +158,7 @@ class AuditWorkflowEndToEndTest extends TestCase
             ->assertOk()->assertSee('Carga de autotanques')->assertSee('17 de noviembre de 2026, 11:00');
 
         // Ya avisados, un cambio de hora sí les llega.
-        $this->actingAs($auditor)->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-17', 'hora' => '10:00']);
+        $this->actingAs($auditor)->post(route('auditorias.audits.schedule', $audit), ['fecha' => '2026-11-17', 'hora' => '10:00', 'motivo' => 'Luis ya puede a las 10.']);
         Notification::assertSentTo($ana, AuditScheduledNotification::class);
 
         // ---- 3. Martes 17: el auditor captura el checklist y finaliza --------------------------
@@ -157,8 +167,14 @@ class AuditWorkflowEndToEndTest extends TestCase
         $this->actingAs($admin)->get(route('auditorias.audits.checklist', $audit))
             ->assertOk()->assertSee('Solo el auditor asignado'); // el admin solo consulta
 
+        // Llega el día: está "Por iniciar"; el auditor la inicia al empezar la reunión.
         $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))
-            ->assertOk()->assertSee('En captura')->assertSee('Agregar criterio')->assertSee('Pregunta fija');
+            ->assertOk()->assertSee('Por iniciar')->assertSee('Iniciar auditoría');
+        $this->actingAs($auditor)->post(route('auditorias.audits.start', $audit))
+            ->assertRedirect(route('auditorias.audits.checklist', $audit));
+
+        $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))
+            ->assertOk()->assertSee('En curso')->assertSee('Agregar criterio')->assertSee('Pregunta fija');
 
         $this->actingAs($auditor)->postJson(route('auditorias.audits.items.store', $audit), [
             'text' => 'El extintor del andén está vigente.', 'evidence' => 'Etiqueta del extintor',
@@ -166,7 +182,7 @@ class AuditWorkflowEndToEndTest extends TestCase
 
         [$fija, $paso1, $paso2, $propio] = $audit->checklistItems()->get()->all();
         $this->assertSame(AuditChecklistItem::SOURCE_FIXED, $fija->source);
-        $this->assertSame('Paso 1. Conexión a tierra', $paso1->text);
+        $this->assertSame('Conexión a tierra', $paso1->text);
         $this->assertSame('F-OPE-001 Lista de verificación.', $paso1->evidence);
         $this->assertSame('Operador de llenado.', $paso1->activity['quien']);
         $this->assertSame(AuditChecklistItem::SOURCE_AUDITOR, $propio->source);

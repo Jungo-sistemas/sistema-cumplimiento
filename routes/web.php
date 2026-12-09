@@ -78,6 +78,15 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
         ->where('section', '[a-z-]+')
         ->name('coming-soon');
 
+    // Tarjeta Clara › importar el Excel de transacciones del portal (solo administradores, ver ClaraImportController).
+    Route::prefix('tarjeta-clara/importar')->name('tarjeta-clara.import.')->group(function () {
+        Route::post('/', [\App\Http\Controllers\ClaraImportController::class, 'preview'])->name('preview');
+        Route::post('/confirmar', [\App\Http\Controllers\ClaraImportController::class, 'store'])->name('store');
+        Route::post('/cancelar', [\App\Http\Controllers\ClaraImportController::class, 'cancel'])->name('cancel');
+    });
+    Route::get('/tarjeta-clara/importaciones', [\App\Http\Controllers\ClaraImportController::class, 'history'])->name('tarjeta-clara.imports.index');
+    Route::get('/tarjeta-clara/importaciones/{import}', [\App\Http\Controllers\ClaraImportController::class, 'show'])->name('tarjeta-clara.imports.show');
+
     /*
     |--------------------------------------------------------------------------
     | Superadmin
@@ -170,6 +179,13 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     Route::get('/investment-requests/mis-aprobaciones', [InvestmentRequestController::class, 'myApprovals'])
         ->name('investment-requests.my-approvals');
 
+    // Flujos de Anexos 8: los edita el admin que aprueba en ellos.
+    Route::get('/investment-requests/flujos', [\App\Http\Controllers\InvestmentFlowController::class, 'index'])
+        ->name('investment-requests.flows');
+
+    Route::put('/investment-requests/flujos/{investmentEntity}', [\App\Http\Controllers\InvestmentFlowController::class, 'update'])
+        ->name('investment-requests.flows.update');
+
     Route::get('/investment-requests/{investmentRequest}', [InvestmentRequestController::class, 'show'])
         ->name('investment-requests.show');
 
@@ -221,6 +237,7 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
             Route::get('/lista', 'index')->name('audits.index');
             Route::post('/lista', 'store')->name('audits.store');
             Route::post('/{audit}/fecha', 'schedule')->whereNumber('audit')->name('audits.schedule');
+            Route::post('/{audit}/iniciar', 'start')->whereNumber('audit')->name('audits.start');
             Route::get('/{audit}/checklist', 'checklist')->whereNumber('audit')->name('audits.checklist');
             Route::post('/{audit}/checklist', 'saveChecklist')->whereNumber('audit')->name('audits.checklist.save');
             Route::post('/{audit}/finalizar', 'finalize')->whereNumber('audit')->name('audits.finalize');
@@ -230,6 +247,7 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
             Route::delete('/soportes/{file}', 'deleteSupport')->whereNumber('file')->name('support.destroy');
             Route::get('/soportes/{file}', 'downloadSupport')->whereNumber('file')->name('support.download');
             Route::get('/{audit}/resultado', 'result')->whereNumber('audit')->name('audits.result');
+            Route::get('/calendario', 'calendar')->name('calendar');
             Route::get('/hallazgos', 'findings')->name('findings.index');
             Route::post('/hallazgos/{finding}/revision', 'reviewFinding')->whereNumber('finding')->name('findings.review');
         });
@@ -339,9 +357,6 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
     Route::patch('/processes/{regulation}/evaluation-impact', [RegulationController::class, 'setEvaluationImpact'])
         ->name('processes.setEvaluationImpact');
 
-    Route::post('/processes/{regulation}/keep-flow', [RegulationController::class, 'keepFlow'])
-        ->name('processes.keepFlow');
-
     Route::get('/processes/{regulation}/flow', [RegulationController::class, 'flowView'])
         ->name('processes.flow');
 
@@ -362,6 +377,9 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
 
     Route::post('/regulation-versions/{version}/edit', [RegulationVersionController::class, 'saveEdit'])
         ->name('regulation-versions.saveEdit');
+
+    Route::post('/regulation-versions/{version}/corrected-file', [RegulationVersionController::class, 'replaceRejected'])
+        ->name('regulation-versions.replaceRejected');
 
     Route::post('/regulation-versions/{version}/draft', [RegulationVersionController::class, 'saveDraft'])
         ->name('regulation-versions.saveDraft');
@@ -393,6 +411,12 @@ Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->
 
     Route::patch('/processes/{regulation}/annexes', [RegulationController::class, 'setAnnexes'])
         ->name('processes.setAnnexes');
+
+    // Responsables desde la columna "Responsable" de la lista (solo admins).
+    Route::get('/processes/{regulation}/responsables/search', [RegulationController::class, 'searchResponsables'])
+        ->name('processes.responsables.search');
+    Route::patch('/processes/{regulation}/responsables', [RegulationController::class, 'setResponsables'])
+        ->name('processes.responsables.update');
 
     Route::post('/processes/{regulation}/share', [RegulationShareController::class, 'store'])
         ->name('processes.share');
