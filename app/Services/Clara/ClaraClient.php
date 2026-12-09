@@ -38,6 +38,12 @@ class ClaraClient
         return $this->get('/api/v3/transactions', $query);
     }
 
+    /** Facturas (CFDI) ligadas a una transacción: GET /api/v3/transactions/{uuid}/invoices. */
+    public function transactionInvoices(string $transactionUuid): array
+    {
+        return $this->get('/api/v3/transactions/' . rawurlencode($transactionUuid) . '/invoices', []);
+    }
+
     private function get(string $path, array $query, bool $retried = false): array
     {
         $response = $this->send(fn (PendingRequest $http) => $http

@@ -13,7 +13,7 @@ class ClaraSyncRun extends Model
     public const STATUS_ERROR   = 'error';
 
     protected $fillable = [
-        'clara_account_id', 'synced_on', 'status', 'api_calls', 'fetched', 'created_count', 'updated_count',
+        'clara_account_id', 'synced_on', 'status', 'api_calls', 'fetched', 'created_count', 'updated_count', 'invoices_found',
         'window_start', 'error', 'triggered_by', 'started_at', 'finished_at',
     ];
 

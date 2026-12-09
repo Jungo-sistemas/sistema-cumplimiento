@@ -20,13 +20,13 @@ class ClaraTransaction extends Model
         'merchant_name', 'merchant_category', 'merchant_category_code', 'mcc',
         'amount_mxn', 'original_amount', 'original_currency',
         'card_uuid', 'card_last4', 'holder_uuid', 'holder_name', 'holder_email', 'holder_groups', 'location',
-        'authorization_number', 'has_invoice', 'has_attachments', 'invoice_uuid',
+        'authorization_number', 'has_invoice', 'has_attachments', 'invoice_uuid', 'invoice_checked_at', 'invoice_payload',
         'approval_status', 'approver_name', 'validation_status', 'accounting_status',
         'billing_period_start', 'billing_period_end', 'labels', 'comment',
         'source', 'payload',
     ];
 
-    protected $hidden = ['payload'];
+    protected $hidden = ['payload', 'invoice_payload'];
 
     protected function casts(): array
     {
@@ -42,6 +42,8 @@ class ClaraTransaction extends Model
             'has_attachments'      => 'boolean',
             'labels'               => 'array',
             'payload'              => 'array',
+            'invoice_payload'      => 'array',
+            'invoice_checked_at'   => 'datetime',
         ];
     }
 

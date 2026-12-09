@@ -55,6 +55,9 @@ return [
         'sync_from' => env('CLARA_SYNC_FROM'),
         // Tope de páginas (100 transacciones c/u) en una actualización, para no gastar llamadas de más.
         'max_pages' => (int) env('CLARA_MAX_PAGES', 30),
+        // Folios fiscales: cuántas transacciones con factura se consultan por actualización (una
+        // llamada cada una, solo una vez por transacción). 0 = no se piden.
+        'invoice_lookups' => (int) env('CLARA_INVOICE_LOOKUPS', 25),
         // Avisos del tablero: llamadas del plan al mes, las que se apartan para pruebas hechas
         // fuera del sistema (no quedan en clara_sync_runs) y desde qué % de uso se avisa.
         'monthly_call_limit' => (int) env('CLARA_MONTHLY_CALL_LIMIT', 2000),

@@ -82,6 +82,8 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
         Route::post('/confirmar', [\App\Http\Controllers\ClaraImportController::class, 'store'])->name('store');
         Route::post('/cancelar', [\App\Http\Controllers\ClaraImportController::class, 'cancel'])->name('cancel');
     });
+    Route::get('/tarjeta-clara/importaciones', [\App\Http\Controllers\ClaraImportController::class, 'history'])->name('tarjeta-clara.imports.index');
+    Route::get('/tarjeta-clara/importaciones/{import}', [\App\Http\Controllers\ClaraImportController::class, 'show'])->name('tarjeta-clara.imports.show');
 
     /*
     |--------------------------------------------------------------------------

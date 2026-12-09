@@ -21,12 +21,17 @@ use Throwable;
  *   - Esa actualización baja todas las páginas que hagan falta desde la última vez (cada página,
  *     hasta 100 transacciones, es una llamada; el token, otra, y se reutiliza 24 h).
  *   - Lo que baja se guarda de inmediato (upsert por uuid), aunque una página posterior falle.
+ *   - Al terminar, se piden los folios fiscales pendientes (ClaraInvoiceFetcher, con tope por
+ *     actualización); esas llamadas cuentan en la misma corrida.
  */
 class ClaraSyncService
 {
     private const PAGE_SIZE = 100;
 
-    public function __construct(private readonly ClaraTransactionMapper $mapper) {}
+    public function __construct(
+        private readonly ClaraTransactionMapper $mapper,
+        private readonly ClaraInvoiceFetcher $invoices,
+    ) {}
 
     /** Hoy en el huso de Clara (America/Mexico_City). */
     public static function today(): CarbonImmutable
@@ -105,7 +110,7 @@ class ClaraSyncService
 
         $client = new ClaraClient($account);
         $maxPages = max(1, (int) config('services.clara.max_pages', 30));
-        $fetched = $created = $updated = 0;
+        $fetched = $created = $updated = $invoices = 0;
         $page = 0;
 
         try {
@@ -133,9 +138,13 @@ class ClaraSyncService
                     . ($totalPages - $page) . '). Se completa en la siguiente actualización.');
             }
 
+            // Folios fiscales de las compras que ya tienen factura en Clara (con tope; ver ClaraInvoiceFetcher).
+            $invoices = $this->invoices->fetchPending($client, $account);
+
             $run->update([
                 'status' => ClaraSyncRun::STATUS_OK,
                 'api_calls' => $client->calls, 'fetched' => $fetched, 'created_count' => $created, 'updated_count' => $updated,
+                'invoices_found' => $invoices,
                 'finished_at' => now(),
             ]);
 

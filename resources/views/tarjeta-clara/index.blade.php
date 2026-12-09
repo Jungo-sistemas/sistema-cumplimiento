@@ -52,7 +52,7 @@
                 <button type="button" x-data @click="$dispatch('open-modal', 'clara-import')"
                         class="inline-flex items-center gap-2 rounded-md border border-brand bg-white px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-50">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg>
-                    Importar
+                    Importar Excel
                 </button>
             @endif
 
@@ -187,7 +187,10 @@
         {{-- IMPORTAR EXCEL: 1) subir y revisar empresas · 2) confirmar equivalencias e importar --}}
         <x-modal name="clara-import" maxWidth="2xl" :show="(bool) $import || $importErrors->any()">
             <div class="border-b border-gray-100 px-6 py-4">
-                <h2 class="text-lg font-semibold text-gray-900">Importar transacciones desde Excel</h2>
+                <div class="flex items-center justify-between gap-4">
+                    <h2 class="text-lg font-semibold text-gray-900">Importar transacciones desde Excel</h2>
+                    <a href="{{ route('tarjeta-clara.imports.index') }}" class="shrink-0 text-sm font-semibold text-brand hover:underline">Ver historial</a>
+                </div>
                 <p class="text-sm text-gray-500">
                     Usa el reporte de transacciones que se descarga del portal de Clara. No gasta llamadas a la API
                     y no duplica: lo que ya existe se actualiza.
@@ -239,11 +242,85 @@
                             Confirma a qué cuenta corresponde cada empresa del Excel; la equivalencia se guarda para la próxima vez.
                         </p>
 
+                        {{-- Transacciones que ya existen (mismo uuid): no se duplican; se avisa qué les cambiaría. --}}
+                        @if(($import['existing'] ?? 0) > 0 || ($import['duplicates'] ?? 0) > 0)
+                            <div x-data="{ details: false }" @class([
+                                'mt-4 rounded-md border px-4 py-3',
+                                'border-amber-300 bg-amber-50 text-amber-900' => $import['changed'] > 0,
+                                'border-gray-200 bg-gray-50 text-gray-700' => $import['changed'] === 0,
+                            ])>
+                                <div class="flex items-start gap-2">
+                                    <x-icon name="alert" class="mt-0.5 h-4 w-4 shrink-0" />
+                                    <div class="space-y-1">
+                                        @if($import['existing'] > 0)
+                                            <p>
+                                                <span class="font-semibold">{{ number_format($import['existing']) }}</span> transacciones ya existen en el sistema y no se duplican.
+                                                @if($import['changed'] > 0)
+                                                    <span class="font-semibold">{{ number_format($import['changed']) }}</span> cambiarían con este archivo;
+                                                @endif
+                                                {{ number_format($import['unchanged']) }} quedan igual.
+                                            </p>
+                                        @endif
+                                        @if($import['duplicates'] > 0)
+                                            <p>El archivo trae {{ number_format($import['duplicates']) }} {{ $import['duplicates'] === 1 ? 'ID repetido' : 'IDs repetidos' }}: se toma la última fila de cada uno.</p>
+                                        @endif
+                                        @if($import['changed'] > 0)
+                                            <div class="flex flex-wrap gap-1.5 pt-1">
+                                                @foreach($import['fields'] as $field => $total)
+                                                    <span class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+                                                        {{ \App\Services\Clara\ClaraExcelImporter::FIELD_LABELS[$field] ?? $field }}: {{ number_format($total) }}
+                                                    </span>
+                                                @endforeach
+                                            </div>
+                                            <button type="button" @click="details = ! details" class="pt-1 text-xs font-semibold underline">
+                                                <span x-show="! details">Ver cambios</span>
+                                                <span x-show="details" x-cloak>Ocultar cambios</span>
+                                            </button>
+                                        @endif
+                                    </div>
+                                </div>
+
+                                @if($import['changed'] > 0)
+                                    <div x-show="details" x-cloak class="mt-3 max-h-64 overflow-auto rounded border border-amber-200 bg-white">
+                                        <table class="w-full text-left text-xs text-gray-700">
+                                            <thead class="sticky top-0 bg-gray-50 text-gray-500">
+                                                <tr>
+                                                    <th class="px-2 py-1.5">Compra</th>
+                                                    <th class="px-2 py-1.5">Campo</th>
+                                                    <th class="px-2 py-1.5">Antes</th>
+                                                    <th class="px-2 py-1.5">Después</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-gray-100">
+                                                @foreach($import['sample'] as $change)
+                                                    <tr>
+                                                        <td class="px-2 py-1.5">
+                                                            <div class="font-medium text-gray-900">{{ $change['comercio'] ?? '—' }}</div>
+                                                            <div class="text-gray-500">{{ $change['empresa'] }} · {{ $change['fecha'] ? $date($change['fecha']) : '—' }}</div>
+                                                        </td>
+                                                        <td class="px-2 py-1.5 font-semibold">{{ $change['campo'] }}</td>
+                                                        <td class="px-2 py-1.5 text-red-700 line-through decoration-red-300">{{ $change['antes'] ?? 'vacío' }}</td>
+                                                        <td class="px-2 py-1.5 text-green-700">{{ $change['despues'] ?? 'vacío' }}</td>
+                                                    </tr>
+                                                @endforeach
+                                            </tbody>
+                                        </table>
+                                        @if(array_sum($import['fields']) > count($import['sample']))
+                                            <p class="border-t border-gray-100 px-2 py-1.5 text-gray-500">
+                                                Se muestran los primeros {{ count($import['sample']) }} cambios. Al importar, todos quedan en el historial.
+                                            </p>
+                                        @endif
+                                    </div>
+                                @endif
+                            </div>
+                        @endif
+
                         <table class="mt-4 w-full text-left">
                             <thead class="text-xs uppercase tracking-wide text-gray-500">
                                 <tr class="border-b border-gray-200">
                                     <th class="py-2 pr-3">Empresa en el Excel</th>
                                     <th class="py-2 pr-3 text-right">Transacciones</th>
+                                    <th class="py-2 pr-3 text-right">Ya existen</th>
                                     <th class="py-2 pr-3">Periodo</th>
                                     <th class="py-2">Importar en la cuenta</th>
                                 </tr>
@@ -253,6 +330,12 @@
                                     <tr>
                                         <td class="py-2 pr-3 font-semibold text-gray-900">{{ $company['label'] }}</td>
                                         <td class="py-2 pr-3 text-right tabular-nums">{{ number_format($company['count']) }}</td>
+                                        <td class="py-2 pr-3 text-right tabular-nums text-gray-600">
+                                            {{ number_format($company['existing'] ?? 0) }}
+                                            @if(($company['changed'] ?? 0) > 0)
+                                                <span class="block text-xs font-semibold text-amber-700">{{ number_format($company['changed']) }} con cambios</span>
+                                            @endif
+                                        </td>
                                         <td class="whitespace-nowrap py-2 pr-3 text-gray-600">
                                             @if($company['from'])
                                                 {{ $date($company['from']) }} – {{ $date($company['to']) }}

@@ -3,6 +3,8 @@
 namespace App\Services\Clara;
 
 use App\Models\ClaraAccount;
+use App\Models\ClaraImport;
+use App\Models\ClaraImportChange;
 use App\Models\ClaraTransaction;
 use App\Support\StreamingXlsxReader;
 use Carbon\CarbonImmutable;
@@ -20,6 +22,8 @@ use InvalidArgumentException;
  * - Upsert por uuid ("ID de Transacción" = uuid de la API): no duplica. Si la transacción ya vino de
  *   la API, la API manda en montos, estado y factura; el Excel solo completa lo que la API no trae
  *   (correo, grupos, ubicación, aprobación, folio fiscal).
+ * - Antes de importar, analyze() avisa qué transacciones ya existen y qué campos les cambiarían;
+ *   al importar, lo que no cambia no se toca y cada cambio queda en clara_import_changes.
  * - Si la cuenta no tenía desde dónde seguir con la API (sync_cursor), toma la última fecha del Excel.
  */
 class ClaraExcelImporter
@@ -74,16 +78,58 @@ class ClaraExcelImporter
     /** Lo que solo trae el Excel: es lo único que se toca en transacciones que vinieron de la API. */
     private const EXCEL_ONLY = ['holder_email', 'holder_groups', 'location', 'approval_status', 'approver_name', 'invoice_uuid'];
 
+    /** Campos que se comparan contra lo que ya existe, con su nombre para mostrar. */
+    public const FIELD_LABELS = [
+        'status'               => 'Estado',
+        'type'                 => 'Tipo',
+        'operation_date'       => 'Fecha',
+        'accounting_date'      => 'Fecha de autorización',
+        'merchant_name'        => 'Comercio',
+        'merchant_category'    => 'Categoría',
+        'amount_mxn'           => 'Monto MXN',
+        'original_amount'      => 'Monto original',
+        'original_currency'    => 'Moneda',
+        'card_last4'           => 'Tarjeta',
+        'holder_name'          => 'Titular',
+        'holder_email'         => 'Correo',
+        'holder_groups'        => 'Grupos',
+        'location'             => 'Ubicación',
+        'authorization_number' => 'Código de autorización',
+        'has_invoice'          => 'Tiene factura',
+        'has_attachments'      => 'Anexos',
+        'invoice_uuid'         => 'Folio fiscal',
+        'approval_status'      => 'Aprobación',
+        'approver_name'        => 'Aprobador',
+        'billing_period_start' => 'Inicio del periodo',
+        'billing_period_end'   => 'Fin del periodo',
+        'labels'               => 'Etiquetas',
+        'comment'              => 'Descripción',
+    ];
+
+    /** Valores de la base mostrados en español (estado, aprobación, tipo). */
+    private const VALUE_LABELS = [
+        'AUTHORIZED' => 'Autorizada', 'REJECTED' => 'Rechazada', 'PRE_AUTHORIZED' => 'Pendiente', 'NOTIFICATION' => 'Notificación',
+        'approved' => 'Aprobado', 'needs_approval' => 'Necesita aprobación', 'rejected' => 'Rechazado',
+        'PURCHASE' => 'Compra', 'REFUND' => 'Devolución',
+    ];
+
+    /** Cuántos cambios de ejemplo se muestran antes de importar. */
+    private const PREVIEW_CHANGES = 100;
+
     /**
-     * Revisa el archivo sin guardar nada: filas por empresa, periodo y la cuenta propuesta.
+     * Revisa el archivo sin guardar nada: filas por empresa, periodo, cuenta propuesta y qué
+     * cambiaría en las transacciones que ya existen (mismo uuid).
      *
-     * @return array{rows: int, companies: array<int, array{label: string, count: int, from: ?string, to: ?string, suggested: ?int}>}
+     * @return array{rows: int, duplicates: int, existing: int, changed: int, unchanged: int,
+     *               fields: array<string, int>, sample: array, companies: array}
      */
     public function analyze(string $path, Collection $accounts): array
     {
         $columns = null;
         $companies = [];
-        $rows = 0;
+        $seen = [];
+        $buffer = [];
+        $summary = ['rows' => 0, 'duplicates' => 0, 'existing' => 0, 'changed' => 0, 'unchanged' => 0, 'fields' => [], 'sample' => []];
 
         foreach (StreamingXlsxReader::rows($path) as $row) {
             if ($columns === null) {
@@ -92,23 +138,38 @@ class ClaraExcelImporter
             }
 
             $label = trim((string) ($row[$columns['empresa']] ?? ''));
-            $uuid = trim((string) ($row[$columns['uuid']] ?? ''));
-            if ($label === '' || $uuid === '') {
+            $data = $label !== '' ? $this->toRow($row, $columns, 0) : null;
+            if (! $data) {
                 continue;
             }
 
-            $date = StreamingXlsxReader::excelDate($row[$columns['operation_date']] ?? null);
-            $entry = $companies[$label] ?? ['label' => $label, 'count' => 0, 'from' => $date, 'to' => $date];
+            $entry = $companies[$label] ?? ['label' => $label, 'count' => 0, 'from' => null, 'to' => null, 'existing' => 0, 'changed' => 0];
             $entry['count']++;
-            if ($date) {
+            if ($date = $data['operation_date']) {
                 $entry['from'] = $entry['from'] ? min($entry['from'], $date) : $date;
                 $entry['to'] = $entry['to'] ? max($entry['to'], $date) : $date;
             }
             $companies[$label] = $entry;
-            $rows++;
+            $summary['rows']++;
+
+            // Mismo uuid dos veces en el archivo: al importar se queda la última fila.
+            if (isset($seen[$data['uuid']])) {
+                $summary['duplicates']++;
+            }
+            $seen[$data['uuid']] = true;
+
+            $buffer[$data['uuid']] = [$label, $data];
+            if (count($buffer) >= self::BATCH) {
+                $this->compareBuffer($buffer, $companies, $summary);
+                $buffer = [];
+            }
         }
 
-        if ($columns === null || $rows === 0) {
+        if ($buffer !== []) {
+            $this->compareBuffer($buffer, $companies, $summary);
+        }
+
+        if ($columns === null || $summary['rows'] === 0) {
             throw new InvalidArgumentException('El archivo no tiene transacciones.');
         }
 
@@ -116,17 +177,52 @@ class ClaraExcelImporter
             'suggested' => $accounts->first(fn (ClaraAccount $a) => $a->matchesExcelLabel($c['label']))?->id,
         ], $companies));
         usort($companies, fn ($a, $b) => $b['count'] <=> $a['count']);
+        arsort($summary['fields']);
 
-        return ['rows' => $rows, 'companies' => $companies];
+        return $summary + ['companies' => $companies];
+    }
+
+    /** Compara un lote del análisis contra la base y acumula los conteos y ejemplos de cambios. */
+    private function compareBuffer(array $buffer, array &$companies, array &$summary): void
+    {
+        $existing = $this->existing(array_keys($buffer));
+
+        foreach ($buffer as $uuid => [$label, $data]) {
+            if (! isset($existing[$uuid])) {
+                continue;
+            }
+
+            $summary['existing']++;
+            $companies[$label]['existing']++;
+            $changes = $this->diff($data, $existing[$uuid]);
+
+            if ($changes === []) {
+                $summary['unchanged']++;
+                continue;
+            }
+
+            $summary['changed']++;
+            $companies[$label]['changed']++;
+            foreach ($changes as $field => [$old, $new]) {
+                $summary['fields'][$field] = ($summary['fields'][$field] ?? 0) + 1;
+                if (count($summary['sample']) < self::PREVIEW_CHANGES) {
+                    $summary['sample'][] = [
+                        'uuid' => $uuid, 'empresa' => $label, 'fecha' => $data['operation_date'],
+                        'comercio' => $data['merchant_name'], 'campo' => self::FIELD_LABELS[$field], 'antes' => $old, 'despues' => $new,
+                    ];
+                }
+            }
+        }
     }
 
     /**
      * Importa las filas de las empresas elegidas. $mapping: [etiqueta del Excel => ClaraAccount];
-     * las etiquetas que no están se omiten.
+     * las etiquetas que no están se omiten. Lo que no cambia no se toca; cada campo que cambia
+     * queda en clara_import_changes de la importación $log.
      *
-     * @return array<int, array{account: string, created: int, updated: int}> por cuenta
+     * @return array{rows: int, duplicates: int, accounts: array<int, array{account: string, created: int, updated: int, unchanged: int}>}
      */
-    public function import(string $path, array $mapping): array
+    public function import(string $path, array $mapping, ClaraImport $log): array
     {
         $byLabel = [];
         foreach ($mapping as $label => $account) {
@@ -137,6 +233,8 @@ class ClaraExcelImporter
         $batch = [];
         $stats = [];
         $lastDate = [];
+        $rows = $duplicates = 0;
+        $seen = [];
 
         foreach (StreamingXlsxReader::rows($path) as $row) {
             if ($columns === null) {
@@ -150,6 +248,12 @@ class ClaraExcelImporter
                 continue;
             }
 
+            $rows++;
+            if (isset($seen[$data['uuid']])) {
+                $duplicates++;
+            }
+            $seen[$data['uuid']] = true;
+
             // Un uuid repetido en el archivo (pasa con rechazadas) se queda con la última fila.
             $batch[$data['uuid']] = $data;
             if ($data['operation_date']) {
@@ -157,13 +261,13 @@ class ClaraExcelImporter
             }
 
             if (count($batch) >= self::BATCH) {
-                $this->flush($batch, $stats);
+                $this->flush($batch, $stats, $log);
                 $batch = [];
             }
         }
 
         if ($batch !== []) {
-            $this->flush($batch, $stats);
+            $this->flush($batch, $stats, $log);
         }
 
         // Desde dónde sigue la API: solo si la cuenta no tenía ya un punto de partida.
@@ -175,7 +279,11 @@ class ClaraExcelImporter
 
         $accounts = collect($mapping)->keyBy('id');
 
-        return collect($stats)->map(fn ($s, $id) => ['account' => $accounts[$id]->name ?? '—'] + $s)->values()->all();
+        return [
+            'rows'       => $rows,
+            'duplicates' => $duplicates,
+            'accounts'   => collect($stats)->map(fn ($s, $id) => ['account' => $accounts[$id]->name ?? '—'] + $s)->values()->all(),
+        ];
     }
 
     /** Encabezado → índice de columna. Falla con un mensaje claro si falta alguna obligatoria. */
@@ -248,7 +356,7 @@ class ClaraExcelImporter
             'has_invoice'          => $this->yes($get('e_invoice')) || $this->yes($get('auto_invoice'))
                                       || $text('invoice_uuid') !== null || $text('invoice_files') !== null,
             'has_attachments'      => $this->yes($get('attachments')),
-            'invoice_uuid'         => $text('invoice_uuid') ? mb_substr($text('invoice_uuid'), 0, 50) : null,
+            'invoice_uuid'         => $text('invoice_uuid') ? strtoupper(mb_substr($text('invoice_uuid'), 0, 50)) : null,
             'approval_status'      => self::APPROVAL_MAP[ClaraAccount::normalizeLabel($text('approval'))] ?? null,
             'approver_name'        => $text('approver') ? mb_substr($text('approver'), 0, 255) : null,
             'billing_period_start' => $periodStart,
@@ -261,30 +369,115 @@ class ClaraExcelImporter
         ];
     }
 
-    /** Guarda un lote. Lo que ya vino de la API solo recibe los campos que únicamente trae el Excel. */
-    private function flush(array $batch, array &$stats): void
+    /**
+     * Guarda un lote: inserta las nuevas, actualiza solo las que cambian y registra cada cambio.
+     * Lo que ya vino de la API solo recibe los campos que únicamente trae el Excel.
+     */
+    private function flush(array $batch, array &$stats, ClaraImport $log): void
     {
-        $existing = ClaraTransaction::whereIn('uuid', array_keys($batch))->pluck('source', 'uuid')
-            ->mapWithKeys(fn ($source, $uuid) => [strtolower($uuid) => $source]);
-        $full = $fromApi = [];
+        $existing = $this->existing(array_keys($batch));
+        $groups = [];   // columnas a actualizar => filas
+        $changes = [];
+        $now = now();
 
         foreach ($batch as $uuid => $row) {
-            $stats[$row['clara_account_id']] ??= ['created' => 0, 'updated' => 0];
-            $stats[$row['clara_account_id']][isset($existing[$uuid]) ? 'updated' : 'created']++;
+            $id = $row['clara_account_id'];
+            $stats[$id] ??= ['created' => 0, 'updated' => 0, 'unchanged' => 0];
+            $old = $existing[$uuid] ?? null;
 
-            if (($existing[$uuid] ?? null) === ClaraTransaction::SOURCE_API) {
-                $fromApi[] = $row;
-            } else {
-                $full[] = $row;
+            if (! $old) {
+                $stats[$id]['created']++;
+                $groups['__new'][] = $row;
+                continue;
+            }
+
+            $diff = $this->diff($row, $old);
+            if ($diff === []) {
+                $stats[$id]['unchanged']++;
+                continue;
+            }
+
+            $stats[$id]['updated']++;
+            $groups[implode(',', $this->updatableFields($row, $old->source))][] = $row;
+
+            foreach ($diff as $field => [$before, $after]) {
+                $changes[] = [
+                    'clara_import_id'      => $log->getKey(),
+                    'clara_transaction_id' => $old->id,
+                    'transaction_uuid'     => $uuid,
+                    'field'                => $field,
+                    'old_value'            => $before,
+                    'new_value'            => $after,
+                    'created_at'           => $now,
+                ];
             }
         }
 
-        if ($full !== []) {
-            ClaraTransaction::upsert($full, ['uuid'], array_values(array_diff(array_keys($full[0]), ['uuid', 'created_at'])));
+        foreach ($groups as $columns => $rows) {
+            $update = $columns === '__new'
+                ? array_values(array_diff(array_keys($rows[0]), ['uuid', 'created_at']))
+                : [...explode(',', $columns), 'updated_at'];
+            ClaraTransaction::upsert($rows, ['uuid'], $update);
         }
-        if ($fromApi !== []) {
-            ClaraTransaction::upsert($fromApi, ['uuid'], [...self::EXCEL_ONLY, 'updated_at']);
+
+        foreach (array_chunk($changes, 500) as $chunk) {
+            ClaraImportChange::insert($chunk);
         }
+    }
+
+    /** Transacciones que ya existen, por uuid, con los campos que se comparan. */
+    private function existing(array $uuids): Collection
+    {
+        return ClaraTransaction::query()->toBase()
+            ->whereIn('uuid', $uuids)
+            ->get(['id', 'uuid', 'source', ...array_keys(self::FIELD_LABELS)])
+            ->keyBy(fn ($t) => strtolower($t->uuid));
+    }
+
+    /**
+     * Qué columnas puede cambiar el Excel en una transacción existente: todas si vino del Excel;
+     * si vino de la API, solo lo que la API no trae (y el folio no se borra si el Excel lo trae vacío).
+     */
+    private function updatableFields(array $row, ?string $source): array
+    {
+        if ($source !== ClaraTransaction::SOURCE_API) {
+            return array_keys(self::FIELD_LABELS);
+        }
+
+        return $row['invoice_uuid'] === null ? array_values(array_diff(self::EXCEL_ONLY, ['invoice_uuid'])) : self::EXCEL_ONLY;
+    }
+
+    /** Campos que cambiarían: [campo => [antes, después]] ya en texto legible. */
+    private function diff(array $row, object $old): array
+    {
+        $changes = [];
+        foreach ($this->updatableFields($row, $old->source) as $field) {
+            $before = $this->display($field, $old->{$field} ?? null);
+            $after = $this->display($field, $row[$field] ?? null);
+            if ($before !== $after) {
+                $changes[$field] = [$before, $after];
+            }
+        }
+
+        return $changes;
+    }
+
+    /** Valor normalizado para comparar y mostrar (fechas, montos, banderas, etiquetas). */
+    private function display(string $field, mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        return match ($field) {
+            'has_invoice', 'has_attachments' => filter_var($value, FILTER_VALIDATE_BOOLEAN) ? 'Sí' : 'No',
+            'amount_mxn', 'original_amount'  => number_format((float) $value, 2, '.', ''),
+            'operation_date', 'accounting_date', 'billing_period_start', 'billing_period_end' => substr((string) $value, 0, 10),
+            'labels'       => ($list = is_array($value) ? $value : json_decode((string) $value, true)) ? implode(' | ', $list) : null,
+            'invoice_uuid' => strtoupper(trim((string) $value)),
+            'status', 'approval_status', 'type' => self::VALUE_LABELS[$value] ?? trim((string) $value),
+            default        => trim((string) $value),
+        };
     }
 
     /** "03 May 2026 - 02 Jun 2026" → ['2026-05-03', '2026-06-02']. */
