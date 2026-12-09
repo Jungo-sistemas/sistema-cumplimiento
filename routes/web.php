@@ -214,6 +214,7 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
         Route::post('/hallazgos/{finding}/causa-raiz', 'submitRootCause')->whereNumber('finding')->name('findings.root-cause');
         Route::post('/hallazgos/{finding}/evidencia', 'submitEvidence')->whereNumber('finding')->name('findings.evidence');
         Route::get('/hallazgos/archivos/{file}', 'downloadFindingFile')->whereNumber('file')->name('findings.file');
+        Route::get('/hallazgos/archivos/{file}/ver', 'previewFindingFile')->whereNumber('file')->name('findings.file.preview');
         Route::get('/ayuda', 'help')->name('help');
     });
 
@@ -244,6 +245,7 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
             Route::post('/{audit}/criterios/{item}/soportes', 'uploadSupport')->whereNumber(['audit', 'item'])->name('audits.items.support');
             Route::delete('/soportes/{file}', 'deleteSupport')->whereNumber('file')->name('support.destroy');
             Route::get('/soportes/{file}', 'downloadSupport')->whereNumber('file')->name('support.download');
+            Route::get('/soportes/{file}/ver', 'previewSupport')->whereNumber('file')->name('support.preview');
             Route::get('/{audit}/resultado', 'result')->whereNumber('audit')->name('audits.result');
             Route::get('/calendario', 'calendar')->name('calendar');
             Route::get('/hallazgos', 'findings')->name('findings.index');

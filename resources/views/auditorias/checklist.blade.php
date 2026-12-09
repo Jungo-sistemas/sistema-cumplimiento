@@ -20,6 +20,7 @@
         $hallazgos = $items->map(fn ($item) => $item->draft_findings ?? [])->values();
         $soportes = $items->map(fn ($item) => $item->files->map(fn ($f) => [
             'id' => $f->id, 'nombre' => $f->original_name, 'url' => route('auditorias.support.download', $f),
+            'ver' => \App\Support\FilePreview::canPreview($f->original_name) ? route('auditorias.support.preview', $f) : null,
         ])->values())->values();
         $asistencia = collect($people)->mapWithKeys(fn ($p) => [$p['id'] => in_array($p['id'], $audit->attendeeIds(), true)]);
         $obligatorios = array_filter([$audit->auditor_id]);
@@ -72,6 +73,8 @@
             personas: @js(collect($people)->pluck('nombre', 'id')),
             hallazgos: @js($hallazgos),
             clasificaciones: @js(AuditFinding::SEVERITIES),
+            resultados: @js(\App\Models\AuditChecklistItem::RESULTS),
+            textos: @js($items->pluck('text')->values()),
             soportes: @js($soportes),
             conclusiones: @js($audit->conclusions ?? ''),
             urls: {
@@ -90,18 +93,23 @@
             capturado(r) { return r.resultado !== '' },
             necesitaHallazgo(resultado) { return resultado === 'no_cumple' || resultado === 'parcial' },
             faltaHallazgo(i) { return this.necesitaHallazgo(this.respuestas[i].resultado) && this.hallazgos[i].length === 0 },
+            // Mismo título fijo que arma el servidor al finalizar (AuditChecklistItem::findingTitle).
+            tituloHallazgo(i) {
+                const resultado = this.respuestas[i].resultado;
+                return this.necesitaHallazgo(resultado) ? this.resultados[resultado] + ' - ' + this.textos[i] : this.textos[i];
+            },
             alCambiarResultado(i, resultado) {
                 if (this.necesitaHallazgo(resultado) && this.hallazgos[i].length === 0) {
-                    setTimeout(() => this.$dispatch('registrar-hallazgo', { criterio: i }));
+                    setTimeout(() => this.$dispatch('registrar-hallazgo', { criterio: i, titulo: this.tituloHallazgo(i) }));
                 }
             },
             guardarHallazgo(detalle) {
                 if (detalle.indice === null) this.hallazgos[detalle.criterio].push(detalle.hallazgo);
                 else this.hallazgos[detalle.criterio][detalle.indice] = detalle.hallazgo;
             },
-            editar(i, n) { this.$dispatch('registrar-hallazgo', { criterio: i, indice: n, hallazgo: { ...this.hallazgos[i][n] } }) },
+            editar(i, n) { this.$dispatch('registrar-hallazgo', { criterio: i, indice: n, titulo: this.tituloHallazgo(i), hallazgo: { ...this.hallazgos[i][n] } }) },
             eliminar(i, n) {
-                if (confirm('¿Eliminar el hallazgo «' + this.hallazgos[i][n].titulo + '»?')) this.hallazgos[i].splice(n, 1);
+                if (confirm('¿Eliminar el hallazgo «' + this.tituloHallazgo(i) + '» de ' + this.personas[this.hallazgos[i][n].responsable_id] + '?')) this.hallazgos[i].splice(n, 1);
             },
             async pedir(url, opciones = {}) {
                 const respuesta = await fetch(url, {
@@ -164,7 +172,7 @@
                     this.subiendo++;
                     try {
                         const r = await this.pedir(url, { method: 'POST', body: datos });
-                        this.soportes[i].push({ id: r.id, nombre: r.name, url: r.url });
+                        this.soportes[i].push({ id: r.id, nombre: r.name, url: r.url, ver: r.ver });
                     } catch (lista) { this.errores = lista; }
                     finally { this.subiendo--; }
                 }
@@ -362,10 +370,15 @@
                     <ul x-show="soportes[{{ $i }}].length" class="mt-3 space-y-2">
                         <template x-for="(soporte, n) in soportes[{{ $i }}]" :key="soporte.id">
                             <li class="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-                                <a :href="soporte.url" class="font-semibold text-brand hover:underline" x-text="soporte.nombre"></a>
-                                @if($editable)
-                                    <button type="button" @click="quitarSoporte({{ $i }}, n)" class="font-semibold text-red-700 hover:underline">Quitar</button>
-                                @endif
+                                {{-- El nombre lo abre en otra pestaña (si el navegador lo puede mostrar) y al lado va Descargar. --}}
+                                <a :href="soporte.ver ?? soporte.url" :target="soporte.ver ? '_blank' : null" rel="noopener"
+                                   class="min-w-0 break-words font-semibold text-brand hover:underline" x-text="soporte.nombre"></a>
+                                <div class="flex shrink-0 gap-4">
+                                    <a x-show="soporte.ver" :href="soporte.url" class="text-gray-600 hover:underline">Descargar</a>
+                                    @if($editable)
+                                        <button type="button" @click="quitarSoporte({{ $i }}, n)" class="font-semibold text-red-700 hover:underline">Quitar</button>
+                                    @endif
+                                </div>
                             </li>
                         </template>
                     </ul>
@@ -375,7 +388,7 @@
                         <div class="flex flex-wrap items-center justify-between gap-4">
                             <p class="text-sm" :class="faltaHallazgo({{ $i }}) ? 'font-semibold text-red-700' : 'text-gray-600'"
                                x-text="faltaHallazgo({{ $i }}) ? 'No cumple y Parcial necesitan un hallazgo: regístralo aquí.' : 'Registra los hallazgos que identifiques en este criterio.'">Registra los hallazgos que identifiques en este criterio.</p>
-                            <button type="button" @click="$dispatch('registrar-hallazgo', { criterio: {{ $i }} })"
+                            <button type="button" @click="$dispatch('registrar-hallazgo', { criterio: {{ $i }}, titulo: tituloHallazgo({{ $i }}) })"
                                     class="rounded-lg border-2 border-gray-300 px-4 py-2 text-sm font-semibold text-brand-ink enabled:hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50">Registrar hallazgo</button>
                         </div>
 
@@ -383,7 +396,7 @@
                             <template x-for="(hallazgo, n) in hallazgos[{{ $i }}]" :key="n">
                                 <li class="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4">
                                     <div>
-                                        <p class="font-semibold text-gray-900" x-text="hallazgo.titulo"></p>
+                                        <p class="font-semibold text-gray-900" x-text="tituloHallazgo({{ $i }})"></p>
                                         <p class="mt-1 text-sm text-gray-600" x-text="clasificaciones[hallazgo.severidad] + ' · Responsable: ' + personas[hallazgo.responsable_id] + ' · Cierre en ' + (hallazgo.severidad === 'critico' ? {{ AuditFinding::totalDays('critico') }} : {{ AuditFinding::totalDays('no_critico') }}) + ' días hábiles'"></p>
                                     </div>
                                     @if($editable)

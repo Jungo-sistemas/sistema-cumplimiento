@@ -48,10 +48,10 @@
         <h2 class="text-lg font-semibold text-gray-900">Qué hay que corregir</h2>
 
         <div class="mt-3 divide-y divide-gray-200">
-            @forelse($incumplimientos as $i => $criterio)
+            @forelse($incumplimientos as $criterio)
                 <div class="flex flex-wrap items-start justify-between gap-4 py-5">
                     <div>
-                        <div class="font-semibold text-gray-900">{{ $i + 1 }}. {{ $criterio->text }}</div>
+                        <div class="font-semibold text-gray-900">{{ $criterio->label() }}</div>
                         @if($criterio->observations)
                             <p class="mt-1 whitespace-pre-line text-[15px] text-gray-700">{{ $criterio->observations }}</p>
                         @endif
@@ -132,10 +132,15 @@
                         @foreach($items as $criterio)
                             <tr>
                                 <td class="px-4 py-4 text-gray-900">
-                                    {{ $criterio->text }}
-                                    @foreach($criterio->files as $file)
-                                        <a href="{{ route('auditorias.support.download', $file) }}" class="mt-1 block text-xs font-semibold text-brand hover:underline">{{ $file->original_name }}</a>
-                                    @endforeach
+                                    {{ $criterio->label() }}
+                                    @if($criterio->files->isNotEmpty())
+                                        <div class="mt-2 flex flex-wrap gap-2">
+                                            @foreach($criterio->files as $file)
+                                                <x-attachment :nombre="$file->original_name" :ver="route('auditorias.support.preview', $file)"
+                                                              :descargar="route('auditorias.support.download', $file)" />
+                                            @endforeach
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-4">
                                     @if($criterio->result)

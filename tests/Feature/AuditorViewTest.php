@@ -486,6 +486,21 @@ class AuditorViewTest extends TestCase
         $this->assertSame(0, $fija->files()->count());
     }
 
+    public function test_el_soporte_se_ve_en_otra_pestana(): void
+    {
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+        $subir = fn (UploadedFile $file) => $this->actingAs($this->auditor)
+            ->post(route('auditorias.audits.items.support', [$audit, $fija]), ['file' => $file], ['Accept' => 'application/json'])->assertOk()->json();
+
+        $foto = $subir(UploadedFile::fake()->image('anden.jpg'));
+        $this->actingAs($this->auditor)->get($foto['ver'])->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->actingAs($this->ana)->get($foto['ver'])->assertForbidden();
+        // HEIC y Word no se muestran: solo se descargan.
+        $this->assertNull($subir(UploadedFile::fake()->create('IMG_4021.heic', 10))['ver']);
+        $this->assertNull($subir(UploadedFile::fake()->create('Bitácora.docx', 10))['ver']);
+    }
+
     public function test_los_hallazgos_son_borrador_hasta_finalizar(): void
     {
         $audit = $this->audit();
@@ -555,7 +570,7 @@ class AuditorViewTest extends TestCase
             ->assertSee('0 / 100')
             ->assertSee('No supo dónde consultarlo.')
             ->assertSee('Hay que capacitar al equipo.')
-            ->assertSee('Bitácora sin firma')->assertSee('Crítico')
+            ->assertSee('No cumple - El auditado conoce sus procedimientos')->assertSee('Crítico')
             ->assertSee('2 de 3 asistieron')->assertSee('No asistió');
     }
 

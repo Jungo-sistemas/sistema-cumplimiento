@@ -68,4 +68,21 @@ class AuditChecklistItem extends Model
     {
         return self::RESULTS[$this->result] ?? null;
     }
+
+    /** Cómo se nombra en un hallazgo: "Paso 1A. Título" si viene de un paso del procedimiento; si no, solo el texto. */
+    public function label(): string
+    {
+        $paso = isset($this->activity['numero']) ? "Paso {$this->activity['numero']}. " : '';
+
+        // Los criterios creados antes del 25/11/2026 ya traen "Paso N." en el texto: no se repite.
+        return $paso && ! str_starts_with($this->text, $paso) ? $paso . $this->text : $this->text;
+    }
+
+    /** Título fijo de sus hallazgos: "No cumple - texto" o "Parcial - texto"; con otro resultado, solo el texto. */
+    public function findingTitle(): string
+    {
+        $title = in_array($this->result, self::NEEDS_FINDING, true) ? "{$this->resultLabel()} - {$this->text}" : $this->text;
+
+        return mb_substr($title, 0, 255); // la columna audit_findings.point es de 255
+    }
 }
