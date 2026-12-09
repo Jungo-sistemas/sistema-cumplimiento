@@ -20,6 +20,7 @@
         $hallazgos = $items->map(fn ($item) => $item->draft_findings ?? [])->values();
         $soportes = $items->map(fn ($item) => $item->files->map(fn ($f) => [
             'id' => $f->id, 'nombre' => $f->original_name, 'url' => route('auditorias.support.download', $f),
+            'ver' => \App\Support\FilePreview::canPreview($f->original_name) ? route('auditorias.support.preview', $f) : null,
         ])->values())->values();
         $asistencia = collect($people)->mapWithKeys(fn ($p) => [$p['id'] => in_array($p['id'], $audit->attendeeIds(), true)]);
         $obligatorios = array_filter([$audit->auditor_id]);
@@ -171,7 +172,7 @@
                     this.subiendo++;
                     try {
                         const r = await this.pedir(url, { method: 'POST', body: datos });
-                        this.soportes[i].push({ id: r.id, nombre: r.name, url: r.url });
+                        this.soportes[i].push({ id: r.id, nombre: r.name, url: r.url, ver: r.ver });
                     } catch (lista) { this.errores = lista; }
                     finally { this.subiendo--; }
                 }
@@ -369,10 +370,15 @@
                     <ul x-show="soportes[{{ $i }}].length" class="mt-3 space-y-2">
                         <template x-for="(soporte, n) in soportes[{{ $i }}]" :key="soporte.id">
                             <li class="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">
-                                <a :href="soporte.url" class="font-semibold text-brand hover:underline" x-text="soporte.nombre"></a>
-                                @if($editable)
-                                    <button type="button" @click="quitarSoporte({{ $i }}, n)" class="font-semibold text-red-700 hover:underline">Quitar</button>
-                                @endif
+                                {{-- El nombre lo abre en otra pestaña (si el navegador lo puede mostrar) y al lado va Descargar. --}}
+                                <a :href="soporte.ver ?? soporte.url" :target="soporte.ver ? '_blank' : null" rel="noopener"
+                                   class="min-w-0 break-words font-semibold text-brand hover:underline" x-text="soporte.nombre"></a>
+                                <div class="flex shrink-0 gap-4">
+                                    <a x-show="soporte.ver" :href="soporte.url" class="text-gray-600 hover:underline">Descargar</a>
+                                    @if($editable)
+                                        <button type="button" @click="quitarSoporte({{ $i }}, n)" class="font-semibold text-red-700 hover:underline">Quitar</button>
+                                    @endif
+                                </div>
                             </li>
                         </template>
                     </ul>

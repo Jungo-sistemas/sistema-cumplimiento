@@ -406,7 +406,7 @@ class AuditorController extends Controller
         abort_unless($item->audit_id === $audit->id && $item->source === AuditChecklistItem::SOURCE_AUDITOR, 403);
 
         foreach ($item->files as $file) {
-            Storage::disk('private')->delete($file->path);
+            Storage::disk('private')->delete([$file->path, FilePreview::previewPath($file->path)]);
         }
         $item->delete();
 
@@ -431,13 +431,14 @@ class AuditorController extends Controller
             'id'   => $file->id,
             'name' => $file->original_name,
             'url'  => route('auditorias.support.download', $file),
+            'ver'  => FilePreview::canPreview($file->original_name) ? route('auditorias.support.preview', $file) : null,
         ]);
     }
 
     public function deleteSupport(Request $request, AuditChecklistFile $file): JsonResponse
     {
         $this->authorizeCapture($request->user(), $file->item->audit);
-        Storage::disk('private')->delete($file->path);
+        Storage::disk('private')->delete([$file->path, FilePreview::previewPath($file->path)]);
         $file->delete();
 
         return response()->json(['ok' => true]);
@@ -449,6 +450,15 @@ class AuditorController extends Controller
         abort_unless(Storage::disk('private')->exists($file->path), 404);
 
         return Storage::disk('private')->download($file->path, $file->original_name);
+    }
+
+    /** "Ver": lo abre en el navegador sin descargarlo. Lo ve quien puede descargarlo. */
+    public function previewSupport(Request $request, AuditChecklistFile $file)
+    {
+        abort_unless($file->item->audit->isVisibleToAuditor($request->user()), 403);
+        abort_unless(Storage::disk('private')->exists($file->path), 404);
+
+        return FilePreview::response($file->path, $file->original_name);
     }
 
     // ------------------------------------------------------------------ Resultado

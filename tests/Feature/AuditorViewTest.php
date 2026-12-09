@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Audit;
+use App\Models\AuditChecklistFile;
 use App\Models\AuditChecklistItem;
 use App\Models\AuditFinding;
 use App\Models\Company;
@@ -15,6 +16,7 @@ use App\Models\User;
 use App\Notifications\AuditFindingAssignedNotification;
 use App\Services\AuditFindingService;
 use App\Services\OfficeDocumentConverter;
+use App\Support\FilePreview;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -484,6 +486,29 @@ class AuditorViewTest extends TestCase
 
         $this->actingAs($this->auditor)->deleteJson(route('auditorias.support.destroy', $subido['id']))->assertOk();
         $this->assertSame(0, $fija->files()->count());
+    }
+
+    public function test_el_soporte_se_ve_en_otra_pestana_y_al_quitarlo_se_va_su_copia(): void
+    {
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+        $subir = fn (UploadedFile $file) => $this->actingAs($this->auditor)
+            ->post(route('auditorias.audits.items.support', [$audit, $fija]), ['file' => $file], ['Accept' => 'application/json'])->assertOk()->json();
+
+        $foto = $subir(UploadedFile::fake()->image('anden.jpg'));
+        $this->actingAs($this->auditor)->get($foto['ver'])->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->actingAs($this->ana)->get($foto['ver'])->assertForbidden();
+        $this->assertNull($subir(UploadedFile::fake()->create('IMG_4021.heic', 10))['ver']); // HEIC solo se descarga
+
+        // Word: "Ver" deja una copia en PDF, y al quitar el soporte se borran los dos.
+        $this->mock(OfficeDocumentConverter::class, fn ($mock) => $mock->shouldReceive('toPdf')->once()->andReturn('%PDF-1.4 copia'));
+        $word = $subir(UploadedFile::fake()->create('Bitácora.docx', 10));
+        $this->actingAs($this->auditor)->get($word['ver'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $path = AuditChecklistFile::findOrFail($word['id'])->path;
+        Storage::disk('private')->assertExists(FilePreview::previewPath($path));
+
+        $this->actingAs($this->auditor)->deleteJson(route('auditorias.support.destroy', $word['id']))->assertOk();
+        Storage::disk('private')->assertMissing([$path, FilePreview::previewPath($path)]);
     }
 
     public function test_los_hallazgos_son_borrador_hasta_finalizar(): void

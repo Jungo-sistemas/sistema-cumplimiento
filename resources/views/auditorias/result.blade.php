@@ -133,9 +133,14 @@
                             <tr>
                                 <td class="px-4 py-4 text-gray-900">
                                     {{ $criterio->label() }}
-                                    @foreach($criterio->files as $file)
-                                        <a href="{{ route('auditorias.support.download', $file) }}" class="mt-1 block text-xs font-semibold text-brand hover:underline">{{ $file->original_name }}</a>
-                                    @endforeach
+                                    @if($criterio->files->isNotEmpty())
+                                        <div class="mt-2 flex flex-wrap gap-2">
+                                            @foreach($criterio->files as $file)
+                                                <x-attachment :nombre="$file->original_name" :ver="route('auditorias.support.preview', $file)"
+                                                              :descargar="route('auditorias.support.download', $file)" />
+                                            @endforeach
+                                        </div>
+                                    @endif
                                 </td>
                                 <td class="px-4 py-4">
                                     @if($criterio->result)

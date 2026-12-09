@@ -243,6 +243,7 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
             Route::post('/{audit}/criterios/{item}/soportes', 'uploadSupport')->whereNumber(['audit', 'item'])->name('audits.items.support');
             Route::delete('/soportes/{file}', 'deleteSupport')->whereNumber('file')->name('support.destroy');
             Route::get('/soportes/{file}', 'downloadSupport')->whereNumber('file')->name('support.download');
+            Route::get('/soportes/{file}/ver', 'previewSupport')->whereNumber('file')->name('support.preview');
             Route::get('/{audit}/resultado', 'result')->whereNumber('audit')->name('audits.result');
             Route::get('/calendario', 'calendar')->name('calendar');
             Route::get('/hallazgos', 'findings')->name('findings.index');
