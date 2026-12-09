@@ -45,11 +45,11 @@ Route::get('/', function () {
 });
 
 Route::get('/dashboard', [ComplianceDashboardController::class, 'index'])
-    ->middleware(['auth', 'verified', 'license.active', 'module.access'])
+    ->middleware(['auth', 'verified', 'license.active', 'kpi.restrict', 'module.access'])
     ->name('dashboard');
 
 Route::get('/dashboard/cumplimiento/exportar', [ComplianceDashboardController::class, 'exportLevel'])
-    ->middleware(['auth', 'verified', 'license.active'])
+    ->middleware(['auth', 'verified', 'license.active', 'kpi.restrict'])
     ->name('dashboard.level.export');
 
 // Lo llama resources/js/app.js cada 10 min mientras el usuario está trabajando en la página, para
@@ -69,7 +69,9 @@ if (app()->environment('local')) {
     });
 }
 
-Route::middleware(['auth', 'license.active', 'module.access'])->group(function () {
+Route::middleware(['auth', 'license.active', 'kpi.restrict', 'module.access'])->group(function () {
+
+    // Cascadeo de objetivos: sus rutas las registra App\Cascadeo\CascadeoServiceProvider
 
     // Secciones del menú que todavía no se construyen (App\Support\PortalModules::COMING_SOON).
     Route::get('/proximamente/{section}', \App\Http\Controllers\ComingSoonController::class)
