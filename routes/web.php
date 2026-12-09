@@ -212,6 +212,7 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
         Route::post('/hallazgos/{finding}/causa-raiz', 'submitRootCause')->whereNumber('finding')->name('findings.root-cause');
         Route::post('/hallazgos/{finding}/evidencia', 'submitEvidence')->whereNumber('finding')->name('findings.evidence');
         Route::get('/hallazgos/archivos/{file}', 'downloadFindingFile')->whereNumber('file')->name('findings.file');
+        Route::get('/hallazgos/archivos/{file}/ver', 'previewFindingFile')->whereNumber('file')->name('findings.file.preview');
         Route::get('/ayuda', 'help')->name('help');
     });
 

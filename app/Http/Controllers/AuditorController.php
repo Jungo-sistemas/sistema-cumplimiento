@@ -12,6 +12,7 @@ use App\Services\AuditCalendarService;
 use App\Services\AuditChecklistService;
 use App\Services\AuditFindingService;
 use App\Services\ChecklistAnnexes;
+use App\Support\FilePreview;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -595,6 +596,7 @@ class AuditorController extends Controller
         return $submission->files->map(fn ($file) => [
             'name' => $file->original_name,
             'url'  => route('mi-espacio.findings.file', $file),
+            'ver'  => FilePreview::canPreview($file->original_name) ? route('mi-espacio.findings.file.preview', $file) : null,
         ])->values()->all();
     }
 

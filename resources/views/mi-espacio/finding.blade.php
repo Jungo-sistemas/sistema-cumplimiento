@@ -274,11 +274,9 @@
                 @if($submission->files->isNotEmpty())
                     <ul class="mt-3 flex flex-wrap gap-2">
                         @foreach($submission->files as $file)
-                            <li>
-                                <a href="{{ route('mi-espacio.findings.file', $file) }}"
-                                   class="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:border-brand hover:text-brand">
-                                    <x-icon name="document" class="h-4 w-4" />{{ $file->original_name }}
-                                </a>
+                            <li class="max-w-full">
+                                <x-attachment :nombre="$file->original_name" :ver="route('mi-espacio.findings.file.preview', $file)"
+                                              :descargar="route('mi-espacio.findings.file', $file)" />
                             </li>
                         @endforeach
                     </ul>

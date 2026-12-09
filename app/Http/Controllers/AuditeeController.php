@@ -13,6 +13,7 @@ use App\Models\RegulationVersion;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use App\Services\AuditFindingService;
+use App\Support\FilePreview;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -330,6 +331,15 @@ class AuditeeController extends Controller
         abort_unless(Storage::disk('private')->exists($file->path), 404);
 
         return Storage::disk('private')->download($file->path, $file->original_name);
+    }
+
+    /** "Ver": lo abre en el navegador sin descargarlo. Lo ve quien puede descargarlo. */
+    public function previewFindingFile(Request $request, AuditFindingFile $file)
+    {
+        $this->authorizeFinding($request->user(), $file->submission->finding);
+        abort_unless(Storage::disk('private')->exists($file->path), 404);
+
+        return FilePreview::response($file->path, $file->original_name);
     }
 
     // Por extensión, no por tipo detectado: el servidor de producción ve los Word, Excel y PowerPoint

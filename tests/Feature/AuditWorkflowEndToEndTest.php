@@ -327,6 +327,9 @@ class AuditWorkflowEndToEndTest extends TestCase
 
         $this->actingAs($auditor)->get(route('auditorias.findings.index', ['tab' => 'evidencias']))
             ->assertSee('Revisar evidencia')->assertSee('bitacora.pdf');
+        // El detalle trae el enlace para ver la evidencia en otra pestaña, además del de descarga.
+        $evidencia = $this->actingAs($auditor)->get(route('auditorias.findings.index'))->viewData('payloads')[$menor->id]['evidencias'][0];
+        $this->assertStringEndsWith('/ver', $evidencia['ver']);
         $this->actingAs($auditor)->post(route('auditorias.findings.review', $menor), [
             'decision' => 'rechazar', 'comment' => 'Falta la lista de asistencia de la capacitación.',
         ]);
