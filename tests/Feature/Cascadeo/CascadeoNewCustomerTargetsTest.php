@@ -135,8 +135,35 @@ class CascadeoNewCustomerTargetsTest extends TestCase
         $this->assertSame(2800.0, $targets[4]);
         $this->assertSame(8500.0, $targets[12]);
 
-        // La zona sigue con su promedio plano
-        $this->assertSame(array_fill(1, 12, 2200.0), $this->targets($this->zona));
+        // La zona también va por camada (9 dic 2026), con el mismo detalle
+        $this->assertSame([1 => 700.0, 4 => 2800.0, 12 => 8500.0], array_intersect_key($this->targets($this->zona), [1 => 0, 4 => 0, 12 => 0]));
+    }
+
+    public function test_supervisors_by_cohort_without_inherited_clients_and_late_arrivals_take_the_zone_rate(): void
+    {
+        $lever = fn (OrgNode $node, int $m, array $rows) => \App\Cascadeo\Models\KpiLeverValue::create([
+            'org_node_id' => $node->id, 'lever_key' => \App\Cascadeo\Services\Levers::CLIENTES_NUEVOS, 'year' => 2026, 'month' => $m,
+            'summary' => ['clientes' => count($rows), 'litros' => array_sum(array_column($rows, 'litros'))], 'detail' => $rows, 'origin' => 'cubo',
+        ]);
+        // Zona: X entra en febrero (1,000 L) y Y en abril (3,000 L): ritmo (1,000 + 0 + 3,000) ÷ 3 × 1.10 = 1,466.67
+        $lever($this->zona, 2, [['cliente' => 'X', 'litros' => 1000]]);
+        $lever($this->zona, 3, [['cliente' => 'X', 'litros' => 1000]]);
+        $lever($this->zona, 4, [['cliente' => 'X', 'litros' => 1000], ['cliente' => 'Y', 'litros' => 3000]]);
+
+        // A recibe a X en junio (heredado: entró a la zona en febrero, no es camada de A) y gana a W en julio
+        $lever($this->supA, 6, [['cliente' => 'X', 'litros' => 500]]);
+        $lever($this->supA, 7, [['cliente' => 'X', 'litros' => 500], ['cliente' => 'W', 'litros' => 800]]);
+        $lever($this->supA, 8, [['cliente' => 'X', 'litros' => 500], ['cliente' => 'W', 'litros' => 900]]);
+        // B solo tiene detalle en septiembre: no tiene meses base y toma el ritmo de su zona
+        $lever($this->supB, 9, [['cliente' => 'V', 'litros' => 50]]);
+
+        $this->artisan('cascadeo:metas-nuevos', ['anio' => 2026])->expectsOutputToContain('ritmo de su zona')->assertSuccessful();
+
+        // A: camadas jun 0, jul 800, ago 0 → 266.67 × 1.10 = 293.33 L por mes × número de mes
+        $this->assertSame([1 => 300.0, 6 => 1800.0, 12 => 3500.0], array_intersect_key($this->targets($this->supA), [1 => 0, 6 => 0, 12 => 0]));
+        // B: 1,466.67 × mes, de julio (cuando tomó la ratio) en adelante
+        $this->assertSame([7 => 10300.0, 8 => 11700.0, 9 => 13200.0, 10 => 14700.0, 11 => 16100.0, 12 => 17600.0], $this->targets($this->supB));
+        $this->assertSame([1 => 1500.0, 12 => 17600.0], array_intersect_key($this->targets($this->zona), [1 => 0, 12 => 0]));
     }
 
     public function test_reruns_replace_their_own_targets_but_keep_captures_and_closed_months(): void

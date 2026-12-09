@@ -83,6 +83,11 @@ class CaptureRights
     /** ¿Valida algo? (admin, responsables del nivel validador o con permiso "valida") */
     public function isValidator(User $user): bool
     {
+        // Primero el acceso al Cascadeo: un nodo o permiso ligado no basta si ya no puede entrar
+        if (! $user->canAccessCascadeo()) {
+            return false;
+        }
+
         return $user->canManageCascadeo()
             || $user->orgNodes()->where('kind', config('cascadeo.captura.valida_nivel'))->exists()
             || $this->permissions($user, KpiCapturePermission::ROLE_VALIDATE)->isNotEmpty();
@@ -91,7 +96,7 @@ class CaptureRights
     public function canValidate(User $user, KpiResultSubmission $submission): bool
     {
         $node = $submission->node;
-        if (! $node || ! $user->cascadeoCompanies()->contains('id', $node->company_id)) {
+        if (! $node || ! $user->canAccessCascadeo() || ! $user->cascadeoCompanies()->contains('id', $node->company_id)) {
             return false;
         }
         if ($user->canManageCascadeo()) {

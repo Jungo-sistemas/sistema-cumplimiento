@@ -93,7 +93,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
             OrgNode::PROFILE_DIRECCION => [
                 'Garantizar el cumplimiento del resultado financiero comprometido' => [
                     ['utilidad_neta', 'Utilidad neta', 10, self::AUTO, '$194 M', ['Revisar costo financiero']],
-                    ['margen_contribucion', 'Margen de contribución', 5, self::AUTO, '≥ meta', ['Revisar descuentos autorizados', 'Revisar notas de crédito']],
+                    ['margen_contribucion', 'Margen de contribución', 5, self::AUTO, '≥ mes anterior', ['Revisar descuentos autorizados', 'Revisar notas de crédito']],
                     ['eficiencia_plan', 'Eficiencia dentro del plan', 5, self::AUTO, '16.12%', [
                         'Revisar y ajustar la mezcla de la R en conjunto con gerente de inventarios y gerentes regionales',
                         'Revisar eficiencia en plantas arriba de la teórica',
@@ -139,7 +139,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
             OrgNode::PROFILE_REGION => [
                 'Entregar el resultado financiero de la región' => [
                     ['utilidad_neta', 'Utilidad neta de la región', 20, self::AUTO, '$122.9 M (Región Centro)', []],
-                    ['margen_contribucion', 'Margen de contribución de la región', 7, self::AUTO, '≥ meta', [
+                    ['margen_contribucion', 'Margen de contribución de la región', 7, self::AUTO, '≥ mes anterior', [
                         'Descuentos (centavos/litro)', '% eficiencia', 'Mix de la región (crédito vs contado)',
                     ]],
                     ['proyecto_mdi_479', 'Calificación del proyecto MDI-479 (Comodatos)', 5, self::MANUAL, '100', self::PROYECTO],
@@ -168,7 +168,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
             OrgNode::PROFILE_REGION_ESTE => [
                 'Entregar el resultado financiero de la región' => [
                     ['utilidad_neta', 'Utilidad neta de la región', 20, self::AUTO, '$38.7 M (Región Este)', []],
-                    ['margen_contribucion', 'Margen de contribución de la región', 10, self::AUTO, '≥ meta', [
+                    ['margen_contribucion', 'Margen de contribución de la región', 10, self::AUTO, '≥ mes anterior', [
                         'Descuentos (centavos/litro)', '% eficiencia', 'Mix de la región (crédito vs contado)',
                     ]],
                 ],
@@ -195,7 +195,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
             OrgNode::PROFILE_REGION_SUR => [
                 'Entregar el resultado financiero de la región' => [
                     ['utilidad_neta', 'Utilidad neta de la región', 30, self::AUTO, '$32.4 M (Región Sur)', []],
-                    ['margen_contribucion', 'Margen de contribución de la región', 10, self::AUTO, '≥ meta', [
+                    ['margen_contribucion', 'Margen de contribución de la región', 10, self::AUTO, '≥ mes anterior', [
                         'Descuentos (centavos/litro)', '% eficiencia', 'Mix de la región (crédito vs contado)',
                     ]],
                 ],
@@ -221,7 +221,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
             OrgNode::PROFILE_ZONA => [
                 'Entregar el resultado de la zona' => [
                     ['utilidad_neta', 'Utilidad neta de la zona vs ppto', 30, self::AUTO, '≥ ppto', []],
-                    ['margen_contribucion', 'Margen de contribución de la zona', 10, self::AUTO, '≥ meta', [
+                    ['margen_contribucion', 'Margen de contribución de la zona', 10, self::AUTO, '≥ mes anterior', [
                         'Descuentos (centavos/litro)', '% eficiencia', 'Mix de la zona (crédito vs contado)',
                     ]],
                 ],
@@ -248,7 +248,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
             OrgNode::PROFILE_SUPERVISOR_ATQ => [
                 'Entregar el resultado de su ratio' => [
                     ['utilidad_neta', 'Utilidad neta de su ratio vs ppto', 30, self::AUTO, 'Por definir', []],
-                    ['margen_contribucion', 'Margen de contribución de su ratio', 10, self::AUTO, '≥ meta', ['Mix de la plaza (crédito vs contado)']],
+                    ['margen_contribucion', 'Margen de contribución de su ratio', 10, self::AUTO, '≥ mes anterior', ['Mix de la plaza (crédito vs contado)']],
                 ],
                 'Maximizar la venta de su ratio' => [
                     ['litros_vendidos', 'Venta de su ratio (litros) vs meta', 20, self::AUTO, 'Por definir', [
@@ -272,7 +272,7 @@ class CascadeoKpiCatalogSeeder extends Seeder
             OrgNode::PROFILE_SUPERVISOR_EC => [
                 'Entregar el resultado de su ratio' => [
                     ['utilidad_neta', 'Utilidad neta de su ratio vs ppto', 30, self::AUTO, 'Por definir', []],
-                    ['margen_contribucion', 'Margen de contribución de su ratio', 10, self::AUTO, '≥ meta', ['Mix de la plaza (crédito vs contado)']],
+                    ['margen_contribucion', 'Margen de contribución de su ratio', 10, self::AUTO, '≥ mes anterior', ['Mix de la plaza (crédito vs contado)']],
                 ],
                 'Maximizar la venta de su ratio' => [
                     ['litros_vendidos', 'Venta de su ratio (litros) vs meta', 20, self::AUTO, 'Por definir', [

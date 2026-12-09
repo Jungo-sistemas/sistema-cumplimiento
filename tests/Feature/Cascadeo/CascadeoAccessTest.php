@@ -156,6 +156,35 @@ class CascadeoAccessTest extends TestCase
         $this->assertFalse($admin->canManageCascadeo());
     }
 
+    public function test_admin_list_limits_which_admins_see_and_operate_cascadeo(): void
+    {
+        $listed     = $this->makeUser('admin', $this->mdi);
+        $unlisted   = $this->makeUser('admin', $this->mdi);
+        $groupAdmin =$this->makeUser('admin', $this->mdi, 'group');
+
+        // Todos tienen Objetivos (portal_modules vacío = todos los módulos); la lista decide
+        config(['cascadeo.admins' => [strtolower($listed->email)]]);
+
+        $this->actingAs($listed)->get(route('cascadeo.index'))->assertOk();
+        $this->assertTrue($listed->canManageCascadeo());
+
+        foreach ([$unlisted, $groupAdmin] as $admin) {
+            $this->actingAs($admin)->get(route('cascadeo.index'))->assertForbidden();
+            $this->assertFalse($admin->canManageCascadeo());
+            // Sin Cascadeo, Objetivos queda como en productivo ("Próximamente")
+            $this->actingAs($admin)->get(route('assets.index'))->assertOk()->assertDontSee(route('cascadeo.index'), false);
+        }
+
+        // La lista no aplica al superadmin ni al rol kpi
+        $this->actingAs($this->makeUser('superadmin', null, 'global'))->get(route('cascadeo.index'))->assertOk();
+        $this->actingAs($this->makeUser('kpi', $this->mdi))->get(route('cascadeo.index'))->assertOk();
+
+        // El correo se compara sin importar mayúsculas
+        config(['cascadeo.admins' => [strtolower($unlisted->email)]]);
+        $unlisted->update(['email' => strtoupper($unlisted->email)]);
+        $this->assertTrue($unlisted->fresh()->canManageCascadeo());
+    }
+
     public function test_kpi_user_only_sees_objetivos(): void
     {
         $kpi = $this->makeUser('kpi', $this->mdi);

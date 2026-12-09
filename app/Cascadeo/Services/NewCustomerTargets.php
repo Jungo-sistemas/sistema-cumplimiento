@@ -15,10 +15,11 @@ use RuntimeException;
  * Metas de "Litros de crédito de nuevos clientes" (cascadeo:metas-nuevos). No hay fuente oficial,
  * así que se calculan con lo vendido (regla provisional, KPIs/PROVISIONALES.md 2.3 y 2.4):
  *
- *   supervisor y zona   promedio del real de los meses base (por omisión feb–ago) + un incremento
- *                       (10 %), redondeado a cientos; la misma meta en todos los meses que se cargan.
- *                       Solo cuentan los meses base con resultado (un supervisor que llegó en julio
- *                       promedia julio y agosto). --meta=clave=litros fija la de un nodo.
+ *   supervisor y zona   por camada (9 dic 2026), como región y dirección, con el detalle de clientes
+ *                       nuevos del nodo; el mes de entrada de cada cliente es el de las zonas. Un
+ *                       supervisor sin meses base (llegó después) toma el ritmo de su zona. Sin
+ *                       detalle de clientes: promedio del real de los meses base + incremento, la
+ *                       misma meta todos los meses. --meta=clave=litros fija una meta plana.
  *   región y dirección  por camada (13 nov 2026): ritmo × número de mes, con ritmo = litros promedio
  *                       que trae la camada de clientes nuevos de un mes base (sus zonas) + incremento.
  *                       Sin detalle de clientes, la suma de las metas de sus zonas.
@@ -63,28 +64,68 @@ class NewCustomerTargets
         $entries = [];
         $zoneMeta = []; // zona => mes => meta vigente (la que se escribe o la que se conserva)
 
-        // 1) Supervisores y zonas: promedio de los meses base + incremento
-        foreach ($nodes->whereIn('kind', [OrgNode::KIND_SUPERVISOR, OrgNode::KIND_ZONA]) as $node) {
-            $real = $this->monthlyResults($node, $kpi, $year, $base);
-            $key  = (string) $node->external_key;
-            $meta = isset($fixed[$key])
-                ? round($fixed[$key], 2)
-                : ($real ? round(array_sum($real) / count($real) * (1 + $increase / 100), -2) : null);
+        // 1) Zonas y supervisores (zonas primero: un supervisor sin meses base toma el ritmo de su zona).
+        //    Por camada (9 dic 2026), igual que región y dirección, si el nodo tiene el detalle de
+        //    clientes nuevos del cubo: la meta plana iba contra "nuevo todo el año" (bajísima en
+        //    ene–may, arriba de 400 % en sep–nov). El mes de entrada de cada cliente es el de la zona,
+        //    para que a quien recibe una ratio a medio año no le cuenten como camada los que heredó.
+        //    Sin detalle, el promedio plano de antes. --meta fija una meta plana para el nodo.
+        $entry     = $this->entryMonths($nodes->where('kind', OrgNode::KIND_ZONA)->pluck('id')->all(), $year);
+        $zoneRates = [];
+        foreach ($nodes->whereIn('kind', [OrgNode::KIND_ZONA, OrgNode::KIND_SUPERVISOR])->sortBy(fn (OrgNode $n) => $n->kind === OrgNode::KIND_ZONA ? 0 : 1) as $node) {
+            $key     = (string) $node->external_key;
+            $cohorts = isset($fixed[$key]) ? [] : $this->cohorts([$node->id], $year, $entry);
+            $inBase  = array_intersect_key($cohorts, array_flip($base));
+            $rate    = $inBase ? array_sum($inBase) / count($inBase) * (1 + $increase / 100) : null;
+            $inherit = false;
+            if ($cohorts && ! $inBase && $node->kind === OrgNode::KIND_SUPERVISOR && isset($zoneRates[$node->parent_id])) {
+                $rate    = $zoneRates[$node->parent_id];   // llegó después de los meses base
+                $inherit = true;
+            }
+            if ($node->kind === OrgNode::KIND_ZONA && $rate !== null) {
+                $zoneRates[$node->id] = $rate;
+            }
 
-            $row = ['node' => $node, 'base' => $real, 'average' => $real ? array_sum($real) / count($real) : null, 'meta' => $meta, 'fixed' => isset($fixed[$key]), 'months' => []];
+            if ($cohorts) {
+                $row = ['node' => $node, 'base' => $inBase, 'average' => $inBase ? array_sum($inBase) / count($inBase) : null, 'meta' => null,
+                    'fixed' => false, 'months' => [], 'by_month' => [], 'cohort_rate' => $rate ?? 0.0, 'inherited' => $inherit];
+            } else {
+                $real = $this->monthlyResults($node, $kpi, $year, $base);
+                $meta = isset($fixed[$key])
+                    ? round($fixed[$key], 2)
+                    : ($real ? round(array_sum($real) / count($real) * (1 + $increase / 100), -2) : null);
+                $row  = ['node' => $node, 'base' => $real, 'average' => $real ? array_sum($real) / count($real) : null, 'meta' => $meta, 'fixed' => isset($fixed[$key]), 'months' => []];
+            }
 
             foreach ($months as $m) {
-                $status = $meta === null ? null : $this->status($node, $kpi, $year, $m);
+                $meta = $cohorts ? ($rate ? round($rate * $m, -2) : 0.0) : $row['meta'];
+                if ($meta === null) {
+                    continue;
+                }
+                $status = $this->status($node, $kpi, $year, $m);
                 if ($status === null) {
                     continue;
                 }
+                if ($meta <= 0) {
+                    // Sin clientes nuevos en los meses base: sin meta (se quita la de una corrida anterior)
+                    if ($status === self::OK) {
+                        $entries[] = ['type' => 'meta', 'year' => $year, 'month' => $m, 'week' => 0, 'node_id' => $node->id, 'definition_id' => $kpi, 'value' => null];
+                    }
+                    continue;
+                }
                 $row['months'][$m] = $status;
+                if ($cohorts) {
+                    $row['by_month'][$m] = $meta;
+                }
                 if ($status === self::OK) {
                     $entries[] = $this->entry($node, $kpi, $year, $m, $meta);
                 }
                 if ($node->kind === OrgNode::KIND_ZONA) {
                     $zoneMeta[$node->id][$m] = $status === self::OK ? $meta : $this->currentTarget($node, $kpi, $year, $m);
                 }
+            }
+            if ($cohorts) {
+                $row['meta'] = $row['by_month'] ? max($row['by_month']) : null;
             }
             $rows[] = $row;
         }
@@ -122,7 +163,7 @@ class NewCustomerTargets
         }
 
         $run = KpiImportRun::create([
-            'file_name' => sprintf('%s %d (promedio %s + %s %%, solo crédito; región y dirección por camada)', self::RUN_PREFIX, $year, self::range($base), rtrim(rtrim(number_format($increase, 2), '0'), '.')),
+            'file_name' => sprintf('%s %d (promedio %s + %s %%, solo crédito; por camada)', self::RUN_PREFIX, $year, self::range($base), rtrim(rtrim(number_format($increase, 2), '0'), '.')),
             'origin'    => KpiTarget::ORIGIN_MANUAL,
             'user_id'   => $user?->id,
             'dry_run'   => $dryRun,
@@ -147,10 +188,31 @@ class NewCustomerTargets
      * @param  array<int, int>  $zoneIds
      * @return array<int, float> mes => litros de la camada (solo meses con cubo cargado)
      */
-    private function cohorts(array $zoneIds, int $year): array
+    private function cohorts(array $zoneIds, int $year, ?array $entry = null): array
+    {
+        $byMonth = $this->clientsByMonth($zoneIds, $year);
+        $own     = $this->entryMonths($zoneIds, $year);
+        $entry ??= $own;
+
+        $cohorts = [];
+        foreach ($byMonth as $m => $clients) {
+            $cohorts[$m] = 0.0;
+            foreach ($clients as $client => $liters) {
+                // Mes de entrada: el de las zonas; si la zona no lo trae, el primero en este nodo
+                if (($entry[$client] ?? $own[$client]) === $m) {
+                    $cohorts[$m] += $liters;
+                }
+            }
+        }
+
+        return $cohorts;
+    }
+
+    /** @return array<int, array<string, float>> mes => cliente => litros, del detalle de la palanca de clientes nuevos */
+    private function clientsByMonth(array $nodeIds, int $year): array
     {
         $byMonth = [];
-        foreach (KpiLeverValue::whereIn('org_node_id', $zoneIds)->where(['lever_key' => Levers::CLIENTES_NUEVOS, 'year' => $year])->get() as $lever) {
+        foreach (KpiLeverValue::whereIn('org_node_id', $nodeIds)->where(['lever_key' => Levers::CLIENTES_NUEVOS, 'year' => $year])->get() as $lever) {
             $byMonth[$lever->month] ??= [];
             foreach ($lever->detail ?? [] as $r) {
                 $byMonth[$lever->month][$r['cliente']] = ($byMonth[$lever->month][$r['cliente']] ?? 0) + (float) ($r['litros'] ?? 0);
@@ -158,19 +220,20 @@ class NewCustomerTargets
         }
         ksort($byMonth);
 
-        $seen    = [];
-        $cohorts = [];
-        foreach ($byMonth as $m => $clients) {
-            $cohorts[$m] = 0.0;
-            foreach ($clients as $client => $liters) {
-                if (! isset($seen[$client])) {
-                    $seen[$client] = $m;
-                    $cohorts[$m] += $liters;
-                }
+        return $byMonth;
+    }
+
+    /** @return array<string, int> cliente => primer mes en que aparece en esos nodos */
+    private function entryMonths(array $nodeIds, int $year): array
+    {
+        $entry = [];
+        foreach ($this->clientsByMonth($nodeIds, $year) as $m => $clients) {
+            foreach (array_keys($clients) as $client) {
+                $entry[$client] ??= $m;
             }
         }
 
-        return $cohorts;
+        return $entry;
     }
 
     /** @return array<int, float> mes => real del último corte, solo meses con resultado */

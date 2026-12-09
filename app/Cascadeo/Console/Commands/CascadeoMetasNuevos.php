@@ -93,7 +93,8 @@ class CascadeoMetasNuevos extends Command
                     $notes->prepend("suma de {$r['sum_of']} zona(s)");
                 }
                 if (isset($r['cohort_rate'])) {
-                    $notes->prepend('por camada: ' . number_format($r['cohort_rate'], 0) . ' L nuevos por mes × número de mes');
+                    $notes->prepend('por camada: ' . number_format($r['cohort_rate'], 0) . ' L nuevos por mes × número de mes'
+                        . (! empty($r['inherited']) ? ' (ritmo de su zona: llegó después de los meses base)' : ''));
                 }
 
                 return [
@@ -101,8 +102,13 @@ class CascadeoMetasNuevos extends Command
                     $r['node']->external_key,
                     $r['base'] ? collect($r['base'])->map(fn ($v, $m) => $mes($m) . ' ' . number_format($v, 0))->implode(' · ') : '—',
                     $r['average'] !== null ? number_format($r['average'], 0) : '—',
-                    isset($r['cohort_rate']) ? 'ene ' . number_format($r['by_month'][1] ?? 0, 0) . ' → dic ' . number_format($r['by_month'][12] ?? $r['meta'], 0)
-                        : ($r['meta'] !== null ? number_format($r['meta'], 0) : 'sin meta (no tiene real en los meses base)'),
+                    match (true) {
+                        isset($r['cohort_rate']) && ! empty($r['by_month']) => $mes((int) array_key_first($r['by_month'])) . ' ' . number_format(reset($r['by_month']), 0)
+                            . ' → ' . $mes((int) array_key_last($r['by_month'])) . ' ' . number_format(end($r['by_month']), 0),
+                        isset($r['cohort_rate'])                             => 'sin meta (sin clientes nuevos en los meses base)',
+                        $r['meta'] !== null                                  => number_format($r['meta'], 0),
+                        default                                              => 'sin meta (no tiene real en los meses base)',
+                    },
                     collect($r['months'])->filter(fn ($s) => $s === NewCustomerTargets::OK)->keys()->map($mes)->implode(', ') ?: '—',
                     $notes->implode('; '),
                 ];

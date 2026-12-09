@@ -39,7 +39,7 @@ use RuntimeException;
  */
 class SupervisorProfitImporter
 {
-    public function __construct(private KpiValueWriter $writer) {}
+    public function __construct(private KpiValueWriter $writer, private PreviousMonthTargets $previous) {}
 
     /**
      * @param array<int, string>|null $onlyMonths meses a cargar (AAAA-MM); null = todos los del JSON
@@ -158,6 +158,10 @@ class SupervisorProfitImporter
 
         if (! $dryRun && $entries) {
             $this->writer->save($entries, KpiTarget::ORIGIN_CUBO, $user, $run);
+            // Sin meta de margen en el JSON: se vuelve a poner la del mes anterior (PreviousMonthTargets)
+            foreach (collect($months)->groupBy(fn ($p) => $p[0]) as $y => $periods) {
+                $this->previous->apply((int) $y, $periods->pluck(1)->all(), $user);
+            }
         }
 
         return [

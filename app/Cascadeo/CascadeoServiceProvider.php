@@ -66,13 +66,17 @@ class CascadeoServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([
+                Console\Commands\CascadeoAcceso::class,
                 Console\Commands\CascadeoCaptura::class,
                 Console\Commands\CascadeoCubo::class,
+                Console\Commands\CascadeoExportarDatos::class,
                 Console\Commands\CascadeoFinanzas::class,
+                Console\Commands\CascadeoImportarDatos::class,
                 Console\Commands\CascadeoImport::class,
                 Console\Commands\CascadeoKpiDetalle::class,
                 Console\Commands\CascadeoMetasContado::class,
                 Console\Commands\CascadeoMetasCredito::class,
+                Console\Commands\CascadeoMetasMesAnterior::class,
                 Console\Commands\CascadeoMetasNuevos::class,
                 Console\Commands\CascadeoOrganigrama::class,
                 Console\Commands\CascadeoPermisos::class,

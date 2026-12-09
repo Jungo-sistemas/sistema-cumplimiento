@@ -37,6 +37,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Admins del Cascadeo
+    |--------------------------------------------------------------------------
+    |
+    | Correos, separados por comas, de los admins que ven el Cascadeo completo y
+    | lo operan (captura, cierre de mes, Cargas). Vacío = cualquier admin de la
+    | empresa con el módulo Objetivos, como antes (así están local y las pruebas).
+    | En producción conviene llenarla: un admin de grupo con portal_modules
+    | vacío tiene todos los módulos, Objetivos incluido. No aplica al superadmin.
+    |
+    */
+
+    'admins' => array_values(array_filter(array_map(
+        fn ($email) => strtolower(trim($email)),
+        explode(',', (string) env('CASCADEO_ADMINS', ''))
+    ))),
+
+    /*
+    |--------------------------------------------------------------------------
     | Zonas medidas (piloto)
     |--------------------------------------------------------------------------
     |
@@ -247,6 +265,15 @@ return [
     */
 
     'kpis_techo' => ['cartera_vencida_60'],
+
+    /*
+    | KPIs sin meta oficial que se comparan contra el real del mes anterior del
+    | mismo nodo (App\Cascadeo\Services\PreviousMonthTargets). Margen de
+    | contribución: Finanzas no tiene presupuesto de margen por zona ni por
+    | supervisor (decisión del 9 dic 2026). Una meta a mano o de Finanzas manda.
+    */
+
+    'kpis_meta_mes_anterior' => ['margen_contribucion'],
 
     /*
     |--------------------------------------------------------------------------

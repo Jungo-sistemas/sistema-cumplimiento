@@ -19,10 +19,9 @@ trait HasCascadeo
     }
 
     /**
-     * Acceso al Cascadeo (sección de Objetivos): superadmin siempre; admin y rol kpi solo si
-     * pueden ver alguna de las empresas habilitadas en config/cascadeo.php. El admin además
-     * necesita tener asignado el módulo Objetivos del portal (App\Support\PortalModules); el rol
-     * kpi no, porque Objetivos es lo único que ve.
+     * Acceso al Cascadeo (sección de Objetivos): superadmin siempre; admin del Cascadeo y rol kpi
+     * solo si pueden ver alguna de las empresas habilitadas en config/cascadeo.php. El rol kpi no
+     * necesita el módulo Objetivos asignado, porque Objetivos es lo único que ve.
      */
     public function canAccessCascadeo(): bool
     {
@@ -34,7 +33,7 @@ trait HasCascadeo
             return true;
         }
 
-        if (! $this->isKpi() && ! ($this->isAdmin() && $this->canEnterPortalModule('objetivos'))) {
+        if (! $this->isKpi() && ! $this->isCascadeoAdmin()) {
             return false;
         }
 
@@ -42,13 +41,28 @@ trait HasCascadeo
     }
 
     /**
-     * Captura de metas y resultados y cierre de mes: solo el admin de la empresa con Objetivos (no
-     * el superadmin, que se reserva para lo que afecta a todas las empresas).
+     * Captura de metas y resultados y cierre de mes: solo el admin del Cascadeo (no el superadmin,
+     * que se reserva para lo que afecta a todas las empresas).
      */
     public function canManageCascadeo(): bool
     {
-        return config('cascadeo.enabled') && $this->role?->slug === 'admin'
-            && $this->canEnterPortalModule('objetivos') && $this->cascadeoCompanies()->isNotEmpty();
+        return config('cascadeo.enabled') && $this->isCascadeoAdmin() && $this->cascadeoCompanies()->isNotEmpty();
+    }
+
+    /**
+     * Admin del Cascadeo: rol admin con el módulo Objetivos del portal (App\Support\PortalModules)
+     * y, si cascadeo.admins trae correos (CASCADEO_ADMINS), que el suyo esté en la lista. Sin lista,
+     * cualquier admin con Objetivos, como antes.
+     */
+    public function isCascadeoAdmin(): bool
+    {
+        if ($this->role?->slug !== 'admin' || ! $this->canEnterPortalModule('objetivos')) {
+            return false;
+        }
+
+        $admins = config('cascadeo.admins', []);
+
+        return $admins === [] || in_array(strtolower(trim((string) $this->email)), $admins, true);
     }
 
     /** Empresas con el Cascadeo habilitado (config/cascadeo.php) a las que el usuario tiene acceso. */

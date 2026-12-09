@@ -64,7 +64,7 @@ class FinanzasLoader
     private array $notes   = [];
     private array $definitionIds = [];
 
-    public function __construct(private KpiValueWriter $writer) {}
+    public function __construct(private KpiValueWriter $writer, private PreviousMonthTargets $previous) {}
 
     /** @return array{run: KpiImportRun, files: array<string, ?string>, values: array<int, array>, notes: array<int, string>} */
     public function load(int $year, int $month, ?User $user = null, bool $dryRun = false): array
@@ -132,6 +132,8 @@ class FinanzasLoader
 
         if (! $dryRun) {
             $this->writer->save($entries, KpiTarget::ORIGIN_CUBO, $user, $run);
+            // El margen no tiene meta: se compara contra el mes anterior (este mes y el siguiente)
+            $this->previous->apply($year, [$month], $user);
             foreach ($this->levers as [$node, $key, $summary]) {
                 KpiLeverValue::updateOrCreate(
                     ['org_node_id' => $node->id, 'lever_key' => $key, 'year' => $year, 'month' => $month],
