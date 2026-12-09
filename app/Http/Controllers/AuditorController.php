@@ -12,6 +12,7 @@ use App\Services\AuditCalendarService;
 use App\Services\AuditChecklistService;
 use App\Services\AuditFindingService;
 use App\Services\ChecklistAnnexes;
+use App\Support\FilePreview;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -430,6 +431,7 @@ class AuditorController extends Controller
             'id'   => $file->id,
             'name' => $file->original_name,
             'url'  => route('auditorias.support.download', $file),
+            'ver'  => FilePreview::canPreview($file->original_name) ? route('auditorias.support.preview', $file) : null,
         ]);
     }
 
@@ -448,6 +450,15 @@ class AuditorController extends Controller
         abort_unless(Storage::disk('private')->exists($file->path), 404);
 
         return Storage::disk('private')->download($file->path, $file->original_name);
+    }
+
+    /** "Ver": lo abre en el navegador sin descargarlo. Lo ve quien puede descargarlo. */
+    public function previewSupport(Request $request, AuditChecklistFile $file)
+    {
+        abort_unless($file->item->audit->isVisibleToAuditor($request->user()), 403);
+        abort_unless(Storage::disk('private')->exists($file->path), 404);
+
+        return FilePreview::response($file->path, $file->original_name);
     }
 
     // ------------------------------------------------------------------ Resultado
@@ -562,7 +573,7 @@ class AuditorController extends Controller
             'codigo'      => $this->findingCode($finding),
             'titulo'      => $finding->point,
             'descripcion' => $finding->description,
-            'criterio'    => $finding->checklistItem?->text,
+            'criterio'    => $finding->checklistItem?->label(),
             'proceso'     => trim(($finding->audit->regulation?->code ? $finding->audit->regulation->code . ' — ' : '') . ($finding->audit->regulation?->name ?? '')),
             'empresa'     => $this->companyName($finding->audit),
             'responsable' => $finding->responsible?->name ?? '—',
@@ -595,6 +606,7 @@ class AuditorController extends Controller
         return $submission->files->map(fn ($file) => [
             'name' => $file->original_name,
             'url'  => route('mi-espacio.findings.file', $file),
+            'ver'  => FilePreview::canPreview($file->original_name) ? route('mi-espacio.findings.file.preview', $file) : null,
         ])->values()->all();
     }
 

@@ -13,6 +13,7 @@ use App\Models\RegulationVersion;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use App\Services\AuditFindingService;
+use App\Support\FilePreview;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -253,7 +254,7 @@ class AuditeeController extends Controller
     {
         $this->authorizeFinding($request->user(), $finding);
 
-        $finding->load(['audit.regulation.publishedVersion', 'audit.company', 'audit.auditor:id,name,email', 'responsible:id,name', 'submissions.files', 'submissions.user:id,name', 'events.user:id,name']);
+        $finding->load(['audit.regulation.publishedVersion', 'audit.company', 'audit.auditor:id,name,email', 'responsible:id,name', 'submissions.files', 'submissions.user:id,name', 'events.user:id,name', 'checklistItem']);
         $isResponsible = $finding->responsible_id === $request->user()->id;
 
         return view('mi-espacio.finding', [
@@ -282,13 +283,13 @@ class AuditeeController extends Controller
             'root_cause' => ['required', 'string', 'max:5000'],
             'actions'    => ['required', 'string', 'max:5000'],
             'files'      => ['nullable', 'array', 'max:' . AuditFinding::MAX_FILES],
-            'files.*'    => ['file', 'max:20480', 'mimes:' . self::EVIDENCE_MIMES],
+            'files.*'    => ['file', 'max:20480', 'extensions:' . self::EVIDENCE_EXTENSIONS],
         ], [
             'root_cause.required' => 'Escribe la causa raíz: por qué pasó, no solo qué pasó.',
             'actions.required'    => 'Escribe las acciones para corregirlo.',
             'files.max'           => 'Puedes adjuntar como máximo ' . AuditFinding::MAX_FILES . ' archivos.',
             'files.*.max'         => 'Cada archivo puede pesar como máximo 20 MB.',
-            'files.*.mimes'       => 'Formato no permitido. Usa PDF, Word, Excel, PowerPoint o imagen (JPG, PNG, HEIC).',
+            'files.*.extensions'  => 'Formato no permitido. Usa PDF, Word, Excel, PowerPoint o imagen (JPG, PNG, HEIC).',
         ]);
 
         $service->submitRootCause($finding, $user, $data['root_cause'], $data['actions'], $data['files'] ?? []);
@@ -309,13 +310,13 @@ class AuditeeController extends Controller
 
         $data = $request->validate([
             'files'   => ['required', 'array', 'min:1', 'max:' . AuditFinding::MAX_FILES],
-            'files.*' => ['file', 'max:20480', 'mimes:' . self::EVIDENCE_MIMES],
+            'files.*' => ['file', 'max:20480', 'extensions:' . self::EVIDENCE_EXTENSIONS],
             'comment' => ['nullable', 'string', 'max:2000'],
         ], [
             'files.required' => 'Agrega al menos un archivo de evidencia.',
             'files.max'      => 'Puedes subir como máximo ' . AuditFinding::MAX_FILES . ' archivos.',
             'files.*.max'    => 'Cada archivo puede pesar como máximo 20 MB.',
-            'files.*.mimes'  => 'Formato no permitido. Usa PDF, Word, Excel, PowerPoint o imagen (JPG, PNG, HEIC).',
+            'files.*.extensions' => 'Formato no permitido. Usa PDF, Word, Excel, PowerPoint o imagen (JPG, PNG, HEIC).',
         ]);
 
         $service->submitEvidence($finding, $user, $data['files'], $data['comment'] ?? null);
@@ -332,7 +333,18 @@ class AuditeeController extends Controller
         return Storage::disk('private')->download($file->path, $file->original_name);
     }
 
-    private const EVIDENCE_MIMES = 'pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,png,webp,heic,heif';
+    /** "Ver": lo abre en el navegador sin descargarlo. Lo ve quien puede descargarlo. */
+    public function previewFindingFile(Request $request, AuditFindingFile $file)
+    {
+        $this->authorizeFinding($request->user(), $file->submission->finding);
+        abort_unless(Storage::disk('private')->exists($file->path), 404);
+
+        return FilePreview::response($file->path, $file->original_name);
+    }
+
+    // Por extensión, no por tipo detectado: el servidor de producción ve los Word, Excel y PowerPoint
+    // como ZIP (igual que en Procesos e Inversiones).
+    private const EVIDENCE_EXTENSIONS = 'pdf,doc,docx,xls,xlsx,ppt,pptx,jpg,jpeg,jfif,png,webp,heic,heif';
 
     /**
      * Ve el hallazgo su responsable, el auditor de la auditoría, cualquiera de sus auditados, los
