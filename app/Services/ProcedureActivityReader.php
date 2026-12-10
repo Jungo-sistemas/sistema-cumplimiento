@@ -210,8 +210,10 @@ class ProcedureActivityReader
      */
     private static function cleanLines(array $pages): array
     {
+        // mb_scrub cambia por "?" los bytes que no son UTF-8 válido (los deja así alguna fuente del PDF):
+        // con ellos, las expresiones con /u regresan false y el lector se rompía.
         $split = array_map(fn ($text) => array_values(array_filter(
-            array_map(fn ($line) => trim(preg_replace('/[\t ]+/u', ' ', $line)), preg_split('/\R/u', $text)),
+            array_map(fn ($line) => trim(preg_replace('/[\t ]+/u', ' ', $line)), preg_split('/\R/u', mb_scrub($text, 'UTF-8'))),
             fn ($line) => $line !== ''
         )), $pages);
 

@@ -29,13 +29,15 @@ class ProcedureDocumentReader
 
         try {
             $pages = array_map(fn ($page) => $page->getText(), (new Parser())->parseContent($pdf)->getPages());
+
+            // También dentro del try: si un documento raro rompe al lector, queda la pregunta fija y no un error 500.
+            return ProcedureActivityReader::steps($pages);
         } catch (\Throwable $e) {
             Log::warning('ProcedureDocumentReader: no se pudo leer el PDF del proceso', ['version' => $version->id, 'error' => $e->getMessage()]);
 
             return [];
         }
 
-        return ProcedureActivityReader::steps($pages);
     }
 
     /** El contenido del PDF de la versión: el archivo si es PDF; si es Word, su conversión. */

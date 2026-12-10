@@ -212,6 +212,17 @@ class ProcedureActivityReaderTest extends TestCase
         $this->assertSame([['Aplica a: piezas impresas.'], ['Aplica a: piezas impresas.', 'Aplica a: solo eventos.']], array_column($steps, 'encabezado'));
     }
 
+    public function test_bytes_que_no_son_utf8_no_rompen_la_lectura(): void
+    {
+        // "\xF3" es una "ó" que no viene en UTF-8 (así la dejan algunas fuentes del PDF): sale "?" y el paso se lee.
+        $steps = ProcedureActivityReader::steps(["Descripción del proceso / Actividades\n"
+            . "Paso 1. Recepci\xF3n del carro\n"
+            . "Responsable: Jefe de patio\n"
+            . "Qué: Recibe el carro.\n"]);
+
+        $this->assertSame(['Recepci?n del carro', 'Jefe de patio', 'Recibe el carro.'], [$steps[0]['titulo'], $steps[0]['responsable'], $steps[0]['que']]);
+    }
+
     public function test_sin_pasos_no_regresa_nada(): void
     {
         $this->assertSame([], ProcedureActivityReader::steps([]));
