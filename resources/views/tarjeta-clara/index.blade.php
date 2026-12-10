@@ -12,6 +12,10 @@
         $moneyFull = fn ($n) => '$' . number_format((float) $n, 2);
         $pct = fn ($n) => $n === null ? '—' : number_format($n, 1) . '%';
         $hasFilters = collect($filters)->filter()->isNotEmpty();
+        $today = \Carbon\CarbonImmutable::now(config('services.clara.timezone', 'America/Mexico_City'))->toDateString();
+        // Encabezado ordenable (clic: ascendente / descendente). Ver el script data-clara-sort al final.
+        $sortTh = 'cursor-pointer select-none whitespace-nowrap hover:text-gray-700';
+        $sortIcon = '<span data-sort-icon class="ml-1 text-gray-300">↕</span>';
         $statusPill = [
             'authorized'   => 'bg-green-50 text-green-700',
             'rejected'     => 'bg-red-50 text-red-700',
@@ -463,13 +467,13 @@
 
         <label class="text-xs font-medium text-gray-600">
             Desde
-            <input type="date" name="desde" value="{{ $filters['desde'] }}" min="{{ $options['from'] }}" max="{{ $options['to'] }}"
+            <input type="date" name="desde" value="{{ $filters['desde'] }}" min="{{ $options['from'] }}" max="{{ $today }}"
                    onchange="this.form.submit()" class="mt-1 w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand">
         </label>
 
         <label class="text-xs font-medium text-gray-600">
             Hasta
-            <input type="date" name="hasta" value="{{ $filters['hasta'] }}" min="{{ $options['from'] }}" max="{{ $options['to'] }}"
+            <input type="date" name="hasta" value="{{ $filters['hasta'] }}" min="{{ $options['from'] }}" max="{{ $today }}"
                    onchange="this.form.submit()" class="mt-1 w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand">
         </label>
 
@@ -616,13 +620,13 @@
                 <table class="w-full text-sm">
                     <thead class="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
                         <tr>
-                            <th class="px-5 py-3">Titular</th>
-                            <th class="px-5 py-3">Empresa</th>
-                            <th class="px-5 py-3">Grupo</th>
-                            <th class="px-5 py-3 text-right">Monto</th>
-                            <th class="px-5 py-3 text-right">Prom. mensual</th>
-                            <th class="px-5 py-3 text-right"># Trans.</th>
-                            <th class="px-5 py-3 text-right">Con factura</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Titular{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Empresa{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Grupo{!! $sortIcon !!}</th>
+                            <th data-sort="number" class="px-5 py-3 text-right {{ $sortTh }}">Monto{!! $sortIcon !!}</th>
+                            <th data-sort="number" class="px-5 py-3 text-right {{ $sortTh }}">Prom. mensual{!! $sortIcon !!}</th>
+                            <th data-sort="number" class="px-5 py-3 text-right {{ $sortTh }}"># Trans.{!! $sortIcon !!}</th>
+                            <th data-sort="number" class="px-5 py-3 text-right {{ $sortTh }}">Con factura{!! $sortIcon !!}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
@@ -637,10 +641,10 @@
                                 </td>
                                 <td class="px-5 py-3 text-gray-600">{{ $person['company'] }}</td>
                                 <td class="px-5 py-3 text-gray-600">{{ $person['group'] }}</td>
-                                <td class="px-5 py-3 text-right font-semibold text-gray-900">{{ $money($person['total']) }}</td>
-                                <td class="px-5 py-3 text-right text-gray-600">{{ $money($person['monthly']) }}</td>
-                                <td class="px-5 py-3 text-right text-gray-600">{{ number_format($person['count']) }}</td>
-                                <td class="px-5 py-3 text-right">
+                                <td data-sort-value="{{ $person['total'] }}" class="px-5 py-3 text-right font-semibold text-gray-900">{{ $money($person['total']) }}</td>
+                                <td data-sort-value="{{ $person['monthly'] }}" class="px-5 py-3 text-right text-gray-600">{{ $money($person['monthly']) }}</td>
+                                <td data-sort-value="{{ $person['count'] }}" class="px-5 py-3 text-right text-gray-600">{{ number_format($person['count']) }}</td>
+                                <td data-sort-value="{{ $person['fiscal_pct'] ?? -1 }}" class="px-5 py-3 text-right">
                                     <span @class([
                                         'rounded-full px-2.5 py-0.5 text-xs font-semibold',
                                         'bg-green-50 text-green-700' => $person['fiscal_pct'] >= 80,
@@ -660,23 +664,23 @@
                 <table class="mt-2 w-full text-sm">
                     <thead class="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
                         <tr>
-                            <th class="px-5 py-3">Fecha</th>
-                            <th class="px-5 py-3">Titular</th>
-                            <th class="px-5 py-3">Empresa</th>
-                            <th class="px-5 py-3">Comercio</th>
-                            <th class="px-5 py-3">Categoría</th>
-                            <th class="px-5 py-3 text-right">Monto</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Fecha{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Titular{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Empresa{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Comercio{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Categoría{!! $sortIcon !!}</th>
+                            <th data-sort="number" class="px-5 py-3 text-right {{ $sortTh }}">Monto{!! $sortIcon !!}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @forelse($report['unverified'] as $row)
                             <tr class="hover:bg-gray-50">
-                                <td class="whitespace-nowrap px-5 py-3 text-gray-600">{{ $date($row['operation_date']) }}</td>
+                                <td data-sort-value="{{ $row['operation_date'] }}" class="whitespace-nowrap px-5 py-3 text-gray-600">{{ $date($row['operation_date']) }}</td>
                                 <td class="px-5 py-3 font-medium text-gray-900">{{ $row['holder_name'] }}</td>
                                 <td class="px-5 py-3 text-gray-600">{{ $row['company'] }}</td>
                                 <td class="px-5 py-3 text-gray-600">{{ $row['merchant'] }}</td>
                                 <td class="px-5 py-3 text-gray-600">{{ $row['category'] }}</td>
-                                <td class="px-5 py-3 text-right font-semibold text-gray-900">{{ $moneyFull($row['amount_mxn']) }}</td>
+                                <td data-sort-value="{{ $row['amount_mxn'] }}" class="px-5 py-3 text-right font-semibold text-gray-900">{{ $moneyFull($row['amount_mxn']) }}</td>
                             </tr>
                         @empty
                             <tr><td colspan="6" class="px-5 py-8 text-center text-gray-500">Todo el gasto de este filtro tiene factura.</td></tr>
@@ -690,30 +694,29 @@
                 <table class="w-full text-sm">
                     <thead class="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
                         <tr>
-                            <th class="px-5 py-3">Fecha</th>
-                            <th class="px-5 py-3">Titular</th>
-                            <th class="px-5 py-3">Comercio</th>
-                            <th class="px-5 py-3">Tarjeta</th>
-                            <th class="px-5 py-3 text-right">Monto</th>
-                            <th class="px-5 py-3">Estado</th>
-                            <th class="px-5 py-3">Aprobación</th>
-                            <th class="px-5 py-3 text-center">Factura</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Fecha{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Titular{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Empresa{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Comercio{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Tarjeta{!! $sortIcon !!}</th>
+                            <th data-sort="number" class="px-5 py-3 text-right {{ $sortTh }}">Monto{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Estado{!! $sortIcon !!}</th>
+                            <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Aprobación{!! $sortIcon !!}</th>
+                            <th data-sort="number" class="px-5 py-3 text-center {{ $sortTh }}">Factura{!! $sortIcon !!}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @foreach($report['latest'] as $row)
                             <tr class="hover:bg-gray-50">
-                                <td class="whitespace-nowrap px-5 py-3 text-gray-600">{{ $date($row['operation_date']) }}</td>
-                                <td class="px-5 py-3">
-                                    <div class="font-medium text-gray-900">{{ $row['holder_name'] }}</div>
-                                    <div class="text-xs text-gray-500">{{ $row['company'] }}</div>
-                                </td>
-                                <td class="px-5 py-3">
+                                <td data-sort-value="{{ $row['operation_date'] }}" class="whitespace-nowrap px-5 py-3 text-gray-600">{{ $date($row['operation_date']) }}</td>
+                                <td class="px-5 py-3 font-medium text-gray-900">{{ $row['holder_name'] }}</td>
+                                <td class="px-5 py-3 text-gray-600">{{ $row['company'] }}</td>
+                                <td data-sort-value="{{ $row['merchant'] }}" class="px-5 py-3">
                                     <div class="text-gray-800">{{ $row['merchant'] }}</div>
                                     <div class="text-xs text-gray-500">{{ $row['category'] }}</div>
                                 </td>
                                 <td class="whitespace-nowrap px-5 py-3 text-gray-600">•••• {{ $row['card_last4'] }}</td>
-                                <td class="whitespace-nowrap px-5 py-3 text-right">
+                                <td data-sort-value="{{ $row['amount_mxn'] }}" class="whitespace-nowrap px-5 py-3 text-right">
                                     <div @class(['font-semibold', 'text-gray-900' => $row['amount_mxn'] >= 0, 'text-green-700' => $row['amount_mxn'] < 0])>{{ $moneyFull($row['amount_mxn']) }}</div>
                                     @if($row['original_currency'] !== 'MXN')
                                         <div class="text-xs text-gray-500">{{ number_format($row['original_amount'], 2) }} {{ $row['original_currency'] }}</div>
@@ -729,7 +732,7 @@
                                         <span class="text-gray-400">—</span>
                                     @endif
                                 </td>
-                                <td class="px-5 py-3 text-center">
+                                <td data-sort-value="{{ $row['has_invoice'] ? (($row['invoice_uuid'] ?? null) ? 2 : 1) : 0 }}" class="px-5 py-3 text-center">
                                     @if($row['has_invoice'])
                                         <x-icon name="check" class="mx-auto h-4 w-4 text-green-600" />
                                         @if($row['invoice_uuid'] ?? null)
@@ -750,6 +753,42 @@
                 <p class="border-t border-gray-100 px-5 py-3 text-xs text-gray-500">Se muestran las 30 más recientes del filtro. Pasa el cursor sobre el folio para verlo completo.</p>
             </div>
         </section>
+
+        <script data-clara-sort>
+            // Ordenar tablas: clic en un encabezado con data-sort alterna ascendente / descendente.
+            // Usa data-sort-value de la celda si lo tiene (fechas ISO, montos), si no su texto.
+            document.addEventListener('click', function (event) {
+                const th = event.target.closest('th[data-sort]');
+                if (!th) return;
+                const table = th.closest('table'), body = table.tBodies[0];
+                const index = Array.from(th.parentElement.children).indexOf(th);
+                const dir = th.dataset.dir === 'asc' ? 'desc' : 'asc';
+                const numeric = th.dataset.sort === 'number';
+                const value = row => {
+                    const cell = row.children[index];
+                    const raw = cell ? (cell.dataset.sortValue ?? cell.innerText.trim()) : '';
+                    return numeric ? (parseFloat(raw) || 0) : raw.toLocaleLowerCase('es');
+                };
+                // Las filas de "sin resultados" (colspan) no se mueven.
+                const rows = Array.from(body.rows).filter(row => row.children.length > 1);
+                rows.sort((a, b) => {
+                    const x = value(a), y = value(b);
+                    const order = numeric ? x - y : x.localeCompare(y, 'es', { numeric: true });
+                    return dir === 'asc' ? order : -order;
+                });
+                rows.forEach(row => body.appendChild(row));
+                table.querySelectorAll('th[data-sort]').forEach(other => {
+                    delete other.dataset.dir;
+                    other.setAttribute('aria-sort', 'none');
+                    const icon = other.querySelector('[data-sort-icon]');
+                    if (icon) { icon.textContent = '↕'; icon.classList.replace('text-gray-600', 'text-gray-300'); }
+                });
+                th.dataset.dir = dir;
+                th.setAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending');
+                const icon = th.querySelector('[data-sort-icon]');
+                if (icon) { icon.textContent = dir === 'asc' ? '▲' : '▼'; icon.classList.replace('text-gray-300', 'text-gray-600'); }
+            });
+        </script>
 
         <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
         <script>

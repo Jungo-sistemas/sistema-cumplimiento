@@ -46,14 +46,17 @@ class ClaraSpendSummary
         $date = fn ($value) => is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) ? $value : null;
         $inList = fn ($value, array $list) => is_string($value) && in_array($value, $list, true) ? $value : null;
         $raw = $request->query('empresas', $request->query('empresa'));
+        // Sin fechas en la URL (primera entrada o "Limpiar filtros"): el mes en curso. Si la persona
+        // borra la fecha a propósito, llega vacía y no se filtra por ella.
+        $today = CarbonImmutable::now(config('services.clara.timezone', 'America/Mexico_City'));
 
         return [
             'empresas'  => $raw === self::ALL_COMPANIES
                 ? self::ALL_COMPANIES
                 : $this->accountIds($raw, $options['companies'], $options['blocked'] ?? []),
             'categoria' => $inList($request->query('categoria'), $options['categories']),
-            'desde'     => $date($request->query('desde')),
-            'hasta'     => $date($request->query('hasta')),
+            'desde'     => $request->query->has('desde') ? $date($request->query('desde')) : $today->startOfMonth()->toDateString(),
+            'hasta'     => $request->query->has('hasta') ? $date($request->query('hasta')) : $today->toDateString(),
             'fiscal'    => $inList($request->query('fiscal'), ['con', 'sin']),
             'estado'    => $inList($request->query('estado'), array_keys(self::STATUSES)),
             'q'         => mb_substr(trim((string) $request->query('q')), 0, 100) ?: null,
