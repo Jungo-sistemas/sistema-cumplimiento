@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\InvestmentApprovalService;
 use App\Support\FilePreview;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -130,30 +131,46 @@ class InvestmentRequestController extends Controller
             'amount' => preg_replace('/[\s$,]/', '', (string) $request->input('amount')),
         ]);
 
+        // En los avisos de error, ":attribute" de cada archivo es su nombre ("Anexo 8 - Equipo.xlsx")
+        // y no "files.0".
+        $uploaded  = $request->file('files');
+        $fileNames = collect(is_array($uploaded) ? $uploaded : [])
+            ->filter(fn ($file) => $file instanceof UploadedFile)
+            ->mapWithKeys(fn ($file, $i) => ["files.{$i}" => '"' . $file->getClientOriginalName() . '"'])
+            ->all();
+
         $data = $request->validateWithBag('createInvestmentRequest', [
             'entity_id'    => ['nullable', 'integer'],
             'concept'      => ['required', 'string', 'max:500'],
             'amount'       => ['required', 'integer', 'min:0'],
             'deadline_at'  => ['nullable', 'date'],
             'requested_by' => ['nullable', 'integer', 'exists:users,id'],
-            'file'         => [
+            // Uno o varios archivos del Anexo 8 (por ejemplo, el Word y el Excel).
+            'files'        => ['required', 'array', 'max:' . InvestmentRequestFile::MAX_PER_REQUEST],
+            'files.*'      => [
+                // bail: al primer problema de un archivo deja de revisarlo (un aviso por archivo).
                 // "extensions" (la extensión del nombre) y no "mimes" (el tipo que detecta el servidor):
                 // el servidor ve muchos Word y Excel como ZIP y los rechazaba. Igual que en Procesos.
-                'required', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,xls,xlsx,doc,docx',
+                'bail', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,xls,xlsx,doc,docx',
                 // Evita subir otro documento por error: el nombre debe decir que es el Anexo 8
                 // ("Anexo 8", "ANEXO_8", "anexo-08"…).
                 function ($attribute, $file, $fail) {
                     $name = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
 
                     if (! preg_match('/anexo[\s_\-.]*0*8(?!\d)/i', $name)) {
-                        $fail('El nombre del archivo debe incluir "Anexo 8" (ej. "Anexo 8 - Compra de equipo.xlsx").');
+                        $fail('El nombre de :attribute debe incluir "Anexo 8" (ej. "Anexo 8 - Compra de equipo.xlsx").');
                     }
                 },
             ],
         ], [
             'amount.integer'          => 'El monto debe ser una cantidad entera, sin centavos.',
-            'file.extensions'         => 'El archivo debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).',
-        ]);
+            'files.required'          => 'Adjunta al menos un archivo del Anexo 8.',
+            'files.max'               => 'Puedes adjuntar hasta :max archivos.',
+            'files.*.uploaded'        => 'No se pudo subir :attribute. Revisa que pese menos de 10 MB.',
+            'files.*.file'            => ':attribute no es un archivo válido.',
+            'files.*.max'             => ':attribute pesa más de 10 MB.',
+            'files.*.extensions'      => ':attribute debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).',
+        ], $fileNames);
 
         // Solo se puede elegir una razón social de la lista que el usuario ve.
         $entity = $this->entitiesFor($user)->firstWhere('id', (int) ($data['entity_id'] ?? 0));
@@ -185,18 +202,20 @@ class InvestmentRequestController extends Controller
             'uploaded_by'  => $user->id,
         ]);
 
-        $file      = $request->file('file');
         $directory = 'investment-requests/' . ($companyId ?? 'grupo') . "/{$investmentRequest->id}";
-        $filename  = now()->format('Ymd_His') . '_' . uniqid() . '_' . $file->getClientOriginalName();
-        $path      = $file->storeAs($directory, $filename, 'private');
 
-        // Cada archivo es un renglón de investment_request_files.
-        $investmentRequest->files()->create([
-            'file_path'     => $path,
-            'original_name' => $file->getClientOriginalName(),
-            'mime_type'     => $file->getClientMimeType(),
-            'file_size'     => $file->getSize(),
-        ]);
+        // Cada archivo es un renglón de investment_request_files, en el orden en que se eligieron.
+        foreach ($request->file('files') as $file) {
+            $filename = now()->format('Ymd_His') . '_' . uniqid() . '_' . $file->getClientOriginalName();
+            $path     = $file->storeAs($directory, $filename, 'private');
+
+            $investmentRequest->files()->create([
+                'file_path'     => $path,
+                'original_name' => $file->getClientOriginalName(),
+                'mime_type'     => $file->getClientMimeType(),
+                'file_size'     => $file->getSize(),
+            ]);
+        }
 
         $service->start($investmentRequest);
 

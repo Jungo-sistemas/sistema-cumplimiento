@@ -344,21 +344,47 @@
                         </select>
                     </div>
 
-                    {{-- Anexo 8 --}}
-                    <div>
+                    {{-- Anexo 8: uno o varios archivos. Cada renglón es su propio campo; un campo de archivo no se
+                         puede llenar desde JavaScript, así que el botón de quitar borra el renglón completo. --}}
+                    <div x-data="{
+                            rows: [1],
+                            nextId: 2,
+                            max: {{ \App\Models\InvestmentRequestFile::MAX_PER_REQUEST }},
+                            add() { if (this.rows.length < this.max) this.rows.push(this.nextId++); },
+                            remove(id) { this.rows = this.rows.filter(r => r !== id); },
+                         }">
                         <label class="block text-sm font-medium text-gray-700 mb-1">
                             Anexo 8 (justificante del gasto) <span class="text-red-500">*</span>
                         </label>
-                        <input type="file"
-                               name="file"
-                               required
-                               accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.doc,.docx"
-                               class="block w-full rounded-md border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-sm">
-                        @if($errors->createInvestmentRequest->has('file'))
-                            <p class="text-sm text-red-600 mt-1">{{ $errors->createInvestmentRequest->first('file') }}</p>
-                        @endif
+                        <div class="space-y-2">
+                            <template x-for="id in rows" :key="id">
+                                <div class="flex items-center gap-2">
+                                    <input type="file"
+                                           name="files[]"
+                                           required
+                                           accept=".pdf,.jpg,.jpeg,.png,.xls,.xlsx,.doc,.docx"
+                                           class="block w-full rounded-md border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-sm">
+                                    <button type="button"
+                                            x-show="rows.length > 1"
+                                            @click="remove(id)"
+                                            title="Quitar este archivo"
+                                            class="shrink-0 px-2 py-1 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50">
+                                        ✕
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
+                        <button type="button"
+                                x-show="rows.length < max"
+                                @click="add()"
+                                class="mt-2 text-sm font-semibold text-blue-600 hover:underline">
+                            + Agregar otro archivo
+                        </button>
+                        @foreach(collect($errors->createInvestmentRequest->get('files*'))->flatten() as $message)
+                            <p class="text-sm text-red-600 mt-1">{{ $message }}</p>
+                        @endforeach
                         <div class="text-xs text-gray-500 mt-1">
-                            PDF, JPG, PNG, Excel o Word. Máximo 10 MB. El nombre del archivo debe incluir "Anexo 8".
+                            PDF, JPG, PNG, Excel o Word, de máximo 10 MB cada uno. Hasta {{ \App\Models\InvestmentRequestFile::MAX_PER_REQUEST }} archivos; el nombre de cada uno debe incluir "Anexo 8".
                         </div>
                     </div>
 

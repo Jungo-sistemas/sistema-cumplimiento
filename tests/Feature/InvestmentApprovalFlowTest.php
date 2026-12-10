@@ -76,13 +76,14 @@ class InvestmentApprovalFlowTest extends TestCase
         }
     }
 
-    private function submit(?InvestmentEntity $entity = null, ?UploadedFile $file = null): \Illuminate\Testing\TestResponse
+    // $file: un archivo o un arreglo de archivos (el formulario manda "files[]"). Sin él, sube "Anexo 8 - Tanque.pdf".
+    private function submit(?InvestmentEntity $entity = null, UploadedFile|array|null $file = null): \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($this->admin)->post(route('investment-requests.store'), [
             'entity_id' => ($entity ?? $this->entity)->id,
             'concept'   => 'Compra de tanque',
             'amount'    => '$150,000',
-            'file'      => $file ?? UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
+            'files'     => is_array($file) ? $file : [$file ?? UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf')],
         ]);
     }
 
@@ -188,9 +189,9 @@ class InvestmentApprovalFlowTest extends TestCase
 
         // Siguen fuera otro formato de Office y un Word sin "Anexo 8" en el nombre.
         $this->submit(file: UploadedFile::fake()->create('Anexo 8 - Tanque.pptx', 100))
-            ->assertSessionHasErrorsIn('createInvestmentRequest', ['file' => 'El archivo debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).']);
+            ->assertSessionHasErrorsIn('createInvestmentRequest', ['files.0' => '"Anexo 8 - Tanque.pptx" debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).']);
         $this->submit(file: UploadedFile::fake()->create('Tanque.docx', 100))
-            ->assertSessionHasErrorsIn('createInvestmentRequest', 'file');
+            ->assertSessionHasErrorsIn('createInvestmentRequest', 'files.0');
 
         $requests = InvestmentRequest::orderBy('id')->get();
         $this->assertSame(['Anexo 8 - Tanque.docx', 'Anexo 8 - Tanque.doc'], $requests->map(fn ($r) => $r->files()->sole()->original_name)->all());
@@ -405,17 +406,16 @@ class InvestmentApprovalFlowTest extends TestCase
     public function test_cada_archivo_del_anexo_8_se_ve_y_se_descarga_desde_su_solicitud(): void
     {
         $this->flow([['DD', $this->dd]]);
-        $this->submit()->assertSessionHasNoErrors();
+        $this->submit(file: [
+            UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
+            UploadedFile::fake()->create('Anexo 8 - Tanque.xlsx', 100),
+        ])->assertSessionHasNoErrors();
         $request = InvestmentRequest::sole();
 
-        // El archivo que se sube queda como renglón de investment_request_files.
-        $pdf = $request->files()->sole();
-        $this->assertSame('Anexo 8 - Tanque.pdf', $pdf->original_name);
-        Storage::disk('private')->assertExists($pdf->file_path);
-
-        // Un segundo archivo, como los que permitirá el formulario.
-        Storage::disk('private')->put('investment-requests/anexo8.xlsx', 'hoja');
-        $xlsx = $request->files()->create(['file_path' => 'investment-requests/anexo8.xlsx', 'original_name' => 'Anexo 8 - Tanque.xlsx']);
+        // Cada archivo queda como renglón de investment_request_files, en el orden en que se eligieron.
+        [$pdf, $xlsx] = $request->files->all();
+        $this->assertSame(['Anexo 8 - Tanque.pdf', 'Anexo 8 - Tanque.xlsx'], [$pdf->original_name, $xlsx->original_name]);
+        Storage::disk('private')->assertExists([$pdf->file_path, $xlsx->file_path]);
 
         // La ficha lista los dos; "Ver" solo para el PDF.
         $this->actingAs($this->admin)->get(route('investment-requests.show', $request))
@@ -444,5 +444,39 @@ class InvestmentApprovalFlowTest extends TestCase
         $this->submit();
         $other = InvestmentRequest::latest('id')->first();
         $this->actingAs($this->admin)->get(route('investment-requests.download', [$other, $pdf]))->assertNotFound();
+    }
+
+    public function test_se_suben_hasta_5_archivos_y_cada_aviso_nombra_su_archivo(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+        $anexo = fn (string $name) => UploadedFile::fake()->create($name, 100);
+
+        // El formulario manda "files[]" y deja agregar renglones.
+        $this->actingAs($this->admin)->get(route('investment-requests.index'))
+            ->assertOk()->assertSee('name="files[]"', false)->assertSee('+ Agregar otro archivo');
+
+        // Sin archivos, o con más de 5, no se guarda.
+        $this->submit(file: [])
+            ->assertSessionHasErrorsIn('createInvestmentRequest', ['files' => 'Adjunta al menos un archivo del Anexo 8.']);
+        $six = array_map(fn ($i) => $anexo("Anexo 8 - Parte {$i}.pdf"), range(1, 6));
+        $this->submit(file: $six)
+            ->assertSessionHasErrorsIn('createInvestmentRequest', ['files' => 'Puedes adjuntar hasta 5 archivos.']);
+
+        // Si alguno falla, el aviso dice cuál y no se guarda ninguno.
+        $this->submit(file: [$anexo('Anexo 8 - Tanque.docx'), $anexo('Cotización.xlsx'), $anexo('Anexo 8 - Fotos.zip')])
+            ->assertSessionHasErrorsIn('createInvestmentRequest', [
+                'files.1' => 'El nombre de "Cotización.xlsx" debe incluir "Anexo 8" (ej. "Anexo 8 - Compra de equipo.xlsx").',
+                'files.2' => '"Anexo 8 - Fotos.zip" debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).',
+            ]);
+        $this->assertSame(0, InvestmentRequest::count());
+
+        // El formulario se vuelve a abrir con los dos avisos.
+        $this->actingAs($this->admin)->get(route('investment-requests.index'))
+            ->assertSee('El nombre de "Cotización.xlsx" debe incluir "Anexo 8"')
+            ->assertSee('"Anexo 8 - Fotos.zip" debe ser PDF');
+
+        // Con 5 se guardan los 5.
+        $this->submit(file: array_slice($six, 0, 5))->assertSessionHasNoErrors();
+        $this->assertSame(5, InvestmentRequest::sole()->files()->count());
     }
 }
