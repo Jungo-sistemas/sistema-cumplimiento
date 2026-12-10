@@ -173,6 +173,45 @@ class ProcedureActivityReaderTest extends TestCase
         $this->assertSame(['Ejecutivo de marketing', 'Publica el calendario aprobado.', 'Bitácora de publicaciones.'], [$steps[0]['responsable'], $steps[0]['que'], $steps[0]['evidencia']]);
     }
 
+    public function test_un_punto_de_como_justo_antes_del_siguiente_paso_no_es_subpaso(): void
+    {
+        $steps = ProcedureActivityReader::steps(["Descripción del proceso / Actividades\n"
+            . "Paso 2. Revisión\n"
+            . "Responsable: Jefe de área\n"
+            . "Cómo:\n2.1 Revisa la firma.\n"
+            . "Paso 3. Archivo\n"
+            . "Responsable: Jefe de área\n"
+            . "Qué: Archiva el expediente.\n"]);
+
+        // El "Responsable:" que sigue al punto 2.1 es del Paso 3: el punto se queda en el Cómo del Paso 2.
+        $this->assertSame(['2', '3'], array_column($steps, 'numero'));
+        $this->assertSame(['2.1 Revisa la firma.'], $steps[0]['como']);
+    }
+
+    public function test_subpaso_con_el_numero_pegado_y_el_aplica_a_de_su_paso(): void
+    {
+        $steps = ProcedureActivityReader::steps(["Descripción del proceso / Actividades\n"
+            . "PASO 1. Producción de artes\n"
+            . "Aplica a: piezas impresas.\n"
+            . "Responsable: Diseño\n"
+            . "1.1Solicitud de arte\n"
+            . "Responsable: Gerente\n"
+            . "Qué: Pide el arte.\n"
+            . "Función Transversal — Calidad\n"
+            . "Responsable: Gerente de calidad\n"
+            . "1.2 Entrega del arte\n"
+            . "Aplica a: solo eventos.\n"
+            . "Responsable: Diseño\n"
+            . "Qué: Entrega el arte.\n"]);
+
+        // "1.1Solicitud" (el PDF pegó el número) también es subpaso; la Función Transversal de en medio no le
+        // quita al 1.2 su "Parte de"; el "Aplica a" del paso va primero en cada subpaso, antes del suyo.
+        $this->assertSame(['1.1', '1.2'], array_column($steps, 'numero'));
+        $this->assertSame(['Solicitud de arte', 'Entrega del arte'], array_column($steps, 'titulo'));
+        $this->assertSame(['Paso 1. Producción de artes', 'Paso 1. Producción de artes'], array_column($steps, 'parte_de'));
+        $this->assertSame([['Aplica a: piezas impresas.'], ['Aplica a: piezas impresas.', 'Aplica a: solo eventos.']], array_column($steps, 'encabezado'));
+    }
+
     public function test_sin_pasos_no_regresa_nada(): void
     {
         $this->assertSame([], ProcedureActivityReader::steps([]));

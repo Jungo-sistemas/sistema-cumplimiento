@@ -16,6 +16,7 @@ namespace App\Services;
  * Algunos procedimientos dividen un paso en subpasos ("PASO 1." y luego "1.1", "1.2"…, cada uno con
  * sus campos). Cada subpaso es un paso aparte y "parte_de" guarda el paso que lo contiene
  * ("Paso 1. Administración…"); ese paso, si no trae campos propios, no se regresa.
+ * Su "Aplica a:" también es de cada subpaso: va primero en el encabezado de cada uno.
  */
 class ProcedureActivityReader
 {
@@ -37,10 +38,11 @@ class ProcedureActivityReader
     private const OLD_TITLE = '/^(\d{1,2})\.\s+(\p{Lu}.*)$/u';
 
     /**
-     * Subpaso: "1.1 Cumplimiento del plan…". Como todo título, solo cuenta si le sigue "Responsable:"
-     * (titleAt): así un punto "1.1" dentro de Cómo no se confunde con un subpaso.
+     * Subpaso: "1.1 Cumplimiento del plan…" (a veces el PDF pega el número al texto: "1.1Cumplimiento…").
+     * Solo cuenta si su "Responsable:" llega antes de otro campo u otro título (titleAt): así un punto
+     * "1.1" dentro de Cómo no se confunde con un subpaso.
      */
-    private const SUB_TITLE = '/^(\d{1,2}\.\d{1,2})\.?\s+(\p{Lu}.*)$/u';
+    private const SUB_TITLE = '/^(\d{1,2}\.\d{1,2})\.?\s*(\p{Lu}.*)$/u';
 
     /** Punto numerado dentro de Cómo: "1.", "1.1", "6.1", pegado o no al texto, que empieza con mayúscula. */
     private const POINT = '/^(\d{1,2}\.(?:\d{1,2}\.?)*)\s*(?=[A-ZÁÉÍÓÚÑ“"¿¡])/u';
@@ -74,6 +76,7 @@ class ProcedureActivityReader
         $current = null;   // paso en curso
         $field = null;     // campo que se está llenando ('como', 'otros', ...)
         $skipping = false; // bloque que no es paso (p. ej. "Función Transversal") o fin de la sección
+        $parent = null;    // paso dividido en subpasos: ['numero' => '1', 'texto' => 'Paso 1. …', 'encabezado' => [...]]
 
         $close = function () use (&$current, &$steps, &$field) {
             if ($current) {
@@ -93,23 +96,23 @@ class ProcedureActivityReader
 
             if ($title = self::titleAt($lines, $i)) {
                 $numero = strtoupper($title[1]);
-                $parent = '';
-                // Subpaso "1.1": es parte del "Paso 1", que es el paso en curso o el de su subpaso hermano anterior.
-                if ($current && preg_match('/^(\d+)\./', $numero, $n)) {
-                    if ($current['numero'] === $n[1]) {
-                        $parent = 'Paso ' . $current['numero'] . '. ' . $current['titulo'];
-                        // Un paso dividido en subpasos que no trae campos propios no es criterio: solo su "Parte de".
-                        if (! self::hasOwnFields($current)) {
-                            $current = null;
-                        }
-                    } elseif (str_starts_with($current['parte_de'], 'Paso ' . $n[1] . '. ')) {
-                        $parent = $current['parte_de'];
+                // Subpaso "1.1": es parte del "Paso 1". El paso se recuerda al llegar su primer subpaso (es el
+                // paso en curso) y sirve para los siguientes, aunque entre ellos haya un bloque que no es paso.
+                $sub = preg_match('/^(\d+)\./', $numero, $n) === 1;
+                if ($sub && $current && $current['numero'] === $n[1]) {
+                    $parent = ['numero' => $n[1], 'texto' => 'Paso ' . $current['numero'] . '. ' . $current['titulo'], 'encabezado' => $current['encabezado']];
+                    // Un paso dividido en subpasos que no trae campos propios no es criterio: solo su "Parte de".
+                    if (! self::hasOwnFields($current)) {
+                        $current = null;
                     }
                 }
+                $owner = $sub && $parent && $parent['numero'] === $n[1] ? $parent : null;
                 $close();
                 $skipping = false;
+                // El "Aplica a:" del paso también es del subpaso: va antes del suyo.
                 $current = ['numero' => $numero, 'titulo' => trim($title[2]), 'responsable' => '', 'quien' => '',
-                    'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => [], 'encabezado' => [], 'parte_de' => $parent];
+                    'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => [],
+                    'encabezado' => $owner['encabezado'] ?? [], 'parte_de' => $owner['texto'] ?? ''];
 
                 continue;
             }
@@ -243,6 +246,8 @@ class ProcedureActivityReader
     /**
      * El título de paso del renglón $i, si lo es: le sigue "Responsable:" en los 4 renglones siguientes
      * (el título y el "Aplica a:" pueden ocupar dos renglones cada uno).
+     * Un subpaso ("1.1 …") además necesita que su "Responsable:" llegue antes de otro campo u otro
+     * título: si no, es un punto de Cómo (por ejemplo, el último del paso, justo antes del siguiente).
      */
     private static function titleAt(array $lines, int $i): ?array
     {
@@ -250,13 +255,24 @@ class ProcedureActivityReader
             && ! preg_match(self::SUB_TITLE, $lines[$i], $m)) {
             return null;
         }
+        $sub = preg_match(self::SUB_TITLE, $lines[$i]) === 1;
         foreach (array_slice($lines, $i + 1, 4) as $next) {
-            if (self::fieldOf($next) === 'responsable') {
+            $field = self::fieldOf($next);
+            if ($field === 'responsable') {
                 return $m;
+            }
+            if ($sub && ($field !== null || self::looksLikeTitle($next))) {
+                return null;
             }
         }
 
         return null;
+    }
+
+    /** El renglón empieza como un título de paso o de subpaso (sin ver si le sigue "Responsable:"). */
+    private static function looksLikeTitle(string $line): bool
+    {
+        return preg_match(self::TITLE, $line) || preg_match(self::OLD_TITLE, $line) || preg_match(self::SUB_TITLE, $line);
     }
 
     /** El paso trae algo que evaluar además del título y el responsable (Quién, Qué, Cómo, Evidencia…). */
