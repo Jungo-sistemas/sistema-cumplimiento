@@ -73,7 +73,7 @@ class ClaraDashboardData
             ->get([
                 'uuid', 'clara_account_id', 'operation_date', 'accounting_date', 'holder_name', 'holder_groups',
                 'location', 'card_last4', 'merchant_category', 'merchant_name', 'amount_mxn', 'original_amount',
-                'original_currency', 'status', 'approval_status', 'has_invoice', 'has_attachments',
+                'original_currency', 'status', 'approval_status', 'has_invoice', 'has_attachments', 'invoice_uuid',
             ])
             ->map(fn ($t) => [
                 'uuid'              => $t->uuid,
@@ -92,6 +92,7 @@ class ClaraDashboardData
                 'status'            => self::STATUS_MAP[$t->status] ?? 'other',
                 'approval_status'   => $t->approval_status,
                 'has_invoice'       => (bool) $t->has_invoice,
+                'invoice_uuid'      => $t->invoice_uuid,
                 'has_attachments'   => (bool) $t->has_attachments,
             ]);
     }

@@ -14,8 +14,8 @@ use App\Models\ClaraTransaction;
  * compra quedaría fuera de la ventana).
  *
  * Para cuidar las llamadas del plan:
- *   - Solo se consultan transacciones con has_invoice = true, sin folio y nunca consultadas
- *     (invoice_checked_at). El histórico entra gratis con la importación del Excel.
+ *   - Solo se consultan transacciones con has_invoice = true y sin folio que no se han consultado
+ *     o que Clara modificó después de la última consulta. El histórico entra gratis con el Excel.
  *   - Un tope por actualización (services.clara.invoice_lookups, 0 = apagado); lo que falte se
  *     completa en las siguientes actualizaciones, empezando por lo más reciente.
  *   - Si Clara limita las llamadas, se detiene y sigue al día siguiente.
@@ -33,7 +33,10 @@ class ClaraInvoiceFetcher
         return ClaraTransaction::where('clara_account_id', $account->getKey())
             ->where('has_invoice', true)
             ->whereNull('invoice_uuid')
-            ->whereNull('invoice_checked_at')
+            // Nunca consultada, o Clara la actualizó después de la última consulta (p. ej. la
+            // factura se subió o se validó después): vale la pena volver a preguntar.
+            ->where(fn ($q) => $q->whereNull('invoice_checked_at')
+                ->orWhereRaw('last_update_date > DATE(invoice_checked_at)'))
             ->orderByDesc('operation_date')
             ->limit($limit)
             ->get(['id', 'uuid']);

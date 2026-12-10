@@ -116,6 +116,9 @@ class TarjetaClaraController extends Controller
         }
 
         if ($selected->count() === 1) {
+            // Transacciones + folios pendientes (hasta services.clara.invoice_lookups llamadas):
+            // puede pasar de los 30 s que PHP da por defecto.
+            @set_time_limit(180);
             $sync->sync($due->first(), $userId);
 
             return [];
