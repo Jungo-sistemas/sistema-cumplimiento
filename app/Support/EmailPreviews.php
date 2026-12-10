@@ -14,6 +14,7 @@ use App\Models\AuditFindingSubmission;
 use App\Models\Company;
 use App\Models\InvestmentRequest;
 use App\Models\InvestmentRequestApproval;
+use App\Models\InvestmentRequestFile;
 use App\Models\JobPosition;
 use App\Models\License;
 use App\Models\Regulation;
@@ -264,11 +265,14 @@ class EmailPreviews
             'concept'       => 'Compra de montacargas para almacén',
             'amount'        => 450000,
             'deadline_at'   => now()->addDays(10),
-            'original_name' => 'Cotizacion_montacargas.pdf',
         ]);
         $request->setRelation('company', $this->company());
         $request->setRelation('entity', null);
         $request->setRelation('requester', $this->user('Carlos Ramírez', 'carlos.ramirez@ejemplo.com'));
+        $request->setRelation('files', collect([
+            (new InvestmentRequestFile)->forceFill(['original_name' => 'Anexo 8 - Cotizacion montacargas.pdf']),
+            (new InvestmentRequestFile)->forceFill(['original_name' => 'Anexo 8 - Cotizacion montacargas.xlsx']),
+        ]));
 
         return $request;
     }
