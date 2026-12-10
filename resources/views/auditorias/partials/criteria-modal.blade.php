@@ -29,6 +29,7 @@
 
         <div>
             <h3 class="text-lg font-semibold text-brand" x-text="'Paso ' + a.numero + '. ' + a.titulo"></h3>
+            <p x-show="a.parte_de" class="mt-1 text-sm italic text-gray-500">Parte de: <span x-text="a.parte_de"></span></p>
             {{-- Lo que el documento pone entre el título y el responsable (Aplica a: ...), en gris como él. --}}
             <template x-for="nota in (a.encabezado ?? [])">
                 <p class="mt-1 text-sm italic text-gray-500" x-text="nota"></p>
