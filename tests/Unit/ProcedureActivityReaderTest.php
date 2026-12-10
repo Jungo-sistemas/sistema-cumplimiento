@@ -42,6 +42,7 @@ class ProcedureActivityReaderTest extends TestCase
             'quien' => 'Operador de patio.', 'que' => 'Recibe el carrotanque y revisa los sellos.',
             'como' => ['1. Verifica el número del carro.', '2. Revisa los sellos contra la guía.'],
             'cuando' => 'Al llegar el tren.', 'donde' => 'Patio 3.', 'evidencia' => 'Formato F-ALC-005 firmado.', 'otros' => [], 'encabezado' => [],
+            'parte_de' => '',
         ], $steps[0]);
         $this->assertSame(['2', 'Descarga', 'Operador', 'Descarga el producto.'], [$steps[1]['numero'], $steps[1]['titulo'], $steps[1]['responsable'], $steps[1]['que']]);
         $this->assertSame('', $steps[1]['evidencia']); // lo de "Resultado / Entregable" ya no es del paso
@@ -138,6 +139,38 @@ class ProcedureActivityReaderTest extends TestCase
         // "Aplica a:", es el segundo renglón del título. Paso 3: dos "Aplica" seguidos, cada uno aparte.
         $this->assertSame(['Registro del pedido en el sistema', 'Alta del pedido en el sistema SAP: liberación', 'Cierre'], array_column($steps, 'titulo'));
         $this->assertSame([['Aplica a: pedidos nacionales y de importación.'], [], ['Aplica a: pedidos abiertos.', 'Aplica para: Compras y Almacén.']], array_column($steps, 'encabezado'));
+    }
+
+    public function test_cada_subpaso_es_un_paso_y_guarda_de_que_paso_es_parte(): void
+    {
+        $steps = ProcedureActivityReader::steps(["Descripción del proceso / Actividades\n"
+            . "PASO 1. Difusión en redes sociales\n"
+            . "Responsable: Ejecutivo de marketing\n"
+            . "1.1 Publicación del calendario mensual\n"
+            . "Responsable: Ejecutivo de marketing\n"
+            . "Qué: Publica el calendario aprobado.\n"
+            . "Cómo: Revisa el calendario.\n1.1 Programa las publicaciones.\n"
+            . "Cuándo: Cada mes.\n"
+            . "Dónde: Redes sociales.\n"
+            . "Evidencia requerida: Bitácora de publicaciones.\n"
+            . "1.2 Campañas pagadas\n"
+            . "Responsable: Ejecutivo de marketing\n"
+            . "Qué: Activa las campañas.\n"
+            . "PASO 2. Configuración de canales\n"
+            . "Responsable: Equipo de marketing\n"
+            . "Qué: Configura cada canal.\n"
+            . "PASO 3. Producción de artes\n"
+            . "Responsable: Diseño\n"
+            . "3.1 Solicitud de arte\n"
+            . "Responsable: Gerente\n"
+            . "Qué: Pide el arte.\n"]);
+
+        // Los PASO 1 y 3 no traen campos propios: no son pasos; sus subpasos sí, con el paso que los contiene.
+        $this->assertSame(['1.1', '1.2', '2', '3.1'], array_column($steps, 'numero'));
+        $this->assertSame(['Paso 1. Difusión en redes sociales', 'Paso 1. Difusión en redes sociales', '', 'Paso 3. Producción de artes'], array_column($steps, 'parte_de'));
+        // El punto "1.1" de Cómo no tiene "Responsable:" después: se queda en el Cómo, no es un subpaso.
+        $this->assertSame(['Revisa el calendario.', '1.1 Programa las publicaciones.'], $steps[0]['como']);
+        $this->assertSame(['Ejecutivo de marketing', 'Publica el calendario aprobado.', 'Bitácora de publicaciones.'], [$steps[0]['responsable'], $steps[0]['que'], $steps[0]['evidencia']]);
     }
 
     public function test_sin_pasos_no_regresa_nada(): void

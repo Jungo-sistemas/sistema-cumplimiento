@@ -12,6 +12,10 @@ namespace App\Services;
  * paso ("Riesgo de Seguridad y Sanciones: ...") como ['etiqueta' => ..., 'texto' => ...]. Y
  * "encabezado": los renglones "Aplica a: ..." entre el título y "Responsable:", que el documento
  * pone en gris bajo el título, como el responsable.
+ *
+ * Algunos procedimientos dividen un paso en subpasos ("PASO 1." y luego "1.1", "1.2"…, cada uno con
+ * sus campos). Cada subpaso es un paso aparte y "parte_de" guarda el paso que lo contiene
+ * ("Paso 1. Administración…"); ese paso, si no trae campos propios, no se regresa.
  */
 class ProcedureActivityReader
 {
@@ -32,6 +36,12 @@ class ProcedureActivityReader
     private const TITLE = '/^Paso\s+(\d+[A-Z]?)\s*[.:\-–—]\s*(\S.*)$/iu';
     private const OLD_TITLE = '/^(\d{1,2})\.\s+(\p{Lu}.*)$/u';
 
+    /**
+     * Subpaso: "1.1 Cumplimiento del plan…". Como todo título, solo cuenta si le sigue "Responsable:"
+     * (titleAt): así un punto "1.1" dentro de Cómo no se confunde con un subpaso.
+     */
+    private const SUB_TITLE = '/^(\d{1,2}\.\d{1,2})\.?\s+(\p{Lu}.*)$/u';
+
     /** Punto numerado dentro de Cómo: "1.", "1.1", "6.1", pegado o no al texto, que empieza con mayúscula. */
     private const POINT = '/^(\d{1,2}\.(?:\d{1,2}\.?)*)\s*(?=[A-ZÁÉÍÓÚÑ“"¿¡])/u';
 
@@ -46,7 +56,7 @@ class ProcedureActivityReader
 
     /**
      * @param  string[]  $pages
-     * @return array<int, array{numero:string, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string, otros:array, encabezado:array}>
+     * @return array<int, array{numero:string, titulo:string, responsable:string, quien:string, que:string, como:array, cuando:string, donde:string, evidencia:string, otros:array, encabezado:array, parte_de:string}>
      */
     public static function steps(array $pages): array
     {
@@ -82,10 +92,24 @@ class ProcedureActivityReader
             }
 
             if ($title = self::titleAt($lines, $i)) {
+                $numero = strtoupper($title[1]);
+                $parent = '';
+                // Subpaso "1.1": es parte del "Paso 1", que es el paso en curso o el de su subpaso hermano anterior.
+                if ($current && preg_match('/^(\d+)\./', $numero, $n)) {
+                    if ($current['numero'] === $n[1]) {
+                        $parent = 'Paso ' . $current['numero'] . '. ' . $current['titulo'];
+                        // Un paso dividido en subpasos que no trae campos propios no es criterio: solo su "Parte de".
+                        if (! self::hasOwnFields($current)) {
+                            $current = null;
+                        }
+                    } elseif (str_starts_with($current['parte_de'], 'Paso ' . $n[1] . '. ')) {
+                        $parent = $current['parte_de'];
+                    }
+                }
                 $close();
                 $skipping = false;
-                $current = ['numero' => strtoupper($title[1]), 'titulo' => trim($title[2]), 'responsable' => '', 'quien' => '',
-                    'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => [], 'encabezado' => []];
+                $current = ['numero' => $numero, 'titulo' => trim($title[2]), 'responsable' => '', 'quien' => '',
+                    'que' => '', 'como' => [], 'cuando' => '', 'donde' => '', 'evidencia' => '', 'otros' => [], 'encabezado' => [], 'parte_de' => $parent];
 
                 continue;
             }
@@ -222,7 +246,8 @@ class ProcedureActivityReader
      */
     private static function titleAt(array $lines, int $i): ?array
     {
-        if (! preg_match(self::TITLE, $lines[$i], $m) && ! preg_match(self::OLD_TITLE, $lines[$i], $m)) {
+        if (! preg_match(self::TITLE, $lines[$i], $m) && ! preg_match(self::OLD_TITLE, $lines[$i], $m)
+            && ! preg_match(self::SUB_TITLE, $lines[$i], $m)) {
             return null;
         }
         foreach (array_slice($lines, $i + 1, 4) as $next) {
@@ -232,6 +257,18 @@ class ProcedureActivityReader
         }
 
         return null;
+    }
+
+    /** El paso trae algo que evaluar además del título y el responsable (Quién, Qué, Cómo, Evidencia…). */
+    private static function hasOwnFields(array $step): bool
+    {
+        foreach (['quien', 'que', 'como', 'cuando', 'donde', 'evidencia', 'otros'] as $key) {
+            if (! empty($step[$key])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** El renglón $i es el título de un bloque que no es paso: antes de otro campo o título llega "Responsable:". */

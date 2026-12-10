@@ -365,6 +365,32 @@ class AuditorViewTest extends TestCase
             ->assertSee('>Aplica a: carros llenos.<', false);
     }
 
+    public function test_cada_subpaso_es_un_criterio_con_su_paso_en_gris(): void
+    {
+        Storage::disk('private')->put('procesos/p-sol-300.pdf', self::pdf([[
+            'Descripcion del proceso / Actividades',
+            'PASO 1. Difusion en redes', 'Responsable: Marketing',
+            '1.1 Publicacion mensual', 'Responsable: Ejecutivo', 'Que: Publica el calendario.',
+            '1.2 Campanas pagadas', 'Responsable: Ejecutivo', 'Que: Activa las campanas.',
+            'PASO 2. Configuracion de canales', 'Responsable: Marketing', 'Que: Configura cada canal.',
+        ]]));
+        $this->version('procesos/p-sol-300.pdf', 'P-SOL-300.pdf');
+        $audit = $this->audit();
+
+        $items = $this->openChecklist($audit);
+
+        // El PASO 1 no trae campos propios: no es criterio; cada subpaso sí, y recuerda su paso.
+        $this->assertSame(['Publicacion mensual', 'Campanas pagadas', 'Configuracion de canales'], $items->slice(1)->pluck('text')->values()->all());
+        $this->assertSame('Paso 1. Difusion en redes', $items[1]->activity['parte_de']);
+        $this->assertSame('', $items[3]->activity['parte_de']);
+
+        $html = $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()->getContent();
+        $this->assertTrue(str_contains($html, 'Paso 1.1. Publicacion mensual'), 'La actividad muestra el número del subpaso');
+        // En la tarjeta de cada subpaso (entre > y <), no solo en los datos de la ventana; el Paso 2 no lo lleva.
+        $this->assertSame(2, substr_count($html, '>Parte de: Paso 1. Difusion en redes<'), 'Cada tarjeta de subpaso dice de qué paso es parte');
+        $this->assertTrue(str_contains($html, 'x-text="a.parte_de"'), 'La ventana de criterios muestra de qué paso es parte');
+    }
+
     public function test_ver_procedimiento_completo_abre_directo_el_documento(): void
     {
         Storage::disk('private')->put('procesos/p-alc-300.pdf', self::pdf([['Paso 1. Recepcion', 'Responsable: Jefe de patio']]));
