@@ -84,6 +84,12 @@ class InvestmentRequest extends Model
         return $this->hasOne(InvestmentRequestApproval::class)->where('status', 'pending');
     }
 
+    // Los archivos del Anexo 8 (puede haber varios), en el orden en que se subieron.
+    public function files()
+    {
+        return $this->hasMany(InvestmentRequestFile::class)->orderBy('id');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Helpers

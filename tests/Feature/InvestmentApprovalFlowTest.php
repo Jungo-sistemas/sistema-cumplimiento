@@ -375,4 +375,29 @@ class InvestmentApprovalFlowTest extends TestCase
 
         $this->assertNull(InvestmentEntity::where('name', 'Alcom')->sole()->steps->firstWhere('position', 'CFO')->user_id);
     }
+
+    public function test_la_migracion_copia_el_archivo_de_las_solicitudes_que_ya_existen(): void
+    {
+        $data = [
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'investment_entity_id' => $this->entity->id,
+            'concept' => 'Compra de tanque', 'amount' => 150000, 'uploaded_by' => $this->admin->id,
+        ];
+        $withFile = InvestmentRequest::create($data + [
+            'file_path' => 'investment-requests/1/1/anexo8.pdf', 'original_name' => 'Anexo 8 - Tanque.pdf',
+            'mime_type' => 'application/pdf', 'file_size' => 2048,
+        ]);
+        $withoutFile = InvestmentRequest::create($data);
+
+        // Vuelve a correr la migración como si estas solicitudes ya existieran antes de ella.
+        $migration = require database_path('migrations/2026_12_09_120000_create_investment_request_files_table.php');
+        $migration->down();
+        $migration->up();
+
+        $file = $withFile->files()->sole();
+        $this->assertSame('investment-requests/1/1/anexo8.pdf', $file->file_path);
+        $this->assertSame('Anexo 8 - Tanque.pdf', $file->original_name);
+        $this->assertSame('application/pdf', $file->mime_type);
+        $this->assertEquals(2048, $file->file_size);
+        $this->assertCount(0, $withoutFile->files);
+    }
 }
