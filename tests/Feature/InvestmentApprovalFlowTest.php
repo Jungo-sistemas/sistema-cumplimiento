@@ -7,9 +7,11 @@ use App\Models\Group;
 use App\Models\InvestmentApprovalStep;
 use App\Models\InvestmentEntity;
 use App\Models\InvestmentRequest;
+use App\Models\InvestmentRequestFile;
 use App\Models\Role;
 use App\Models\User;
 use App\Notifications\InvestmentApprovalRequestedNotification;
+use App\Services\InvestmentApprovalService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
@@ -478,5 +480,46 @@ class InvestmentApprovalFlowTest extends TestCase
         // Con 5 se guardan los 5.
         $this->submit(file: array_slice($six, 0, 5))->assertSessionHasNoErrors();
         $this->assertSame(5, InvestmentRequest::sole()->files()->count());
+    }
+
+    public function test_si_algo_falla_al_guardar_no_queda_una_solicitud_a_medias(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+
+        // Simula una falla después de guardar los archivos: al arrancar el flujo de aprobación.
+        $this->partialMock(InvestmentApprovalService::class)
+            ->shouldReceive('start')->andThrow(new \RuntimeException('Falla de prueba'));
+
+        $this->submit(file: [
+            UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
+            UploadedFile::fake()->create('Anexo 8 - Tanque.xlsx', 100),
+        ])->assertServerError();
+
+        // Ni la solicitud, ni sus renglones de archivos, ni los archivos en el disco.
+        $this->assertSame(0, InvestmentRequest::count());
+        $this->assertSame(0, InvestmentRequestFile::count());
+        $this->assertSame([], Storage::disk('private')->allFiles());
+    }
+
+    public function test_quien_no_tiene_acceso_a_la_solicitud_no_ve_ni_descarga_sus_archivos(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+        $this->submit();
+        $request = InvestmentRequest::sole();
+        $file = $request->files()->sole();
+
+        // Alguien de otra empresa del grupo, con el módulo Flujos, que no está en el flujo.
+        $otra = Company::create(['name' => 'BIOMEX', 'group_id' => $this->group->id]);
+        $ajeno = User::factory()->create([
+            'name' => 'Pedro Ajeno', 'group_id' => $this->group->id, 'company_id' => $otra->id,
+            'scope_level' => 'company', 'status' => 'active', 'role_id' => $this->dd->role_id,
+        ]);
+        $this->assertTrue($ajeno->canEnterPortalModule('flujos'));
+
+        $this->actingAs($ajeno)->get(route('investment-requests.preview', [$request, $file]))->assertForbidden();
+        $this->actingAs($ajeno)->get(route('investment-requests.download', [$request, $file]))->assertForbidden();
+
+        // Quien aprueba en el flujo sí puede.
+        $this->actingAs($this->dd)->get(route('investment-requests.download', [$request, $file]))->assertOk();
     }
 }

@@ -12,8 +12,11 @@ use App\Services\InvestmentApprovalService;
 use App\Support\FilePreview;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
+use Throwable;
 
 class InvestmentRequestController extends Controller
 {
@@ -191,33 +194,54 @@ class InvestmentRequestController extends Controller
 
         $companyId = $entity->company_id;
 
-        $investmentRequest = InvestmentRequest::create([
-            'group_id'     => $user->group_id,
-            'company_id'   => $companyId,
-            'investment_entity_id' => $entity->id,
-            'concept'      => $data['concept'],
-            'amount'       => $data['amount'],
-            'deadline_at'  => $data['deadline_at'] ?? null,
-            'requested_by' => $data['requested_by'] ?? null,
-            'uploaded_by'  => $user->id,
-        ]);
+        $stored    = []; // archivos que ya se escribieron en el disco, para borrarlos si algo falla
 
-        $directory = 'investment-requests/' . ($companyId ?? 'grupo') . "/{$investmentRequest->id}";
+        // Todo o nada: si falla un archivo, la base o el disco, se deshace todo y no queda una
+        // solicitud a medias (sin aprobaciones o con archivos de menos).
+        DB::beginTransaction();
 
-        // Cada archivo es un renglón de investment_request_files, en el orden en que se eligieron.
-        foreach ($request->file('files') as $file) {
-            $filename = now()->format('Ymd_His') . '_' . uniqid() . '_' . $file->getClientOriginalName();
-            $path     = $file->storeAs($directory, $filename, 'private');
-
-            $investmentRequest->files()->create([
-                'file_path'     => $path,
-                'original_name' => $file->getClientOriginalName(),
-                'mime_type'     => $file->getClientMimeType(),
-                'file_size'     => $file->getSize(),
+        try {
+            $investmentRequest = InvestmentRequest::create([
+                'group_id'     => $user->group_id,
+                'company_id'   => $companyId,
+                'investment_entity_id' => $entity->id,
+                'concept'      => $data['concept'],
+                'amount'       => $data['amount'],
+                'deadline_at'  => $data['deadline_at'] ?? null,
+                'requested_by' => $data['requested_by'] ?? null,
+                'uploaded_by'  => $user->id,
             ]);
-        }
 
-        $service->start($investmentRequest);
+            $directory = 'investment-requests/' . ($companyId ?? 'grupo') . "/{$investmentRequest->id}";
+
+            // Cada archivo es un renglón de investment_request_files, en el orden en que se eligieron.
+            foreach ($request->file('files') as $file) {
+                $filename = now()->format('Ymd_His') . '_' . uniqid() . '_' . $file->getClientOriginalName();
+                $path     = $file->storeAs($directory, $filename, 'private');
+
+                // El disco "private" no avisa si no pudo escribir: regresa false.
+                if ($path === false) {
+                    throw new RuntimeException('No se pudo guardar "' . $file->getClientOriginalName() . '" en el servidor.');
+                }
+                $stored[] = $path;
+
+                $investmentRequest->files()->create([
+                    'file_path'     => $path,
+                    'original_name' => $file->getClientOriginalName(),
+                    'mime_type'     => $file->getClientMimeType(),
+                    'file_size'     => $file->getSize(),
+                ]);
+            }
+
+            $service->start($investmentRequest);
+
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollBack();
+            $this->disk()->delete($stored);
+
+            throw $e;
+        }
 
         return redirect()
             ->route('investment-requests.index')
