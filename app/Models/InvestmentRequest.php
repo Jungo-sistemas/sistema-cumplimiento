@@ -87,5 +87,4 @@ class InvestmentRequest extends Model
     {
         return $this->hasMany(InvestmentRequestFile::class)->orderBy('id');
     }
-
 }
