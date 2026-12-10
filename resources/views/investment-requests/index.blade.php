@@ -151,9 +151,12 @@
 
                             {{-- Archivo --}}
                             <td class="px-4 py-3">
-                                @if($investmentRequest->hasFile())
+                                @if($investmentRequest->files_count > 0)
                                     <span class="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-700">
                                         ✓ Anexo 8
+                                        @if($investmentRequest->files_count > 1)
+                                            ({{ $investmentRequest->files_count }} archivos)
+                                        @endif
                                     </span>
                                 @else
                                     <span class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-500">

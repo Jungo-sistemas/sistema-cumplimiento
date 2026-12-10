@@ -193,14 +193,15 @@ class InvestmentApprovalFlowTest extends TestCase
             ->assertSessionHasErrorsIn('createInvestmentRequest', 'file');
 
         $requests = InvestmentRequest::orderBy('id')->get();
-        $this->assertSame(['Anexo 8 - Tanque.docx', 'Anexo 8 - Tanque.doc'], $requests->pluck('original_name')->all());
+        $this->assertSame(['Anexo 8 - Tanque.docx', 'Anexo 8 - Tanque.doc'], $requests->map(fn ($r) => $r->files()->sole()->original_name)->all());
 
         // El navegador no puede mostrar un Word: hay "Descargar", pero no "Ver".
         foreach ($requests as $request) {
+            $file = $request->files()->sole();
             $this->actingAs($this->admin)->get(route('investment-requests.show', $request))
                 ->assertOk()
-                ->assertSee(route('investment-requests.download', $request), false)
-                ->assertDontSee(route('investment-requests.preview', $request), false);
+                ->assertSee(route('investment-requests.download', [$request, $file]), false)
+                ->assertDontSee(route('investment-requests.preview', [$request, $file]), false);
         }
     }
 
@@ -399,5 +400,49 @@ class InvestmentApprovalFlowTest extends TestCase
         $this->assertSame('application/pdf', $file->mime_type);
         $this->assertEquals(2048, $file->file_size);
         $this->assertCount(0, $withoutFile->files);
+    }
+
+    public function test_cada_archivo_del_anexo_8_se_ve_y_se_descarga_desde_su_solicitud(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+        $this->submit()->assertSessionHasNoErrors();
+        $request = InvestmentRequest::sole();
+
+        // El archivo que se sube queda como renglón de investment_request_files.
+        $pdf = $request->files()->sole();
+        $this->assertSame('Anexo 8 - Tanque.pdf', $pdf->original_name);
+        Storage::disk('private')->assertExists($pdf->file_path);
+
+        // Un segundo archivo, como los que permitirá el formulario.
+        Storage::disk('private')->put('investment-requests/anexo8.xlsx', 'hoja');
+        $xlsx = $request->files()->create(['file_path' => 'investment-requests/anexo8.xlsx', 'original_name' => 'Anexo 8 - Tanque.xlsx']);
+
+        // La ficha lista los dos; "Ver" solo para el PDF.
+        $this->actingAs($this->admin)->get(route('investment-requests.show', $request))
+            ->assertOk()
+            ->assertSeeInOrder(['Anexo 8 - Tanque.pdf', 'Anexo 8 - Tanque.xlsx'])
+            ->assertSee(route('investment-requests.preview', [$request, $pdf]), false)
+            ->assertDontSee(route('investment-requests.preview', [$request, $xlsx]), false)
+            ->assertSee(route('investment-requests.download', [$request, $xlsx]), false);
+
+        $this->actingAs($this->admin)->get(route('investment-requests.preview', [$request, $pdf]))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($this->admin)->get(route('investment-requests.download', [$request, $xlsx]))
+            ->assertOk()->assertDownload('Anexo 8 - Tanque.xlsx');
+
+        // El listado cuenta los archivos y la búsqueda encuentra cualquiera de ellos.
+        $this->actingAs($this->admin)->get(route('investment-requests.index', ['q' => 'tanque.xlsx']))
+            ->assertOk()->assertSee('Compra de tanque')->assertSee('(2 archivos)');
+        $this->actingAs($this->admin)->get(route('investment-requests.index', ['q' => 'tanque.docx']))
+            ->assertOk()->assertDontSee('Compra de tanque');
+
+        // El correo de aprobación nombra todos los archivos.
+        $mail = (string) (new InvestmentApprovalRequestedNotification($request))->toMail($this->dd)->render();
+        $this->assertStringContainsString('Anexo 8 - Tanque.pdf, Anexo 8 - Tanque.xlsx', $mail);
+
+        // Con la dirección de otra solicitud, el archivo no se encuentra.
+        $this->submit();
+        $other = InvestmentRequest::latest('id')->first();
+        $this->actingAs($this->admin)->get(route('investment-requests.download', [$other, $pdf]))->assertNotFound();
     }
 }

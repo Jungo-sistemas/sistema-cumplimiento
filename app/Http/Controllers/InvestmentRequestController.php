@@ -6,12 +6,13 @@ use App\Enums\InvestmentRequestStatus;
 use App\Models\InvestmentEntity;
 use App\Models\InvestmentRequest;
 use App\Models\InvestmentRequestApproval;
+use App\Models\InvestmentRequestFile;
 use App\Models\User;
 use App\Services\InvestmentApprovalService;
+use App\Support\FilePreview;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpFoundation\Response;
 
 class InvestmentRequestController extends Controller
 {
@@ -31,6 +32,7 @@ class InvestmentRequestController extends Controller
 
         $requestsQuery = InvestmentRequest::query()
             ->with(['company:id,name', 'entity:id,name', 'requester:id,name', 'approvals'])
+            ->withCount('files')
             ->where('group_id', $user->group_id);
 
         if ($selectedEntityId) {
@@ -42,12 +44,13 @@ class InvestmentRequestController extends Controller
             $requestsQuery->whereIn('company_id', $user->accessibleCompanyIds() ?: [0]);
         }
 
-        // Busca en el nombre del archivo del Anexo 8 y en el solicitante.
+        // Busca en los nombres de los archivos del Anexo 8 y en el solicitante, sin distinguir mayúsculas.
+        // whereLike() funciona igual en PostgreSQL (ilike) y en el SQLite de las pruebas.
         if ($request->filled('q')) {
             $q = '%' . trim($request->q) . '%';
             $requestsQuery->where(function ($query) use ($q) {
-                $query->where('original_name', 'ilike', $q)
-                    ->orWhereHas('requester', fn ($r) => $r->where('name', 'ilike', $q));
+                $query->whereHas('files', fn ($f) => $f->whereLike('original_name', $q))
+                    ->orWhereHas('requester', fn ($r) => $r->whereLike('name', $q));
             });
         }
 
@@ -187,7 +190,8 @@ class InvestmentRequestController extends Controller
         $filename  = now()->format('Ymd_His') . '_' . uniqid() . '_' . $file->getClientOriginalName();
         $path      = $file->storeAs($directory, $filename, 'private');
 
-        $investmentRequest->update([
+        // Cada archivo es un renglón de investment_request_files.
+        $investmentRequest->files()->create([
             'file_path'     => $path,
             'original_name' => $file->getClientOriginalName(),
             'mime_type'     => $file->getClientMimeType(),
@@ -206,7 +210,7 @@ class InvestmentRequestController extends Controller
         $user = auth()->user();
         $this->authorizeAccess($user, $investmentRequest);
 
-        $investmentRequest->load(['company', 'requester', 'uploader', 'approvals.user']);
+        $investmentRequest->load(['company', 'requester', 'uploader', 'approvals.user', 'files']);
 
         return view('investment-requests.show', [
             'investmentRequest' => $investmentRequest,
@@ -257,41 +261,25 @@ class InvestmentRequestController extends Controller
         return $approval;
     }
 
-    public function preview(InvestmentRequest $investmentRequest)
+    // "Ver": PDF e imágenes se abren en el navegador; lo demás se descarga (igual que en Auditorías).
+    public function preview(InvestmentRequest $investmentRequest, InvestmentRequestFile $file)
     {
         $user = auth()->user();
         $this->authorizeAccess($user, $investmentRequest);
 
-        if (! $investmentRequest->file_path || ! $this->disk()->exists($investmentRequest->file_path)) {
-            abort(404);
-        }
+        abort_unless($this->disk()->exists($file->file_path), 404);
 
-        $fullPath = $this->disk()->path($investmentRequest->file_path);
-        $mime     = $investmentRequest->mime_type ?: (file_exists($fullPath) ? mime_content_type($fullPath) : null);
-
-        if (! $mime || ! in_array($mime, InvestmentRequest::PREVIEWABLE_MIME_TYPES, true)) {
-            abort(Response::HTTP_UNSUPPORTED_MEDIA_TYPE, 'Vista previa no disponible para este tipo de archivo.');
-        }
-
-        return response()->file($fullPath, [
-            'Content-Type'        => $mime,
-            'Content-Disposition' => 'inline; filename="' . $this->safeFilename($investmentRequest->original_name ?? 'anexo8') . '"',
-        ]);
+        return FilePreview::response($file->file_path, $file->original_name);
     }
 
-    public function download(InvestmentRequest $investmentRequest)
+    public function download(InvestmentRequest $investmentRequest, InvestmentRequestFile $file)
     {
         $user = auth()->user();
         $this->authorizeAccess($user, $investmentRequest);
 
-        if (! $investmentRequest->file_path || ! $this->disk()->exists($investmentRequest->file_path)) {
-            abort(404);
-        }
+        abort_unless($this->disk()->exists($file->file_path), 404);
 
-        return $this->disk()->download(
-            $investmentRequest->file_path,
-            $investmentRequest->original_name ?? basename($investmentRequest->file_path)
-        );
+        return $this->disk()->download($file->file_path, $file->original_name);
     }
 
     // Solicitudes con empresa asignada requieren acceso a esa empresa;
@@ -314,10 +302,5 @@ class InvestmentRequestController extends Controller
                 403
             );
         }
-    }
-
-    private function safeFilename(string $name): string
-    {
-        return preg_replace('/[^\w.\-]/', '_', $name);
     }
 }
