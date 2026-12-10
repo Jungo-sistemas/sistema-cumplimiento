@@ -37,7 +37,6 @@ class ProcedureDocumentReader
 
             return [];
         }
-
     }
 
     /** El contenido del PDF de la versión: el archivo si es PDF; si es Word, su conversión. */
