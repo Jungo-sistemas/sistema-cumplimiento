@@ -732,6 +732,13 @@
                                 <td class="px-5 py-3 text-center">
                                     @if($row['has_invoice'])
                                         <x-icon name="check" class="mx-auto h-4 w-4 text-green-600" />
+                                        @if($row['invoice_uuid'] ?? null)
+                                            {{-- Folio fiscal (SAT): se ve corto; completo al pasar el cursor o al copiarlo. --}}
+                                            <span class="mt-0.5 block cursor-help select-all font-mono text-[11px] text-gray-500"
+                                                  title="Folio fiscal: {{ $row['invoice_uuid'] }}">{{ \Illuminate\Support\Str::limit($row['invoice_uuid'], 8, '…') }}</span>
+                                        @else
+                                            <span class="mt-0.5 block text-[11px] text-gray-400" title="Clara marca factura; el folio llega en la siguiente actualización">sin folio aún</span>
+                                        @endif
                                     @else
                                         <span class="text-gray-300">—</span>
                                     @endif
@@ -740,7 +747,7 @@
                         @endforeach
                     </tbody>
                 </table>
-                <p class="border-t border-gray-100 px-5 py-3 text-xs text-gray-500">Se muestran las 30 más recientes del filtro.</p>
+                <p class="border-t border-gray-100 px-5 py-3 text-xs text-gray-500">Se muestran las 30 más recientes del filtro. Pasa el cursor sobre el folio para verlo completo.</p>
             </div>
         </section>
 
