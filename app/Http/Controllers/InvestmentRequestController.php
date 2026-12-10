@@ -6,12 +6,17 @@ use App\Enums\InvestmentRequestStatus;
 use App\Models\InvestmentEntity;
 use App\Models\InvestmentRequest;
 use App\Models\InvestmentRequestApproval;
+use App\Models\InvestmentRequestFile;
 use App\Models\User;
 use App\Services\InvestmentApprovalService;
+use App\Support\FilePreview;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpFoundation\Response;
+use RuntimeException;
+use Throwable;
 
 class InvestmentRequestController extends Controller
 {
@@ -31,6 +36,7 @@ class InvestmentRequestController extends Controller
 
         $requestsQuery = InvestmentRequest::query()
             ->with(['company:id,name', 'entity:id,name', 'requester:id,name', 'approvals'])
+            ->withCount('files')
             ->where('group_id', $user->group_id);
 
         if ($selectedEntityId) {
@@ -42,12 +48,13 @@ class InvestmentRequestController extends Controller
             $requestsQuery->whereIn('company_id', $user->accessibleCompanyIds() ?: [0]);
         }
 
-        // Busca en el nombre del archivo del Anexo 8 y en el solicitante.
+        // Busca en los nombres de los archivos del Anexo 8 y en el solicitante, sin distinguir mayúsculas.
+        // whereLike() funciona igual en PostgreSQL (ilike) y en el SQLite de las pruebas.
         if ($request->filled('q')) {
             $q = '%' . trim($request->q) . '%';
             $requestsQuery->where(function ($query) use ($q) {
-                $query->where('original_name', 'ilike', $q)
-                    ->orWhereHas('requester', fn ($r) => $r->where('name', 'ilike', $q));
+                $query->whereHas('files', fn ($f) => $f->whereLike('original_name', $q))
+                    ->orWhereHas('requester', fn ($r) => $r->whereLike('name', $q));
             });
         }
 
@@ -127,30 +134,46 @@ class InvestmentRequestController extends Controller
             'amount' => preg_replace('/[\s$,]/', '', (string) $request->input('amount')),
         ]);
 
+        // En los avisos de error, ":attribute" de cada archivo es su nombre ("Anexo 8 - Equipo.xlsx")
+        // y no "files.0".
+        $uploaded  = $request->file('files');
+        $fileNames = collect(is_array($uploaded) ? $uploaded : [])
+            ->filter(fn ($file) => $file instanceof UploadedFile)
+            ->mapWithKeys(fn ($file, $i) => ["files.{$i}" => '"' . $file->getClientOriginalName() . '"'])
+            ->all();
+
         $data = $request->validateWithBag('createInvestmentRequest', [
             'entity_id'    => ['nullable', 'integer'],
             'concept'      => ['required', 'string', 'max:500'],
             'amount'       => ['required', 'integer', 'min:0'],
             'deadline_at'  => ['nullable', 'date'],
             'requested_by' => ['nullable', 'integer', 'exists:users,id'],
-            'file'         => [
+            // Uno o varios archivos del Anexo 8 (por ejemplo, el Word y el Excel).
+            'files'        => ['required', 'array', 'max:' . InvestmentRequestFile::MAX_PER_REQUEST],
+            'files.*'      => [
+                // bail: al primer problema de un archivo deja de revisarlo (un aviso por archivo).
                 // "extensions" (la extensión del nombre) y no "mimes" (el tipo que detecta el servidor):
                 // el servidor ve muchos Word y Excel como ZIP y los rechazaba. Igual que en Procesos.
-                'required', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,xls,xlsx,doc,docx',
+                'bail', 'file', 'max:10240', 'extensions:pdf,jpg,jpeg,png,xls,xlsx,doc,docx',
                 // Evita subir otro documento por error: el nombre debe decir que es el Anexo 8
                 // ("Anexo 8", "ANEXO_8", "anexo-08"…).
                 function ($attribute, $file, $fail) {
                     $name = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
 
                     if (! preg_match('/anexo[\s_\-.]*0*8(?!\d)/i', $name)) {
-                        $fail('El nombre del archivo debe incluir "Anexo 8" (ej. "Anexo 8 - Compra de equipo.xlsx").');
+                        $fail('El nombre de :attribute debe incluir "Anexo 8" (ej. "Anexo 8 - Compra de equipo.xlsx").');
                     }
                 },
             ],
         ], [
             'amount.integer'          => 'El monto debe ser una cantidad entera, sin centavos.',
-            'file.extensions'         => 'El archivo debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).',
-        ]);
+            'files.required'          => 'Adjunta al menos un archivo del Anexo 8.',
+            'files.max'               => 'Puedes adjuntar hasta :max archivos.',
+            'files.*.uploaded'        => 'No se pudo subir :attribute. Revisa que pese menos de 10 MB.',
+            'files.*.file'            => ':attribute no es un archivo válido.',
+            'files.*.max'             => ':attribute pesa más de 10 MB.',
+            'files.*.extensions'      => ':attribute debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).',
+        ], $fileNames);
 
         // Solo se puede elegir una razón social de la lista que el usuario ve.
         $entity = $this->entitiesFor($user)->firstWhere('id', (int) ($data['entity_id'] ?? 0));
@@ -171,30 +194,54 @@ class InvestmentRequestController extends Controller
 
         $companyId = $entity->company_id;
 
-        $investmentRequest = InvestmentRequest::create([
-            'group_id'     => $user->group_id,
-            'company_id'   => $companyId,
-            'investment_entity_id' => $entity->id,
-            'concept'      => $data['concept'],
-            'amount'       => $data['amount'],
-            'deadline_at'  => $data['deadline_at'] ?? null,
-            'requested_by' => $data['requested_by'] ?? null,
-            'uploaded_by'  => $user->id,
-        ]);
+        $stored    = []; // archivos que ya se escribieron en el disco, para borrarlos si algo falla
 
-        $file      = $request->file('file');
-        $directory = 'investment-requests/' . ($companyId ?? 'grupo') . "/{$investmentRequest->id}";
-        $filename  = now()->format('Ymd_His') . '_' . uniqid() . '_' . $file->getClientOriginalName();
-        $path      = $file->storeAs($directory, $filename, 'private');
+        // Todo o nada: si falla un archivo, la base o el disco, se deshace todo y no queda una
+        // solicitud a medias (sin aprobaciones o con archivos de menos).
+        DB::beginTransaction();
 
-        $investmentRequest->update([
-            'file_path'     => $path,
-            'original_name' => $file->getClientOriginalName(),
-            'mime_type'     => $file->getClientMimeType(),
-            'file_size'     => $file->getSize(),
-        ]);
+        try {
+            $investmentRequest = InvestmentRequest::create([
+                'group_id'     => $user->group_id,
+                'company_id'   => $companyId,
+                'investment_entity_id' => $entity->id,
+                'concept'      => $data['concept'],
+                'amount'       => $data['amount'],
+                'deadline_at'  => $data['deadline_at'] ?? null,
+                'requested_by' => $data['requested_by'] ?? null,
+                'uploaded_by'  => $user->id,
+            ]);
 
-        $service->start($investmentRequest);
+            $directory = 'investment-requests/' . ($companyId ?? 'grupo') . "/{$investmentRequest->id}";
+
+            // Cada archivo es un renglón de investment_request_files, en el orden en que se eligieron.
+            foreach ($request->file('files') as $file) {
+                $filename = now()->format('Ymd_His') . '_' . uniqid() . '_' . $file->getClientOriginalName();
+                $path     = $file->storeAs($directory, $filename, 'private');
+
+                // El disco "private" no avisa si no pudo escribir: regresa false.
+                if ($path === false) {
+                    throw new RuntimeException('No se pudo guardar "' . $file->getClientOriginalName() . '" en el servidor.');
+                }
+                $stored[] = $path;
+
+                $investmentRequest->files()->create([
+                    'file_path'     => $path,
+                    'original_name' => $file->getClientOriginalName(),
+                    'mime_type'     => $file->getClientMimeType(),
+                    'file_size'     => $file->getSize(),
+                ]);
+            }
+
+            $service->start($investmentRequest);
+
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollBack();
+            $this->disk()->delete($stored);
+
+            throw $e;
+        }
 
         return redirect()
             ->route('investment-requests.index')
@@ -206,7 +253,7 @@ class InvestmentRequestController extends Controller
         $user = auth()->user();
         $this->authorizeAccess($user, $investmentRequest);
 
-        $investmentRequest->load(['company', 'requester', 'uploader', 'approvals.user']);
+        $investmentRequest->load(['company', 'requester', 'uploader', 'approvals.user', 'files']);
 
         return view('investment-requests.show', [
             'investmentRequest' => $investmentRequest,
@@ -257,41 +304,25 @@ class InvestmentRequestController extends Controller
         return $approval;
     }
 
-    public function preview(InvestmentRequest $investmentRequest)
+    // "Ver": PDF e imágenes se abren en el navegador; lo demás se descarga (igual que en Auditorías).
+    public function preview(InvestmentRequest $investmentRequest, InvestmentRequestFile $file)
     {
         $user = auth()->user();
         $this->authorizeAccess($user, $investmentRequest);
 
-        if (! $investmentRequest->file_path || ! $this->disk()->exists($investmentRequest->file_path)) {
-            abort(404);
-        }
+        abort_unless($this->disk()->exists($file->file_path), 404);
 
-        $fullPath = $this->disk()->path($investmentRequest->file_path);
-        $mime     = $investmentRequest->mime_type ?: (file_exists($fullPath) ? mime_content_type($fullPath) : null);
-
-        if (! $mime || ! in_array($mime, InvestmentRequest::PREVIEWABLE_MIME_TYPES, true)) {
-            abort(Response::HTTP_UNSUPPORTED_MEDIA_TYPE, 'Vista previa no disponible para este tipo de archivo.');
-        }
-
-        return response()->file($fullPath, [
-            'Content-Type'        => $mime,
-            'Content-Disposition' => 'inline; filename="' . $this->safeFilename($investmentRequest->original_name ?? 'anexo8') . '"',
-        ]);
+        return FilePreview::response($file->file_path, $file->original_name);
     }
 
-    public function download(InvestmentRequest $investmentRequest)
+    public function download(InvestmentRequest $investmentRequest, InvestmentRequestFile $file)
     {
         $user = auth()->user();
         $this->authorizeAccess($user, $investmentRequest);
 
-        if (! $investmentRequest->file_path || ! $this->disk()->exists($investmentRequest->file_path)) {
-            abort(404);
-        }
+        abort_unless($this->disk()->exists($file->file_path), 404);
 
-        return $this->disk()->download(
-            $investmentRequest->file_path,
-            $investmentRequest->original_name ?? basename($investmentRequest->file_path)
-        );
+        return $this->disk()->download($file->file_path, $file->original_name);
     }
 
     // Solicitudes con empresa asignada requieren acceso a esa empresa;
@@ -314,10 +345,5 @@ class InvestmentRequestController extends Controller
                 403
             );
         }
-    }
-
-    private function safeFilename(string $name): string
-    {
-        return preg_replace('/[^\w.\-]/', '_', $name);
     }
 }

@@ -19,7 +19,7 @@
         <tr><td>Monto</td><td>${{ number_format($investmentRequest->amount) }}</td></tr>
         <tr><td>Solicitante</td><td>{{ $investmentRequest->requester->name ?? '—' }}</td></tr>
         <tr><td>Fecha límite</td><td>{{ $investmentRequest->deadline_at?->format('d/m/Y') ?? '—' }}</td></tr>
-        <tr><td>Anexo 8</td><td>{{ $investmentRequest->original_name ?? '—' }}</td></tr>
+        <tr><td>Anexo 8</td><td>{{ $investmentRequest->files->pluck('original_name')->join(', ') ?: '—' }}</td></tr>
         @if($previousApprovers->isNotEmpty())
         <tr><td>Ya aprobaron</td><td>{{ $previousApprovers->map(fn ($a) => $a->user?->name)->filter()->join(', ') }}</td></tr>
         @endif
