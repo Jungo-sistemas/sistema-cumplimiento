@@ -15,8 +15,9 @@ use Illuminate\Support\Str;
 
 /**
  * Tarjeta Clara › Buscar a mano el folio fiscal de UNA compra (1 llamada a Clara, más el token si
- * venció). Para compras más viejas que la ventana automática (services.clara.invoice_window_days)
- * o que no se resolvieron solas. Solo administradores; el tablero pide confirmación antes.
+ * venció). Solo para compras más viejas que la ventana automática (services.clara.invoice_window_days,
+ * 120 días): las de la ventana se buscan con la lista de facturas. Solo administradores; el tablero
+ * pide confirmación antes.
  * La llamada queda en clara_sync_runs como type = manual (cuenta en el consumo del mes, pero no
  * como la actualización del día).
  */
@@ -32,6 +33,12 @@ class ClaraInvoiceController extends Controller
 
         if ($transaction->invoice_uuid) {
             return back()->with('success', 'Esa compra ya tiene folio fiscal: ' . $transaction->invoice_uuid . '.');
+        }
+        // Las compras dentro de la ventana se resuelven solas con la lista de facturas (más barato).
+        $cutoff = $fetcher->windowStart();
+        if ($transaction->operation_date && $transaction->operation_date->toDateString() >= $cutoff->toDateString()) {
+            return back()->with('error', 'Esa compra es posterior al ' . $cutoff->format('d/m/Y')
+                . ': su folio se busca solo con la lista de facturas en la siguiente actualización de la empresa.');
         }
         if ($reason = $sync->blockedReason($account)) {
             return back()->with('error', "No se puede consultar Clara para {$account->name}: $reason");

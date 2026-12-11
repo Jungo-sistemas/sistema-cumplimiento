@@ -16,6 +16,9 @@
         // Encabezado ordenable (clic: ascendente / descendente). Ver el script data-clara-sort al final.
         $sortTh = 'cursor-pointer select-none whitespace-nowrap hover:text-gray-700';
         $sortIcon = '<span data-sort-icon class="ml-1 text-gray-300">↕</span>';
+        // Botón "Buscar folio": solo administradores y solo compras más viejas que la ventana de la
+        // lista de facturas (las demás se buscan solas en la siguiente actualización).
+        $folioButton = fn ($row) => $canFetchFolio && $row['operation_date'] && $row['operation_date'] < $folioCutoff;
         $statusPill = [
             'authorized'   => 'bg-green-50 text-green-700',
             'rejected'     => 'bg-red-50 text-red-700',
@@ -703,7 +706,8 @@
                 <p class="px-5 pt-4 text-xs text-gray-500">
                     Transacciones autorizadas sin factura en Clara, de mayor a menor monto (máximo 50).
                     @if($canFetchFolio)
-                        "Buscar folio" consulta Clara para una compra (1 llamada); úsalo en compras de más de {{ config('services.clara.invoice_window_days', 120) }} días, que no se revisan solas.
+                        Las compras desde el {{ $date($folioCutoff) }} buscan su folio solas con la lista de facturas;
+                        las anteriores muestran "Buscar folio" (1 llamada por compra).
                     @endif
                 </p>
                 <table class="mt-2 w-full text-sm">
@@ -731,7 +735,9 @@
                                 <td data-sort-value="{{ $row['amount_mxn'] }}" class="px-5 py-3 text-right font-semibold text-gray-900">{{ $moneyFull($row['amount_mxn']) }}</td>
                                 @if($canFetchFolio)
                                     <td class="whitespace-nowrap px-5 py-3 text-right">
-                                        <x-clara-folio-button :uuid="$row['uuid']" :description="$row['merchant'] . ' del ' . $date($row['operation_date'])" />
+                                        @if($folioButton($row))
+                                            <x-clara-folio-button :uuid="$row['uuid']" :description="$row['merchant'] . ' del ' . $date($row['operation_date'])" />
+                                        @endif
                                     </td>
                                 @endif
                             </tr>
@@ -794,13 +800,13 @@
                                                   title="Folio fiscal: {{ $row['invoice_uuid'] }}">{{ \Illuminate\Support\Str::limit($row['invoice_uuid'], 8, '…') }}</span>
                                         @else
                                             <span class="mt-0.5 block text-[11px] text-gray-400" title="Clara marca factura; el folio llega en la siguiente actualización">sin folio aún</span>
-                                            @if($canFetchFolio)
+                                            @if($folioButton($row))
                                                 <x-clara-folio-button :uuid="$row['uuid']" :description="$row['merchant'] . ' del ' . $date($row['operation_date'])" />
                                             @endif
                                         @endif
                                     @else
                                         <span class="text-gray-300">—</span>
-                                        @if($canFetchFolio)
+                                        @if($folioButton($row))
                                             <x-clara-folio-button class="block" :uuid="$row['uuid']" :description="$row['merchant'] . ' del ' . $date($row['operation_date'])" />
                                         @endif
                                     @endif

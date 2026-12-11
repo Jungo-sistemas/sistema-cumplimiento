@@ -54,6 +54,9 @@ class TarjetaClaraController extends Controller
             'canImport'     => $user->isAdmin() && $accounts->isNotEmpty(),
             // Buscar el folio de una compra a mano (1 llamada, con confirmación): solo administradores.
             'canFetchFolio' => $user->isAdmin(),
+            // Solo compras anteriores a esta fecha llevan el botón; las de la ventana
+            // (services.clara.invoice_window_days) se resuelven solas con la lista de facturas.
+            'folioCutoff'   => app(\App\Services\Clara\ClaraInvoiceFetcher::class)->windowStart()->toDateString(),
         ];
 
         // Hasta que se elige una empresa (o "Todas") no se consulta ni se actualiza nada.
