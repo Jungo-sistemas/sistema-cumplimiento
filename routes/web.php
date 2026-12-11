@@ -83,6 +83,10 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
         Route::post('/cancelar', [\App\Http\Controllers\ClaraImportController::class, 'cancel'])->name('cancel');
     });
     Route::get('/tarjeta-clara/importaciones', [\App\Http\Controllers\ClaraImportController::class, 'history'])->name('tarjeta-clara.imports.index');
+    // Buscar a mano el folio fiscal de una compra (1 llamada a Clara, solo administradores).
+    Route::post('/tarjeta-clara/folio/{uuid}', [\App\Http\Controllers\ClaraInvoiceController::class, 'store'])
+        ->where('uuid', '[0-9a-fA-F-]{36}')
+        ->name('tarjeta-clara.folio');
     Route::get('/tarjeta-clara/importaciones/{import}', [\App\Http\Controllers\ClaraImportController::class, 'show'])->name('tarjeta-clara.imports.show');
 
     /*
@@ -187,14 +191,10 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
     Route::get('/investment-requests/{investmentRequest}', [InvestmentRequestController::class, 'show'])
         ->name('investment-requests.show');
 
-    // Un archivo del Anexo 8 solo se abre desde su solicitud: scopeBindings() busca {file} entre los
-    // archivos de esa solicitud ($investmentRequest->files()); si es de otra, da 404.
-    Route::get('/investment-requests/{investmentRequest}/files/{file}/preview', [InvestmentRequestController::class, 'preview'])
-        ->scopeBindings()
+    Route::get('/investment-requests/{investmentRequest}/preview', [InvestmentRequestController::class, 'preview'])
         ->name('investment-requests.preview');
 
-    Route::get('/investment-requests/{investmentRequest}/files/{file}/download', [InvestmentRequestController::class, 'download'])
-        ->scopeBindings()
+    Route::get('/investment-requests/{investmentRequest}/download', [InvestmentRequestController::class, 'download'])
         ->name('investment-requests.download');
 
     Route::post('/investment-requests/{investmentRequest}/approve', [InvestmentRequestController::class, 'approve'])
@@ -218,7 +218,6 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
         Route::post('/hallazgos/{finding}/causa-raiz', 'submitRootCause')->whereNumber('finding')->name('findings.root-cause');
         Route::post('/hallazgos/{finding}/evidencia', 'submitEvidence')->whereNumber('finding')->name('findings.evidence');
         Route::get('/hallazgos/archivos/{file}', 'downloadFindingFile')->whereNumber('file')->name('findings.file');
-        Route::get('/hallazgos/archivos/{file}/ver', 'previewFindingFile')->whereNumber('file')->name('findings.file.preview');
         Route::get('/ayuda', 'help')->name('help');
     });
 
@@ -249,7 +248,6 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
             Route::post('/{audit}/criterios/{item}/soportes', 'uploadSupport')->whereNumber(['audit', 'item'])->name('audits.items.support');
             Route::delete('/soportes/{file}', 'deleteSupport')->whereNumber('file')->name('support.destroy');
             Route::get('/soportes/{file}', 'downloadSupport')->whereNumber('file')->name('support.download');
-            Route::get('/soportes/{file}/ver', 'previewSupport')->whereNumber('file')->name('support.preview');
             Route::get('/{audit}/resultado', 'result')->whereNumber('audit')->name('audits.result');
             Route::get('/calendario', 'calendar')->name('calendar');
             Route::get('/hallazgos', 'findings')->name('findings.index');

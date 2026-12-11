@@ -89,7 +89,7 @@
             $calls = $warnings['calls'];
             $barColor = $calls['pct'] >= 100 ? 'bg-red-500' : ($calls['isWarning'] ? 'bg-amber-400' : 'bg-brand');
         @endphp
-        <x-modal name="clara-warnings" maxWidth="lg">
+        <x-modal name="clara-warnings" maxWidth="2xl">
             <div class="border-b border-gray-100 px-6 py-4">
                 <h2 class="text-lg font-semibold text-gray-900">Avisos de Tarjeta Clara</h2>
                 <p class="text-sm text-gray-500">Consumo de la API y vigencia de las credenciales.</p>
@@ -118,24 +118,64 @@
                     </p>
 
                     @if($calls['byAccount'])
-                        <table class="mt-3 w-full">
-                            <thead class="text-left text-xs uppercase tracking-wide text-gray-500">
-                                <tr>
-                                    <th class="py-1.5">Empresa</th>
-                                    <th class="py-1.5 text-right">Actualizaciones</th>
-                                    <th class="py-1.5 text-right">Llamadas</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-100">
-                                @foreach($calls['byAccount'] as $row)
+                        @php $hasOther = $calls['byKind']['other'] > 0; @endphp
+                        {{-- Desglose del mes por tipo de llamada (clara_sync_runs). --}}
+                        <div class="mt-3 overflow-x-auto">
+                            <table class="w-full whitespace-nowrap text-xs">
+                                <thead class="text-left uppercase tracking-wide text-gray-500">
                                     <tr>
-                                        <td class="py-1.5 text-gray-700">{{ $row['name'] }}</td>
-                                        <td class="py-1.5 text-right text-gray-600">{{ $row['runs'] }}</td>
-                                        <td class="py-1.5 text-right font-semibold text-gray-900">{{ $row['calls'] }}</td>
+                                        <th class="py-1.5 pr-2">Empresa</th>
+                                        <th class="px-2 py-1.5 text-right" title="Actualizaciones del día (y búsquedas manuales de folio)">Actualiz.</th>
+                                        <th class="px-2 py-1.5 text-right" title="Llave de acceso, una vez al día por empresa">Token</th>
+                                        <th class="px-2 py-1.5 text-right" title="Páginas de movimientos, 100 por llamada">Pagos</th>
+                                        <th class="px-2 py-1.5 text-right" title="Páginas de la lista de facturas, 100 por llamada">Lista fact.</th>
+                                        <th class="px-2 py-1.5 text-right" title="Facturas consultadas una por una (automático o botón Buscar folio)">Fact. indiv.</th>
+                                        @if($hasOther)
+                                            <th class="px-2 py-1.5 text-right" title="Llamadas de antes del desglose: solo se guardó el total">Sin desglose</th>
+                                        @endif
+                                        <th class="py-1.5 pl-2 text-right">Total</th>
                                     </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100 text-sm">
+                                    @foreach($calls['byAccount'] as $row)
+                                        <tr>
+                                            <td class="py-1.5 pr-2 text-gray-700">{{ $row['name'] }}</td>
+                                            <td class="px-2 py-1.5 text-right text-gray-600">
+                                                {{ $row['runs'] }}
+                                                @if($row['manual_runs'])
+                                                    <span class="text-xs text-gray-400" title="Búsquedas manuales de folio">+{{ $row['manual_runs'] }} man.</span>
+                                                @endif
+                                            </td>
+                                            <td class="px-2 py-1.5 text-right text-gray-600">{{ number_format($row['token']) }}</td>
+                                            <td class="px-2 py-1.5 text-right text-gray-600">{{ number_format($row['transactions']) }}</td>
+                                            <td class="px-2 py-1.5 text-right text-gray-600">{{ number_format($row['invoice_list']) }}</td>
+                                            <td class="px-2 py-1.5 text-right text-gray-600">{{ number_format($row['invoice_single']) }}</td>
+                                            @if($hasOther)
+                                                <td class="px-2 py-1.5 text-right text-gray-400">{{ number_format($row['other']) }}</td>
+                                            @endif
+                                            <td class="py-1.5 pl-2 text-right font-semibold text-gray-900">{{ number_format($row['calls']) }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                                <tfoot class="border-t border-gray-200 text-sm font-semibold text-gray-900">
+                                    <tr>
+                                        <td class="py-1.5 pr-2">Total</td>
+                                        <td></td>
+                                        <td class="px-2 py-1.5 text-right">{{ number_format($calls['byKind']['token']) }}</td>
+                                        <td class="px-2 py-1.5 text-right">{{ number_format($calls['byKind']['transactions']) }}</td>
+                                        <td class="px-2 py-1.5 text-right">{{ number_format($calls['byKind']['invoice_list']) }}</td>
+                                        <td class="px-2 py-1.5 text-right">{{ number_format($calls['byKind']['invoice_single']) }}</td>
+                                        @if($hasOther)
+                                            <td class="px-2 py-1.5 text-right text-gray-400">{{ number_format($calls['byKind']['other']) }}</td>
+                                        @endif
+                                        <td class="py-1.5 pl-2 text-right">{{ number_format($calls['synced']) }}</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                        @if($hasOther)
+                            <p class="mt-2 text-xs text-gray-500">"Sin desglose": llamadas de antes de que se guardara el tipo; solo se conoce su total.</p>
+                        @endif
                     @else
                         <p class="mt-3 text-gray-500">Este mes el sistema todavía no ha llamado a Clara.</p>
                     @endif
@@ -660,7 +700,12 @@
 
             {{-- Gasto sin factura --}}
             <div x-show="tab === 'sin-factura'" x-cloak class="overflow-x-auto">
-                <p class="px-5 pt-4 text-xs text-gray-500">Transacciones autorizadas sin factura en Clara, de mayor a menor monto (máximo 50).</p>
+                <p class="px-5 pt-4 text-xs text-gray-500">
+                    Transacciones autorizadas sin factura en Clara, de mayor a menor monto (máximo 50).
+                    @if($canFetchFolio)
+                        "Buscar folio" consulta Clara para una compra (1 llamada); úsalo en compras de más de {{ config('services.clara.invoice_window_days', 120) }} días, que no se revisan solas.
+                    @endif
+                </p>
                 <table class="mt-2 w-full text-sm">
                     <thead class="border-b border-gray-200 bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
                         <tr>
@@ -670,6 +715,9 @@
                             <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Comercio{!! $sortIcon !!}</th>
                             <th data-sort="text" class="px-5 py-3 {{ $sortTh }}">Categoría{!! $sortIcon !!}</th>
                             <th data-sort="number" class="px-5 py-3 text-right {{ $sortTh }}">Monto{!! $sortIcon !!}</th>
+                            @if($canFetchFolio)
+                                <th class="px-5 py-3"><span class="sr-only">Buscar folio</span></th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
@@ -681,9 +729,14 @@
                                 <td class="px-5 py-3 text-gray-600">{{ $row['merchant'] }}</td>
                                 <td class="px-5 py-3 text-gray-600">{{ $row['category'] }}</td>
                                 <td data-sort-value="{{ $row['amount_mxn'] }}" class="px-5 py-3 text-right font-semibold text-gray-900">{{ $moneyFull($row['amount_mxn']) }}</td>
+                                @if($canFetchFolio)
+                                    <td class="whitespace-nowrap px-5 py-3 text-right">
+                                        <x-clara-folio-button :uuid="$row['uuid']" :description="$row['merchant'] . ' del ' . $date($row['operation_date'])" />
+                                    </td>
+                                @endif
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="px-5 py-8 text-center text-gray-500">Todo el gasto de este filtro tiene factura.</td></tr>
+                            <tr><td colspan="{{ $canFetchFolio ? 7 : 6 }}" class="px-5 py-8 text-center text-gray-500">Todo el gasto de este filtro tiene factura.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -741,9 +794,15 @@
                                                   title="Folio fiscal: {{ $row['invoice_uuid'] }}">{{ \Illuminate\Support\Str::limit($row['invoice_uuid'], 8, '…') }}</span>
                                         @else
                                             <span class="mt-0.5 block text-[11px] text-gray-400" title="Clara marca factura; el folio llega en la siguiente actualización">sin folio aún</span>
+                                            @if($canFetchFolio)
+                                                <x-clara-folio-button :uuid="$row['uuid']" :description="$row['merchant'] . ' del ' . $date($row['operation_date'])" />
+                                            @endif
                                         @endif
                                     @else
                                         <span class="text-gray-300">—</span>
+                                        @if($canFetchFolio)
+                                            <x-clara-folio-button class="block" :uuid="$row['uuid']" :description="$row['merchant'] . ' del ' . $date($row['operation_date'])" />
+                                        @endif
                                     @endif
                                 </td>
                             </tr>
