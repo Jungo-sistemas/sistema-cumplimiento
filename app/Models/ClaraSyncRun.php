@@ -12,8 +12,13 @@ class ClaraSyncRun extends Model
     public const STATUS_OK      = 'ok';
     public const STATUS_ERROR   = 'error';
 
+    /** sync = la actualización del día; manual = búsqueda de folio a mano (no cuenta como actualización). */
+    public const TYPE_SYNC   = 'sync';
+    public const TYPE_MANUAL = 'manual';
+
     protected $fillable = [
-        'clara_account_id', 'synced_on', 'status', 'api_calls', 'fetched', 'created_count', 'updated_count', 'invoices_found',
+        'clara_account_id', 'type', 'synced_on', 'status', 'api_calls',
+        'token_calls', 'transaction_calls', 'invoice_list_calls', 'invoice_single_calls', 'fetched', 'created_count', 'updated_count', 'invoices_found',
         'window_start', 'error', 'triggered_by', 'started_at', 'finished_at',
     ];
 

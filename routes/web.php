@@ -83,6 +83,10 @@ Route::middleware(['auth', 'license.active', 'module.access'])->group(function (
         Route::post('/cancelar', [\App\Http\Controllers\ClaraImportController::class, 'cancel'])->name('cancel');
     });
     Route::get('/tarjeta-clara/importaciones', [\App\Http\Controllers\ClaraImportController::class, 'history'])->name('tarjeta-clara.imports.index');
+    // Buscar a mano el folio fiscal de una compra (1 llamada a Clara, solo administradores).
+    Route::post('/tarjeta-clara/folio/{uuid}', [\App\Http\Controllers\ClaraInvoiceController::class, 'store'])
+        ->where('uuid', '[0-9a-fA-F-]{36}')
+        ->name('tarjeta-clara.folio');
     Route::get('/tarjeta-clara/importaciones/{import}', [\App\Http\Controllers\ClaraImportController::class, 'show'])->name('tarjeta-clara.imports.show');
 
     /*
