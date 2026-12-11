@@ -1,0 +1,156 @@
+# Cambios mientras André estuvo fuera (diciembre de 2026)
+
+André salió de vacaciones el 4 de diciembre de 2026. Desde entonces Alberto (`AlbertoReyesJungo`) revisa y mezcla los PR a `dev`, pasa `dev` a `main` y despliega en producción.
+
+Aquí queda lo que tocó las áreas de André (Usuarios, Procesos, Inversiones, Cumplimiento Regulatorio, tablas y menú) y los avisos que se le dejaron:
+- **Sección 1:** lo que espera una decisión o una revisión de André. Es lo primero que hay que leer.
+- **Secciones 2 y 3:** lo que ya cambió, con PR o a mano en producción.
+- **Sección 4:** lo que está en curso.
+- **Sección 5:** los mensajes que se le redactaron.
+
+Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se escriben porque el repositorio es público; Alberto los comenta en persona.
+
+> Para Claude: si André pregunta qué cambió durante su ausencia, resume este archivo empezando por la sección 1.
+
+## 1. Pendientes para André
+
+1. **Tres temas de seguridad, en persona.** No se escriben aquí porque el repositorio es público.
+
+2. **No correr `compliance:backfill-plantas-requirements` en producción.**
+   - El comentario de `BackfillPlantasRequirements` dice que no toca el avance de los requerimientos que ya existen.
+   - Pero `SyncAssetRequirementsService::handle()` usa `updateOrCreate`, así que los regresa a Pendiente y les cambia la fecha.
+   - Dentro de la app no pasa, porque el servicio solo corre al crear un activo o al cambiarle el tipo. El riesgo es solo si alguien corre el comando.
+
+3. **Procesos valida la síntesis de cambios con `mimes:`.**
+   - Está en `RegulationApprovalController.php:75` y `RegulationController.php:1138`.
+   - El servidor detecta los Word y Excel modernos como ZIP (tu `b0ba2f9`), así que esos archivos pueden rechazarse en producción.
+   - Inversiones y Auditorías ya validan con `extensions:`. Esto no se tocó.
+
+4. **Autotanques (ATQ).**
+   - Marlene pidió el 11-dic "bajar lo que hay y subir" un checklist nuevo.
+   - Su archivo es un diseño de pantalla (cada punto con formulario, imagen o PDF) y una lista de 529 autotanques de MERCANTIL DISTRIBUIDORA en 23 plantas.
+   - Las plantillas actuales vienen de `VehiculosRequirementTemplateSeeder`, que comparten Tracto, Semirremolque, Carro tanque y Cilindrera. Reemplazarlas borra requerimientos y documentos.
+   - Queda para trabajarlo contigo. No está en JD-1068.
+
+5. **TRONCALNET con solo Procesos.**
+   - Desde el 8-dic los usuarios Solo Vista solo ven Procesos y Auditorías (ver la sección 2).
+   - Un usuario con una sola empresa en TRONCALNET (id 11) ve Procesos vacío. Esa empresa tiene `show_in_processes` en falso, y tu migración `2026_07_07` (f0a066d) pasó sus procesos a SOLTRACK / TRONCALNET (id 10).
+   - Falta decidir si esos usuarios pasan a la empresa 10.
+
+6. **Documentos legados de Procesos que faltan.**
+   - Regina lo reportó el 7-dic: DAVAL nunca entró en tu `regulations:import-legacy` de septiembre, y JUNGO y PACTO se crearon después de esa carga.
+   - Para cargarlos hace falta el CSV maestro y los archivos de SoftExpert. ¿Los tienes tú?
+   - No se ha cargado nada.
+
+7. **Columnas viejas de Inversiones.** Desde JD-1048 ya no se escriben `file_path`, `original_name`, `mime_type` ni `file_size` de `investment_requests`. Siguen en `$fillable` con un comentario. Quitarlas queda para un PR contigo.
+
+8. **El código 2FA se manda sin cola.**
+   - `TwoFactorController::generateAndSendCode` envía el correo en la misma petición.
+   - Si muchas personas inician sesión a la vez, el límite de Microsoft 365 (unos 30 por minuto) puede hacer que algunos códigos no lleguen. Pasó por la capacitación del 8-dic, con unos 700 usuarios nuevos.
+   - No se tocó.
+
+9. **PR #23, Cascadeo (Erick).**
+   - Toca tus áreas: el trait `HasCascadeo` en `User`, el menú en `vigia.blade.php`, el rol `kpi` (solo lo crea `CascadeoSeeder`) y el comando `cascadeo:usuarios`, que crea usuarios.
+   - Espera cambios de Erick. Alberto decide si también espera tu revisión.
+
+10. **Paquetes de Composer.**
+    - El despliegue del PR #10 (noviembre) se saltó `composer install`. `smalot/pdfparser` nunca llegó a producción y el checklist no leía los pasos de ningún PDF. Se instaló el 10-dic (ver la sección 3).
+    - `phpoffice/phpspreadsheet` dejó de usarse con tu `StreamingXlsxReader`/`StreamingXlsxWriter` (18-nov). Ahora la usa `requirements:import-checklist` (JD-1068): no la quites.
+
+## 2. Cambios con PR
+
+| Fecha | PR | Qué cambió | Qué toca de lo tuyo |
+|---|---|---|---|
+| 4-dic | #15 | El Anexo 8 de Inversiones acepta Word, validado por extensión (JD-991). Los Excel probablemente ya fallaban en producción por `mimes`. | Inversiones |
+| 7-dic | #16 → #17 | Comando `users:import` para dar de alta usuarios invitados desde un CSV. Es un archivo nuevo; no cambia `UserController`. En producción dio de alta 727 usuarios Solo Vista del grupo VIGIA. | Usuarios |
+| 8-dic | #18 → #19 | Comando `users:readonly-to-procesos`: los usuarios Solo Vista quedan con solo Procesos y Auditorías (`module_access = procesos`), y `users:import` ya los crea así. En producción cambió 693 usuarios y dejó un respaldo CSV en `storage/app/private/respaldos`. | Usuarios |
+| 8-dic | #20 → #21 | El checklist lee pasos con letra (1A, 1B) y la línea "Aplica a". | Auditorías |
+| 9-dic | #24 → #25 | Hallazgos: número de paso en el criterio, título fijo, archivos validados por extensión y vista previa de PDF y fotos. Agrega las rutas `auditorias/soportes/{file}/ver` y `mi-espacio/hallazgos/archivos/{file}/ver`. | Mi espacio (vista del auditado) |
+| 9-dic | #26 → #27 | Hasta 5 archivos "Anexo 8" por solicitud de inversión (JD-1048). Tabla nueva `investment_request_files`; la migración copió el archivo de cada solicitud (en producción, 2 de 2). Se quitaron `hasFile()`, `isPreviewable()` y `PREVIEWABLE_MIME_TYPES` del modelo. Ver y Descargar van por archivo con los mismos nombres de ruta, así que tu middleware no cambia. La búsqueda usa `whereLike()`. | Inversiones (tabla nueva) |
+| 10-dic | #29 → #30 | El checklist lee sub-pasos "1.1" como criterios. Arregla un error 500 del checklist cuando el PDF trae UTF-8 inválido, que venía desde el PR #10. | Auditorías |
+| 9 a 11-dic | #22, #28, #31 | Tarjeta Clara (Kenneth). Su `1847ee7` traía un `routes/web.php` viejo que quitaba 3 rutas: la vista previa de Inversiones, los soportes de Auditorías y los archivos de hallazgos. Kenneth lo corrigió en `84c9445`. | Rutas |
+| 10-dic | `7d4d4a7` | Kenneth subió un commit directo a `main` (mensaje "1234"). Alberto lo pasó a `dev`. | — |
+
+La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
+
+## 3. Cambios a mano en producción (sin PR)
+
+- **10-dic, `composer install`**, con Apache y el worker detenidos. Instaló `smalot/pdfparser`, `phpoffice/phpspreadsheet` y 4 dependencias.
+- **11-dic, puesto Consejo para Regina**, a petición de la cliente (por medio de Karen), para que vea la carpeta confidencial DIRECCIÓN.
+  - Se hizo con tinker, porque no hay cuenta superadmin para editar a un admin desde Usuarios.
+  - Solo cambió su fila en `user_job_positions` (el Consejo de su grupo).
+  - Efecto: ahora entra en los flujos de aprobación como Consejo, en los confidenciales y en el paso 4 de los de impacto Alto, cuando no se eligen aprobadores. Si un flujo espera su firma, es por esto.
+  - Para deshacerlo: `detach` del Consejo de su grupo.
+- **Auditorías #1 (P-ALC-002) y #15 (P-SOL-324).** Se abrieron cuando faltaba pdfparser y se quedaron con solo la pregunta fija. Eran de prueba y se dejaron así.
+- **Los archivos que tienes modificados a mano en el servidor no se tocaron.** Alberto te dice cuáles son.
+- **Despliegues:**
+  - Siempre con la guía de `docs/PROCESOS.md` §16, revisando antes que `dev` tuviera todo lo de `main`.
+  - Con migración o cambios en la cola, se detuvieron Apache y `VigiaQueueWorker`. Con solo PHP y vistas, no se detuvo nada.
+
+## 4. En curso o planeado (todavía sin PR)
+
+- **JD-1068, checklists de Cumplimiento Regulatorio desde Excel.** Lo pidió Marlene el 10 y el 11-dic.
+  - Es un comando nuevo: `requirements:import-checklist {archivo} --tipo= --hoja= --dry-run`.
+    - Crea o actualiza plantillas en `requirement_templates`, sin duplicar ni borrar.
+    - A los activos del tipo les agrega en Pendiente solo los requerimientos que les faltan. No cambia ninguna tabla.
+  - Limpia los nombres con las reglas de tu `TransporteRequirementTemplateSeeder`, más dos arreglos:
+    - Un año o una sigla pegados a "-" o "/" se quedan. Tu protección de `dc791f2` solo cubre los nombres que empiezan con NOM, y el Excel de Almacenamiento trae códigos a media frase, como "Dictamen NOM-016-CRE-2016".
+    - Las siglas de autoridad cuentan solo como palabra completa: "Secretaría" no es la CRE.
+  - Agrega un grupo `'Almacenamiento'` con 10 alias en `database/seeders/data/requirement_document_aliases.php`, para que tu `requirements:import-documents` encuentre los 21 PDF de la terminal ALCOM. Los grupos que ya existen no cambian.
+  - Primeros usos: Transporte (hoja TRA-OM, 41 plantillas) y Almacenamiento (hoja «Terminal ALCOM», 85 plantillas).
+- **JD-924, vista del líder de auditorías.** Lo que se platicó contigo el 3-dic:
+  - una regla en `User` (admin + Gerente + solo Procesos) que deja al líder fuera de la carpeta DIRECCIÓN, de los flujos de aprobación y del selector de aprobadores;
+  - una columna `type` en `audits`;
+  - una tabla de invitados del equipo auditor, aparte de `audit_user`;
+  - una tabla de solicitudes de reprogramación (JD-929);
+  - el seeder del programa 2027, solo para local;
+  - la página de Indicadores de auditorías y la tarjeta de Auditorías en el inicio de Gestión.
+- **JD-1040, Auditorías en tablet.** Va a cambiar `h-screen` por `h-dvh` en `vigia.blade.php`, con `h-screen` de respaldo.
+- **Anexos del PR #11:**
+  - #5: un auditor de una sola empresa recibe 403 en los anexos de otra empresa del grupo;
+  - #9: solo se buscan anexos de la misma empresa.
+
+## 5. Mensajes que se te redactaron
+
+Puede que no todos se hayan enviado; por eso su contenido también está en las secciones de arriba. Los avisos de noviembre ya se atendieron (por ejemplo, el 500 de `Company` ya usa `Auth::hasUser()`), salvo uno de los temas de seguridad.
+
+### 3-dic, antes de irte
+
+> Hola André, antes de que te vayas te cuento qué voy a tocar de tu parte en Auditorías y te dejo unas preguntas:
+>
+> **Lo que voy a cambiar mientras no estás:**
+> - una columna de tipo en `audits` (plan / reauditoría / dirigida);
+> - un seeder con el programa 2027 del Excel, solo para local (en producción mandaría avisos a auditados reales);
+> - una tabla nueva de invitados del equipo auditor, aparte de `audit_user`, para que no les lleguen los avisos de los auditados;
+> - una tabla de solicitudes de reprogramación: "Reprogramar" ya no cambia la fecha directo, sino que manda una solicitud que aprueba el líder de auditorías, y el correo a los auditados sale al aprobarse. "Poner fecha" (la primera vez) y tu comando `audits:set-date` se quedan como están.
+>
+> **Preguntas:**
+> 1. **Líder de auditorías como admin con puesto Gerente.** Vi dos efectos en el código:
+>    - entra al paso 3 de los flujos de aprobación de impacto medio-alto y alto (cuando no se eligen aprobadores específicos), y como ese paso pide que aprueben todos, los flujos esperarían su firma;
+>    - como admin con solo Procesos, ve la carpeta confidencial DIRECCIÓN.
+>
+>    ¿Está bien así o lo ajustamos?
+> 2. ¿Quién revisa y mezcla los PR a `dev`, y quién sube `dev` a `main`, mientras no estás?
+> 3. ¿Te parece bien que cambie "Reprogramar" como te conté arriba?
+> 4. La página de Indicadores de auditorías y la tarjeta de Auditorías en el inicio de Gestión siguen "en construcción". ¿Las dejas para tu regreso o las tomo yo?
+> 5. Los pendientes de anexos del PR #11 (#5 y #9) los tomo yo, salvo que prefieras otra cosa.
+>
+> ¡Felices vacaciones!
+
+Lo que se decidió está en la sección 4 (JD-924).
+
+### 4-dic, Inversiones acepta Word (PR #15)
+
+> Inversiones ya valida el Anexo 8 por extensión, igual que tu arreglo de Procesos. Los Excel quizá ya fallaban en producción por la misma razón (`mimes`).
+
+### 7-dic, carga masiva de usuarios (PR #16 y #17)
+
+> Existe un comando nuevo, `users:import`, para dar de alta usuarios invitados desde un CSV. No cambia tu `UserController`. Ya se corrió en producción: 727 usuarios Solo Vista del grupo VIGIA.
+
+### 9-dic, varios archivos en Inversiones (JD-1048)
+
+> André, la clienta pidió poder subir varios archivos en las solicitudes de inversión (por ejemplo, Word y Excel), hasta 5, cada uno con "Anexo 8" en el nombre. Voy a agregar una tabla `investment_request_files` (un renglón por archivo); la migración copia ahí el archivo de las solicitudes que ya existen. No borro ni cambio las columnas `file_*` de `investment_requests`. Ticket JD-1048.
+
+### 11-dic, checklists de Marlene (JD-1068)
+
+> André, para JD-1068 (checklists de Marlene) agrego un grupo `'Almacenamiento'` con 10 alias en `database/seeders/data/requirement_document_aliases.php`. Así tu `requirements:import-documents` encuentra los PDF de la terminal ALCOM, que traen el nombre corto, sin número de permiso. No toco los grupos que ya existen. También agrego un comando nuevo, `requirements:import-checklist`, que crea plantillas en `requirement_templates` y requerimientos en `asset_requirements` sin cambiar las tablas. Aparte: `compliance:backfill-plantas-requirements` regresa a Pendiente los requerimientos que ya existen (porque `SyncAssetRequirementsService` usa `updateOrCreate`), así que mejor no correrlo en producción.
