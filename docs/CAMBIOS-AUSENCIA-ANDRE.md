@@ -30,6 +30,9 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
    - Marlene pidió el 11-dic "bajar lo que hay y subir" un checklist nuevo.
    - Su archivo es un diseño de pantalla (cada punto con formulario, imagen o PDF) y una lista de 529 autotanques de MERCANTIL DISTRIBUIDORA en 23 plantas.
    - Las plantillas actuales vienen de `VehiculosRequirementTemplateSeeder`, que comparten Tracto, Semirremolque, Carro tanque y Cilindrera. Reemplazarlas borra requerimientos y documentos.
+   - En producción (11-dic) hay 57 plantillas de ATQ (35 de expediente, 16 de alta y 6 de baja), 381 autotanques, 21,717 requerimientos (381 × 57) y **un solo documento subido**.
+   - Muchas de las 57 son datos (No. Económico, marca, número de póliza, "Carbura con…") que se piden como documento. El archivo de Marlene separa 17 documentos o fotos para subir y 22 datos para capturar en un formulario.
+   - Su hoja «DATOS ATQ» trae 529 autotanques de MERCANTIL DISTRIBUIDORA.
    - Queda para trabajarlo contigo. No está en JD-1068.
 
 5. **TRONCALNET con solo Procesos.**
