@@ -98,6 +98,7 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
     - Las siglas de autoridad cuentan solo como palabra completa: "Secretaría" no es la CRE.
   - Agrega un grupo `'Almacenamiento'` con 10 alias en `database/seeders/data/requirement_document_aliases.php`, para que tu `requirements:import-documents` encuentre los 21 PDF de la terminal ALCOM. Los grupos que ya existen no cambian.
   - Primeros usos: Transporte (hoja TRA-OM, 41 plantillas) y Almacenamiento (hoja «Terminal ALCOM», 85 plantillas).
+  - En producción, Transporte ya tenía las 41 plantillas de tu seeder (10-ago). Simulando el `--dry-run` con ellas, las 41 salen "Igual" al Excel nuevo de Marlene, así que Transporte no se vuelve a cargar. Lo que falta son los activos de Transporte: en producción no hay ninguno. En producción solo se carga Almacenamiento.
 - **JD-924, vista del líder de auditorías.** Lo que se platicó contigo el 3-dic:
   - una regla en `User` (admin + Gerente + solo Procesos) que deja al líder fuera de la carpeta DIRECCIÓN, de los flujos de aprobación y del selector de aprobadores;
   - una columna `type` en `audits`;
