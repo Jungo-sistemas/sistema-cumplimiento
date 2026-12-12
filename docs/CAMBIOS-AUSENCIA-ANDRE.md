@@ -79,6 +79,7 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
 | 10-dic | #29 → #30 | El checklist lee sub-pasos "1.1" como criterios. Arregla un error 500 del checklist cuando el PDF trae UTF-8 inválido, que venía desde el PR #10. | Auditorías |
 | 9 a 11-dic | #22, #28, #31 | Tarjeta Clara (Kenneth). Su `1847ee7` traía un `routes/web.php` viejo que quitaba 3 rutas: la vista previa de Inversiones, los soportes de Auditorías y los archivos de hallazgos. Kenneth lo corrigió en `84c9445`. | Rutas |
 | 10-dic | `7d4d4a7` | Kenneth subió un commit directo a `main` (mensaje "1234"). Alberto lo pasó a `dev`. | — |
+| 11-dic | `e215534` | Kenneth subió otro commit directo a `main`: en Tarjeta Clara, el botón «Buscar folio» solo aparece en compras de hace más de 120 días. Alberto avanzó `dev` hasta `main` (fast-forward). | — |
 
 La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
 
