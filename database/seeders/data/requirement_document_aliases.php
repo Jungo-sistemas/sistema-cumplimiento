@@ -203,4 +203,25 @@ return [
         // solo requerimiento, y el archivo/Excel de vigencias solo trae "MIA" (PLA Linares).
         'MIA' => 'MIA / IP',
     ],
+
+    'Almacenamiento' => [
+        // Terminal ALCOM (dic 2026): los PDF y la hoja «vencimientos» de Cumplimiento traen el
+        // nombre corto del documento, sin el número de permiso u oficio ni la aclaración entre
+        // paréntesis que sí lleva el checklist.
+        'Constancia de compatibilidad de uso de suelo' => 'Constancia de compatibilidad de uso de suelo SEDUEM-E-052-2024',
+        'Constancia de inicio de operaciones SICT' => 'Constancia de inicio de operaciones SICT (plazo de 180 días)',
+        'Dictamen de pre-arranque' => 'Dictamen de pre-arranque (revisión de seguridad de pre-arranque)',
+        'Escritura de propiedad del predio' => 'Escritura de propiedad del predio (130,447.84 m²)',
+        'Permiso de Almacenamiento' => 'Permiso de Almacenamiento de GLP LP/26139/ALM/2024 (RES/2574/2024)',
+        'Permiso SICT de Servicio Auxiliar de Transbordo y Transvase de Líquidos'
+            => 'Permiso SICT de Servicio Auxiliar de Transbordo y Transvase de Líquidos SCT-DGDFM-04-010-B/0049',
+        'Resolutivo de MIA' => 'Resolutivo de MIA ASEA/UGI/DGGPI/2664/2023 (autorización condicionada)',
+        // Un nombre de archivo no puede llevar "/", así que el PDF trae "-" en su lugar.
+        'Evaluación-Manifestación de Impacto Social' => 'Evaluación / Manifestación de Impacto Social',
+        // Mismo documento con otra puntuación: "." en el PDF y ":" en el checklist.
+        'SASISOPA. Registro de la conformación del sistema' => 'SASISOPA: registro de la conformación del sistema',
+        // La carga del checklist quita "CNE" del nombre (regla del seeder de Transporte); el PDF y
+        // la hoja «vencimientos» sí lo traen.
+        'Pago de supervisión CNE' => 'Pago de supervisión',
+    ],
 ];
