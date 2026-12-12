@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\Group;
 use App\Models\RequirementTemplate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -188,6 +189,71 @@ class ImportRequirementChecklistCommandTest extends TestCase
 
         $this->assertSame(4, RequirementTemplate::count());
         $this->assertSame(6, AssetRequirement::count());
+    }
+
+    public function test_solo_actualiza_la_plantilla_del_expediente_aunque_alta_tenga_el_mismo_nombre(): void
+    {
+        // Como en ATQ: el mismo documento en Expediente y en Alta son dos requerimientos distintos.
+        $expediente = DB::table('requirement_templates')->insertGetId([
+            'asset_type_id' => $this->transporte, 'name' => 'Tarjeta de circulación vigente', 'category' => 'expediente', 'priority' => 'media',
+        ]);
+        $alta = DB::table('requirement_templates')->insertGetId([
+            'asset_type_id' => $this->transporte, 'name' => 'Tarjeta de circulación vigente', 'category' => 'alta', 'priority' => 'alta',
+        ]);
+
+        $path = $this->transporteFile([['SICT', 4, 'Tarjeta de circulación vigente', 'Anual', 'OPERACIÓN', 'Bajo']]);
+
+        $this->artisan('requirements:import-checklist', ['archivo' => $path, '--tipo' => 'Transporte'])
+            ->expectsOutputToContain('Plantillas de Transporte que no vienen en este archivo: 1 (se quedan como están).')
+            ->expectsConfirmation('Se va a guardar: plantillas nuevas: 3, actualizadas: 1, iguales: 0; activos: 2, requerimientos nuevos: 8. ¿Continuar?', 'yes')
+            ->assertSuccessful();
+
+        $this->assertSame('baja', RequirementTemplate::find($expediente)->priority);
+        $this->assertSame('alta', RequirementTemplate::find($alta)->priority);
+        $this->assertSame(0, AssetRequirement::where('requirement_template_id', $alta)->count());
+
+        // Las que crea el comando también van al Expediente.
+        $this->assertSame('expediente', $this->template('Acta Constitutiva')->category);
+    }
+
+    public function test_si_la_hoja_no_trae_una_columna_la_plantilla_conserva_ese_dato(): void
+    {
+        $acta = DB::table('requirement_templates')->insertGetId([
+            'asset_type_id' => $this->almacenamiento, 'name' => 'Acta Constitutiva', 'authority' => 'NOTARÍA', 'priority' => 'media',
+            'responsible_area' => 'LEGAL', 'description' => 'Frecuencia: Único', 'subtype' => 'otro',
+        ]);
+
+        // Formato «Check list PC»: no trae nivel de riesgo ni área.
+        $path = $this->xlsx(['Check list PC' => [
+            ['#', 'Documento / obligación', 'Autoridad', 'Periodicidad'],
+            [1, 'Acta Constitutiva', 'Notaría', 'Anual'],
+        ]]);
+
+        $this->artisan('requirements:import-checklist', ['archivo' => $path, '--tipo' => 'Almacenamiento'])
+            ->expectsOutputToContain('Cambia: frecuencia |')
+            ->expectsConfirmation('Se va a guardar: plantillas nuevas: 0, actualizadas: 1, iguales: 0; activos: 1, requerimientos nuevos: 1. ¿Continuar?', 'yes')
+            ->assertSuccessful();
+
+        // La frecuencia sí viene y se actualiza; el riesgo y el área se quedan como estaban.
+        $acta = RequirementTemplate::find($acta);
+        $this->assertSame(['Frecuencia: Anual', 'media', 'LEGAL'], [$acta->description, $acta->priority, $acta->responsible_area]);
+    }
+
+    public function test_si_no_se_confirma_no_guarda_y_termina_con_error(): void
+    {
+        $this->artisan('requirements:import-checklist', ['archivo' => $this->transporteFile(), '--tipo' => 'Transporte'])
+            ->expectsConfirmation('Se va a guardar: plantillas nuevas: 3, actualizadas: 0, iguales: 0; activos: 2, requerimientos nuevos: 6. ¿Continuar?', 'no')
+            ->expectsOutput('No se hizo nada.')
+            ->assertFailed();
+
+        // Con -n (sin preguntas) Artisan contesta que no: tampoco debe parecer que quedó cargado.
+        // Va con Artisan::call porque $this->artisan() siempre espera una respuesta a la pregunta.
+        $exitCode = Artisan::call('requirements:import-checklist', ['archivo' => $this->transporteFile(), '--tipo' => 'Transporte', '--no-interaction' => true]);
+        $this->assertSame(1, $exitCode);
+        $this->assertStringContainsString('No se hizo nada.', Artisan::output());
+
+        $this->assertSame(0, RequirementTemplate::count());
+        $this->assertSame(0, AssetRequirement::count());
     }
 
     public function test_si_una_fila_trae_un_error_no_guarda_nada(): void

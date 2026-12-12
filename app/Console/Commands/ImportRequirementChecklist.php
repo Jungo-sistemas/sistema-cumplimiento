@@ -27,7 +27,8 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  *   Nivel de riesgo / Riesgo / Prioridad             Alto, Medio o Bajo
  * Las demás columnas (Requisito, Estatus, Fecha…) no se cargan; el resumen las nombra.
  *
- * Si ya hay una plantilla con ese nombre en el tipo, se actualiza en lugar de duplicarse. A cada
+ * Si ya hay una plantilla con ese nombre en el Expediente del tipo, se actualiza en lugar de
+ * duplicarse; los datos de las columnas que el archivo no trae se quedan como están. A cada
  * activo del tipo se le agregan en Pendiente los requerimientos que le falten; los que ya tiene no
  * se tocan. Nunca borra nada, y si alguna fila trae un error, no guarda nada.
  */
@@ -72,6 +73,20 @@ class ImportRequirementChecklist extends Command
         'subtype'          => 'subtipo',
     ];
 
+    /** Columna del Excel => campo de la plantilla que llena (el nombre siempre viene). */
+    private const COLUMN_FIELDS = [
+        'authority'        => 'authority',
+        'frequency'        => 'description',
+        'responsible_area' => 'responsible_area',
+        'priority'         => 'priority',
+    ];
+
+    /**
+     * El checklist va en la pestaña Expediente del activo. Alta y Baja pueden tener un requerimiento
+     * con el mismo nombre (pasa en ATQ), pero es otro, y este comando no lo toca.
+     */
+    private const CATEGORY = 'expediente';
+
     public function handle(): int
     {
         $dryRun = (bool) $this->option('dry-run');
@@ -91,7 +106,7 @@ class ImportRequirementChecklist extends Command
             return self::FAILURE;
         }
 
-        [$items, $errors, $renamed] = $this->plan($read['rows'], $type);
+        [$items, $errors, $renamed] = $this->plan($read['rows'], $read['columns'], $type);
 
         $assets = Asset::where('asset_type_id', $type->id)->orderBy('id')->get();
         $missing = $this->missingRequirements($items, $assets);
@@ -116,7 +131,8 @@ class ImportRequirementChecklist extends Command
         if (! $this->confirm("Se va a guardar: {$summary}. ¿Continuar?")) {
             $this->info('No se hizo nada.');
 
-            return self::SUCCESS;
+            // Con error (código 1), para que quien lo corrió con -n no crea que ya quedó cargado.
+            return self::FAILURE;
         }
 
         $this->save($items, $assets, $type);
@@ -170,7 +186,7 @@ class ImportRequirementChecklist extends Command
      * Filas con datos debajo de los encabezados, por número de fila como en Excel, y las columnas
      * que no se cargan. null si no hay encabezados con el nombre del documento.
      *
-     * @return array{rows: array<int, array<string, string>>, ignored: list<string>, header_row: int}|null
+     * @return array{rows: array<int, array<string, string>>, ignored: list<string>, header_row: int, columns: list<string>}|null
      */
     private function readSheet(Worksheet $sheet): ?array
     {
@@ -212,7 +228,7 @@ class ImportRequirementChecklist extends Command
             }
         }
 
-        return ['rows' => $rows, 'ignored' => $ignored, 'header_row' => $headerRow];
+        return ['rows' => $rows, 'ignored' => $ignored, 'header_row' => $headerRow, 'columns' => array_keys($fields)];
     }
 
     /**
@@ -249,11 +265,16 @@ class ImportRequirementChecklist extends Command
      * Qué plantilla sale de cada fila y si es nueva, cambia o queda igual.
      *
      * @param  array<int, array<string, string>>  $rows
+     * @param  list<string>  $columns
      * @return array{0: list<array<string, mixed>>, 1: list<string>, 2: list<string>}
      */
-    private function plan(array $rows, AssetType $type): array
+    private function plan(array $rows, array $columns, AssetType $type): array
     {
-        $existing  = RequirementTemplate::where('asset_type_id', $type->id)->get()->keyBy(fn ($t) => $this->key($t->name));
+        $existing  = RequirementTemplate::where('asset_type_id', $type->id)
+            ->where('category', self::CATEGORY)
+            ->get()
+            ->keyBy(fn ($t) => $this->key($t->name));
+        $absent    = collect(self::COLUMN_FIELDS)->except($columns)->values()->all();
         $items     = [];
         $errors    = [];
         $renamed   = [];
@@ -299,6 +320,12 @@ class ImportRequirementChecklist extends Command
             ];
 
             $template = $existing->get($this->key($name));
+
+            if ($template) {
+                // Lo que la hoja no trae (por ejemplo, sin columna de riesgo) se queda como está.
+                $attributes = array_merge($attributes, $template->only($absent));
+            }
+
             $changes  = $template
                 ? array_keys(array_filter(self::FIELD_LABELS, fn (string $field) => $template->{$field} !== $attributes[$field], ARRAY_FILTER_USE_KEY))
                 : [];
@@ -415,7 +442,7 @@ class ImportRequirementChecklist extends Command
             $templateIds = [];
 
             foreach ($items as $item) {
-                $template = $item['template'] ?? new RequirementTemplate(['asset_type_id' => $type->id]);
+                $template = $item['template'] ?? new RequirementTemplate(['asset_type_id' => $type->id, 'category' => self::CATEGORY]);
                 $template->fill($item['attributes'])->save();
                 $templateIds[] = $template->id;
             }
