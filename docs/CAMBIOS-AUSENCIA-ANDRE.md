@@ -60,6 +60,12 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
     - El despliegue del PR #10 (noviembre) se saltó `composer install`. `smalot/pdfparser` nunca llegó a producción y el checklist no leía los pasos de ningún PDF. Se instaló el 10-dic (ver la sección 3).
     - `phpoffice/phpspreadsheet` dejó de usarse con tu `StreamingXlsxReader`/`StreamingXlsxWriter` (18-nov). Ahora la usa `requirements:import-checklist` (JD-1068): no la quites.
 
+11. **Los seeders de checklist limpian los textos cada uno con su propia copia (11-dic).**
+    - `TransporteRequirementTemplateSeeder`, `EsRequirementTemplateSeeder`, `ECRequirementTemplateSeeder`, `PlantasRequirementTemplateSeeder` y `ComercializacionRequirementTemplateSeeder` tienen cada uno sus funciones privadas para limpiar nombres y autoridades.
+    - Siguen convirtiendo en CRE cualquier autoridad que contenga las letras "cre", por ejemplo "Secretaría de Economía" (`TransporteRequirementTemplateSeeder.php:257`). También cortan un año o una sigla dentro de un código, como en "Dictamen NOM-016-CRE-2016", cuando el nombre no empieza con NOM.
+    - `requirements:import-checklist` usa el trait `App\Console\Commands\Concerns\NormalizesChecklistText`, que es tu misma lógica con esos dos arreglos (ver la sección 4).
+    - Propuesta: que los cinco seeders usen el trait. Mientras tanto, no vuelvas a correr un seeder sobre un tipo que se cargó con el comando: los nombres pueden salir distintos, y como el seeder busca con `updateOrCreate` por el nombre exacto, crearía plantillas duplicadas.
+
 ## 2. Cambios con PR
 
 | Fecha | PR | Qué cambió | Qué toca de lo tuyo |
@@ -99,6 +105,10 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
   - Limpia los nombres con las reglas de tu `TransporteRequirementTemplateSeeder`, más dos arreglos:
     - Un año o una sigla pegados a "-" o "/" se quedan. Tu protección de `dc791f2` solo cubre los nombres que empiezan con NOM, y el Excel de Almacenamiento trae códigos a media frase, como "Dictamen NOM-016-CRE-2016".
     - Las siglas de autoridad cuentan solo como palabra completa: "Secretaría" no es la CRE.
+  - Ajustes de la revisión de código (11-dic):
+    - solo compara contra las plantillas de la categoría `expediente`, y las nuevas se crean ahí. Una de Alta o Baja con el mismo nombre (pasa en ATQ) es otro requerimiento y no se toca;
+    - si el Excel no trae una columna (por ejemplo, la de riesgo), ese dato de las plantillas existentes se queda como está;
+    - si no se confirma la carga, también con `-n`, termina con código 1 (error).
   - Agrega un grupo `'Almacenamiento'` con 10 alias en `database/seeders/data/requirement_document_aliases.php`, para que tu `requirements:import-documents` encuentre los 21 PDF de la terminal ALCOM. Los grupos que ya existen no cambian.
   - Primeros usos: Transporte (hoja TRA-OM, 41 plantillas) y Almacenamiento (hoja «Terminal ALCOM», 85 plantillas).
   - En producción, Transporte ya tenía las 41 plantillas de tu seeder (10-ago). Simulando el `--dry-run` con ellas, las 41 salen "Igual" al Excel nuevo de Marlene, así que Transporte no se vuelve a cargar. Lo que falta son los activos de Transporte: en producción no hay ninguno. En producción solo se carga Almacenamiento.
