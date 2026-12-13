@@ -63,7 +63,7 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
 11. **Los seeders de checklist limpian los textos cada uno con su propia copia (11-dic).**
     - `TransporteRequirementTemplateSeeder`, `EsRequirementTemplateSeeder`, `ECRequirementTemplateSeeder`, `PlantasRequirementTemplateSeeder` y `ComercializacionRequirementTemplateSeeder` tienen cada uno sus funciones privadas para limpiar nombres y autoridades.
     - Siguen convirtiendo en CRE cualquier autoridad que contenga las letras "cre", por ejemplo "Secretaría de Economía" (`TransporteRequirementTemplateSeeder.php:257`). También cortan un año o una sigla dentro de un código, como en "Dictamen NOM-016-CRE-2016", cuando el nombre no empieza con NOM.
-    - `requirements:import-checklist` usa el trait `App\Console\Commands\Concerns\NormalizesChecklistText`, que es tu misma lógica con esos dos arreglos (ver la sección 4).
+    - `requirements:import-checklist` usa el trait `App\Console\Commands\Concerns\NormalizesChecklistText`, que es tu misma lógica con esos dos arreglos (ver la sección 2).
     - Propuesta: que los cinco seeders usen el trait. Mientras tanto, no vuelvas a correr un seeder sobre un tipo que se cargó con el comando: los nombres pueden salir distintos, y como el seeder busca con `updateOrCreate` por el nombre exacto, crearía plantillas duplicadas.
 
 ## 2. Cambios con PR
@@ -80,8 +80,26 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
 | 9 a 11-dic | #22, #28, #31 | Tarjeta Clara (Kenneth). Su `1847ee7` traía un `routes/web.php` viejo que quitaba 3 rutas: la vista previa de Inversiones, los soportes de Auditorías y los archivos de hallazgos. Kenneth lo corrigió en `84c9445`. | Rutas |
 | 10-dic | `7d4d4a7` | Kenneth subió un commit directo a `main` (mensaje "1234"). Alberto lo pasó a `dev`. | — |
 | 11-dic | `e215534` | Kenneth subió otro commit directo a `main`: en Tarjeta Clara, el botón «Buscar folio» solo aparece en compras de hace más de 120 días. Alberto avanzó `dev` hasta `main` (fast-forward). | — |
+| 11 a 13-dic | #32 → #33 | Comando `requirements:import-checklist` para cargar el checklist de un tipo de activo desde un Excel (JD-1068, checklists de Marlene). Agrega 10 alias de Almacenamiento para tu `requirements:import-documents`. El detalle está abajo. | Cumplimiento Regulatorio (plantillas y alias) |
 
 La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
+
+### Detalle de JD-1068 (#32 → #33)
+
+- Lo pidió Marlene el 10 y el 11-dic. Se desplegó el 13-dic sin detener Apache ni el worker.
+- Uso: `requirements:import-checklist {archivo} --tipo= --hoja= --dry-run`.
+  - Crea o actualiza plantillas en `requirement_templates`, sin duplicar ni borrar.
+  - A los activos del tipo les agrega en Pendiente solo los requerimientos que les faltan. No cambia ninguna tabla.
+- Limpia los nombres con las reglas de tu `TransporteRequirementTemplateSeeder`, más dos arreglos:
+  - Un año o una sigla pegados a "-" o "/" se quedan. Tu protección de `dc791f2` solo cubre los nombres que empiezan con NOM, y el Excel de Almacenamiento trae códigos a media frase, como "Dictamen NOM-016-CRE-2016".
+  - Las siglas de autoridad cuentan solo como palabra completa: "Secretaría" no es la CRE.
+- Ajustes de la revisión de código (11-dic):
+  - solo compara contra las plantillas de la categoría `expediente`, y las nuevas se crean ahí. Una de Alta o Baja con el mismo nombre (pasa en ATQ) es otro requerimiento y no se toca;
+  - si el Excel no trae una columna (por ejemplo, la de riesgo), ese dato de las plantillas existentes se queda como está;
+  - si no se confirma la carga, también con `-n`, termina con código 1 (error).
+- Agrega un grupo `'Almacenamiento'` con 10 alias en `database/seeders/data/requirement_document_aliases.php`, para que tu `requirements:import-documents` encuentre los 21 PDF de la terminal ALCOM. Los grupos que ya existen no cambian.
+- En producción, Transporte ya tenía las 41 plantillas de tu seeder (10-ago). Simulando el `--dry-run` con ellas, las 41 salen "Igual" al Excel nuevo de Marlene, así que Transporte no se volvió a cargar. Faltan los activos de Transporte: en producción no hay ninguno.
+- Almacenamiento (hoja «Terminal ALCOM», 85 plantillas) se cargó en producción el 13-dic (ver la sección 3).
 
 ## 3. Cambios a mano en producción (sin PR)
 
@@ -91,6 +109,11 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
   - Solo cambió su fila en `user_job_positions` (el Consejo de su grupo).
   - Efecto: ahora entra en los flujos de aprobación como Consejo, en los confidenciales y en el paso 4 de los de impacto Alto, cuando no se eligen aprobadores. Si un flujo espera su firma, es por esto.
   - Para deshacerlo: `detach` del Consejo de su grupo.
+- **13-dic, catálogo de Almacenamiento (JD-1068).**
+  - Con `requirements:import-checklist` y la hoja «Terminal ALCOM» del Excel de Marlene se crearon 85 plantillas de Almacenamiento (tipo 1), todas en la categoría `expediente`.
+  - No hay activos de Almacenamiento, así que no se creó ningún requerimiento. Transporte (41 plantillas) y Autotanques (57) no cambiaron.
+  - Antes se sacó un respaldo de la base con `pg_dump` (`respaldo-antes-almacenamiento.dump`, en el servidor).
+  - Para deshacerlo, mientras no haya activos de Almacenamiento, basta con borrar las plantillas del tipo 1.
 - **Auditorías #1 (P-ALC-002) y #15 (P-SOL-324).** Se abrieron cuando faltaba pdfparser y se quedaron con solo la pregunta fija. Eran de prueba y se dejaron así.
 - **Los archivos que tienes modificados a mano en el servidor no se tocaron.** Alberto te dice cuáles son.
 - **Despliegues:**
@@ -99,20 +122,6 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
 
 ## 4. En curso o planeado (todavía sin PR)
 
-- **JD-1068, checklists de Cumplimiento Regulatorio desde Excel.** Lo pidió Marlene el 10 y el 11-dic.
-  - Es un comando nuevo: `requirements:import-checklist {archivo} --tipo= --hoja= --dry-run`.
-    - Crea o actualiza plantillas en `requirement_templates`, sin duplicar ni borrar.
-    - A los activos del tipo les agrega en Pendiente solo los requerimientos que les faltan. No cambia ninguna tabla.
-  - Limpia los nombres con las reglas de tu `TransporteRequirementTemplateSeeder`, más dos arreglos:
-    - Un año o una sigla pegados a "-" o "/" se quedan. Tu protección de `dc791f2` solo cubre los nombres que empiezan con NOM, y el Excel de Almacenamiento trae códigos a media frase, como "Dictamen NOM-016-CRE-2016".
-    - Las siglas de autoridad cuentan solo como palabra completa: "Secretaría" no es la CRE.
-  - Ajustes de la revisión de código (11-dic):
-    - solo compara contra las plantillas de la categoría `expediente`, y las nuevas se crean ahí. Una de Alta o Baja con el mismo nombre (pasa en ATQ) es otro requerimiento y no se toca;
-    - si el Excel no trae una columna (por ejemplo, la de riesgo), ese dato de las plantillas existentes se queda como está;
-    - si no se confirma la carga, también con `-n`, termina con código 1 (error).
-  - Agrega un grupo `'Almacenamiento'` con 10 alias en `database/seeders/data/requirement_document_aliases.php`, para que tu `requirements:import-documents` encuentre los 21 PDF de la terminal ALCOM. Los grupos que ya existen no cambian.
-  - Primeros usos: Transporte (hoja TRA-OM, 41 plantillas) y Almacenamiento (hoja «Terminal ALCOM», 85 plantillas).
-  - En producción, Transporte ya tenía las 41 plantillas de tu seeder (10-ago). Simulando el `--dry-run` con ellas, las 41 salen "Igual" al Excel nuevo de Marlene, así que Transporte no se vuelve a cargar. Lo que falta son los activos de Transporte: en producción no hay ninguno. En producción solo se carga Almacenamiento.
 - **JD-924, vista del líder de auditorías.** Lo que se platicó contigo el 3-dic:
   - una regla en `User` (admin + Gerente + solo Procesos) que deja al líder fuera de la carpeta DIRECCIÓN, de los flujos de aprobación y del selector de aprobadores;
   - una columna `type` en `audits`;
