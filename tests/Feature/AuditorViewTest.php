@@ -167,6 +167,23 @@ class AuditorViewTest extends TestCase
         }
     }
 
+    public function test_en_tablet_vertical_cada_auditoria_es_una_tarjeta(): void
+    {
+        $this->audit(['started_at' => null]);
+        $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now(), 'result' => '80 / 100', 'score' => 80]);
+
+        // Debajo de 1024 px (lg) se esconden los encabezados y cada renglón acomoda sus datos y sus botones hacia abajo.
+        $html = $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/<thead class="hidden [^"]*lg:table-header-group">/', $html), 'Los encabezados deben esconderse debajo de lg.');
+        $this->assertSame(1, preg_match_all('/<tr class="flex flex-wrap [^"]*lg:table-row /', $html), 'La auditoría debe verse como tarjeta debajo de lg.');
+        $this->assertStringContainsString('Persona auditada:</span> Ana Torres, Luis Ramos', $html);
+        // Sin calificación todavía: la tarjeta no muestra "Calificación: —" (la tabla sí).
+        $this->assertSame(1, substr_count($html, '<td class="hidden lg:table-cell text-gray-700'));
+
+        $finalizadas = $this->actingAs($this->auditor)->get(route('auditorias.audits.index', ['tab' => 'finalizadas']))->getContent();
+        $this->assertStringContainsString('Calificación:</span> 80 / 100', $finalizadas);
+    }
+
     public function test_el_auditor_entra_a_su_inicio_de_auditorias(): void
     {
         $this->actingAs($this->auditor)->get(route('gestion.home'))->assertRedirect(route('auditorias.home'));
@@ -631,5 +648,24 @@ class AuditorViewTest extends TestCase
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertSee('Hallazgo viejo')->assertSee('Vencido');
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['empresa' => 'Otra']))->assertDontSee('Hallazgo viejo');
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['q' => 'ana torres']))->assertSee('Hallazgo viejo');
+    }
+
+    public function test_en_tablet_vertical_cada_hallazgo_es_una_tarjeta(): void
+    {
+        $audit = $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now()]);
+        $service = app(AuditFindingService::class);
+        $service->register($audit, $this->ana, 'Hallazgo viejo', 'Detalle');
+        $service->register($audit, $this->ana, 'Hallazgo sin plazo', 'Detalle')->update(['due_at' => null]);
+        $this->travelTo(Carbon::create(2026, 11, 30, 9, 0));
+
+        // Debajo de 1024 px (lg) se esconden los encabezados y cada hallazgo acomoda sus datos y su botón hacia abajo.
+        $html = $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/<thead class="hidden [^"]*lg:table-header-group">/', $html), 'Los encabezados deben esconderse debajo de lg.');
+        $this->assertSame(2, preg_match_all('/<tr class="flex flex-wrap [^"]*lg:table-row /', $html), 'Cada hallazgo debe verse como tarjeta debajo de lg.');
+        $this->assertStringContainsString('Responsable:</span> Ana Torres', $html);
+        // El vencido sale junto a su plazo; el que no tiene plazo no muestra "Plazo: —" en la tarjeta (la tabla sí).
+        $this->assertStringContainsString('<span class="font-normal text-gray-500 lg:hidden">Plazo:</span>', $html);
+        $this->assertStringContainsString('<span class="ml-2 inline-flex rounded-full bg-red-50', $html);
+        $this->assertSame(1, substr_count($html, '<td class="hidden lg:table-cell w-full whitespace-nowrap'));
     }
 }

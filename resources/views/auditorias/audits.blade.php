@@ -22,8 +22,9 @@
             'subtitle' => 'Programa la fecha, captura y califica el checklist durante la llamada de Microsoft Teams.',
         ])
         @if($canCreate)
+            {{-- mb-8: cuando baja abajo del título (pantallas angostas) no queda pegado a las pestañas. --}}
             <button type="button" @click="$dispatch('nueva-auditoria')"
-                    class="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark">Programar auditoría</button>
+                    class="mb-8 rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark">Programar auditoría</button>
         @endif
     </div>
 
@@ -62,8 +63,10 @@
 
     <div class="rounded-2xl border border-gray-200 bg-white p-4 sm:p-8">
         <div class="overflow-x-auto rounded-xl border border-gray-200">
-            <table class="w-full text-left">
-                <thead class="bg-gray-50 text-xs font-bold uppercase tracking-wider text-gray-500">
+            {{-- Debajo de 1024 px (tablet en vertical) cada renglón se vuelve una tarjeta: sus datos uno debajo
+                 del otro y los botones abajo, siempre a la vista. Desde 1024 px (lg) es la tabla de siempre. --}}
+            <table class="block w-full text-left lg:table">
+                <thead class="hidden bg-gray-50 text-xs font-bold uppercase tracking-wider text-gray-500 lg:table-header-group">
                 <tr>
                     <th class="px-4 py-5">Procedimiento</th>
                     <th class="px-4 py-5">Persona auditada</th>
@@ -72,19 +75,19 @@
                     <th class="px-4 py-5"></th>
                 </tr>
                 </thead>
-                <tbody class="divide-y">
+                <tbody class="block divide-y lg:table-row-group">
                     @forelse($rows as $audit)
                         @php $stage = $audit->auditorStage(); @endphp
-                        <tr>
-                            <td class="px-4 py-5">
+                        <tr class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 lg:table-row lg:p-0">
+                            <td class="w-full lg:w-auto lg:px-4 lg:py-5">
                                 <div class="font-semibold text-gray-900">{{ $audit->regulation?->code ? $audit->regulation->code . ' · ' : '' }}{{ $audit->regulation?->name }}</div>
                                 <div class="mt-1 text-sm text-gray-500">
                                     {{ $audit->company?->procesos_name ?? $audit->company?->name }} · {{ $tab === 'finalizadas' ? $audit->shortDateLabel() : ($audit->scheduledLabel() ?? 'Sin fecha') }}
                                     @if(auth()->user()->isAdmin() && $audit->auditor) · Auditor: {{ $audit->auditor->name }}@endif
                                 </div>
                             </td>
-                            <td class="px-4 py-5 text-gray-700">{{ $audit->auditees->pluck('name')->join(', ') }}</td>
-                            <td class="px-4 py-5">
+                            <td class="w-full text-gray-700 lg:w-auto lg:px-4 lg:py-5"><span class="text-gray-500 lg:hidden">Persona auditada:</span> {{ $audit->auditees->pluck('name')->join(', ') }}</td>
+                            <td class="lg:px-4 lg:py-5">
                                 <span class="whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $colores[$stage] }}">{{ $stage }}</span>
                                 @if($stage === Audit::STAGE_SCHEDULED && $audit->notice_sent_at)
                                     <div class="mt-1 text-xs text-gray-500">Auditados avisados</div>
@@ -93,9 +96,11 @@
                                     <div class="mt-1.5"><span class="whitespace-nowrap rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Menos de {{ Audit::minNoticeHours() }} h de aviso</span></div>
                                 @endif
                             </td>
-                            <td class="px-4 py-5 text-gray-700">{{ $audit->result ?? '—' }}</td>
-                            <td class="px-4 py-5 text-right">
-                                <div class="flex justify-end gap-2">
+                            {{-- En tarjeta, la calificación solo sale cuando ya hay una. --}}
+                            <td @class(['hidden lg:table-cell' => ! $audit->result, 'text-gray-700 lg:px-4 lg:py-5'])><span class="text-gray-500 lg:hidden">Calificación:</span> {{ $audit->result ?? '—' }}</td>
+                            <td class="w-full lg:w-auto lg:px-4 lg:py-5 lg:text-right">
+                                {{-- flex-wrap: si no caben en una línea (de 1024 a ~1150 px), bajan en vez de quedar cortados. --}}
+                                <div class="flex flex-wrap gap-2 lg:justify-end">
                                     @if($tab === 'ejecucion' && $audit->isRunBy(auth()->user()) && $audit->canStart())
                                         @include('auditorias.partials.start-button', ['audit' => $audit, 'size' => 'sm'])
                                     @endif
@@ -110,8 +115,8 @@
                             </td>
                         </tr>
                     @empty
-                        <tr>
-                            <td colspan="5" class="px-4 py-6 text-center text-gray-500">{{ $filters ? 'Ninguna auditoría coincide con los filtros.' : 'No hay auditorías en esta pestaña.' }}</td>
+                        <tr class="block lg:table-row">
+                            <td colspan="5" class="block px-4 py-6 text-center text-gray-500 lg:table-cell">{{ $filters ? 'Ninguna auditoría coincide con los filtros.' : 'No hay auditorías en esta pestaña.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>
