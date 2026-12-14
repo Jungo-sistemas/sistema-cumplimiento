@@ -40,10 +40,11 @@
 
     <div class="rounded-2xl border border-gray-200 bg-white p-4 sm:p-8">
         <div class="overflow-x-auto rounded-xl border border-gray-200">
-            {{-- Igual que la lista de Auditorías: debajo de 1024 px (lg) cada hallazgo es una tarjeta con su botón
-                 siempre a la vista; desde 1024 px es la tabla de siempre. --}}
-            <table class="block w-full text-left lg:table">
-                <thead class="hidden bg-gray-50 text-xs font-bold uppercase tracking-wider text-gray-500 lg:table-header-group">
+            {{-- Como la lista de Auditorías, pero cambia en 1280 px (xl) y no en 1024: con "Causa raíz por revisar"
+                 y el botón "Revisar causa raíz" la tabla mide ~880 px y a 1024 el botón quedaba cortado. Debajo de
+                 1280 cada hallazgo es una tarjeta con su botón siempre a la vista; desde 1280 es la tabla de siempre. --}}
+            <table class="block w-full text-left xl:table">
+                <thead class="hidden bg-gray-50 text-xs font-bold uppercase tracking-wider text-gray-500 xl:table-header-group">
                     <tr>
                         <th class="px-4 py-5">Hallazgo</th>
                         <th class="px-4 py-5">Responsable</th>
@@ -53,39 +54,39 @@
                         <th class="px-4 py-5"></th>
                     </tr>
                 </thead>
-                <tbody class="block divide-y lg:table-row-group">
+                <tbody class="block divide-y xl:table-row-group">
                     @forelse($rows as $finding)
                         @php $h = $payloads[$finding->id]; @endphp
-                        <tr class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 lg:table-row lg:p-0">
-                            <td class="w-full lg:w-auto lg:px-4 lg:py-5">
+                        <tr class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 xl:table-row xl:p-0">
+                            <td class="w-full xl:w-auto xl:px-4 xl:py-5">
                                 <div class="font-semibold text-gray-900">{{ $h['titulo'] }}</div>
                                 <div class="mt-1 text-sm text-gray-500">{{ $h['empresa'] }} · {{ $h['codigo'] }}</div>
                             </td>
-                            <td class="w-full text-gray-700 lg:w-auto lg:px-4 lg:py-5"><span class="text-gray-500 lg:hidden">Responsable:</span> {{ $h['responsable'] }}</td>
-                            <td class="lg:px-4 lg:py-5">
+                            <td class="w-full text-gray-700 xl:w-auto xl:px-4 xl:py-5"><span class="text-gray-500 xl:hidden">Responsable:</span> {{ $h['responsable'] }}</td>
+                            <td class="xl:px-4 xl:py-5">
                                 <span class="whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $severidades[$h['severidad']] ?? 'bg-gray-100 text-gray-700' }}">{{ $h['severidad'] }}</span>
                             </td>
-                            <td class="lg:px-4 lg:py-5">
+                            <td class="xl:px-4 xl:py-5">
                                 <span class="whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $seguimientos[$h['seguimiento']] ?? 'bg-gray-100 text-gray-700' }}">{{ $h['seguimiento'] }}</span>
                             </td>
                             {{-- En tarjeta: "Plazo de la etapa: 15 dic 2026 [Vencido]" en una línea, y sin plazo no sale nada. --}}
-                            <td @class(['hidden lg:table-cell' => ! $h['plazo'], 'w-full whitespace-nowrap lg:w-auto lg:px-4 lg:py-5'])>
+                            <td @class(['hidden xl:table-cell' => ! $h['plazo'], 'w-full whitespace-nowrap xl:w-auto xl:px-4 xl:py-5'])>
                                 @if($h['plazo'])
-                                    <div class="inline {{ $h['vencido'] ? 'font-semibold text-red-700' : 'text-gray-700' }} lg:block"><span class="font-normal text-gray-500 lg:hidden">Plazo de la etapa:</span> {{ $h['plazo'] }}</div>
+                                    <div class="inline {{ $h['vencido'] ? 'font-semibold text-red-700' : 'text-gray-700' }} xl:block"><span class="font-normal text-gray-500 xl:hidden">Plazo de la etapa:</span> {{ $h['plazo'] }}</div>
                                     @if($h['vencido'])
-                                        <span class="ml-2 inline-flex rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 lg:ml-0 lg:mt-1">Vencido</span>
+                                        <span class="ml-2 inline-flex rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 xl:ml-0 xl:mt-1">Vencido</span>
                                     @endif
                                 @else
                                     <span class="text-gray-500">—</span>
                                 @endif
                             </td>
-                            <td class="w-full lg:w-auto lg:px-4 lg:py-5 lg:text-right">
+                            <td class="w-full xl:w-auto xl:px-4 xl:py-5 xl:text-right">
                                 <button type="button" @click="$dispatch('abrir-hallazgo', @js($h))" class="whitespace-nowrap inline-flex rounded-lg border-2 border-brand px-3 py-1.5 text-sm font-semibold text-brand hover:bg-brand-50">{{ ['causa' => 'Revisar causa raíz', 'evidencia' => 'Revisar evidencia'][$h['revision']] ?? 'Abrir' }}</button>
                             </td>
                         </tr>
                     @empty
-                        <tr class="block lg:table-row">
-                            <td colspan="6" class="block px-4 py-6 text-center text-gray-500 lg:table-cell">{{ $filters ? 'Ningún hallazgo coincide con los filtros.' : 'No hay hallazgos en esta pestaña.' }}</td>
+                        <tr class="block xl:table-row">
+                            <td colspan="6" class="block px-4 py-6 text-center text-gray-500 xl:table-cell">{{ $filters ? 'Ningún hallazgo coincide con los filtros.' : 'No hay hallazgos en esta pestaña.' }}</td>
                         </tr>
                     @endforelse
                 </tbody>

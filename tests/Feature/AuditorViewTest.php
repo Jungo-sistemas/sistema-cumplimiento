@@ -664,12 +664,12 @@ class AuditorViewTest extends TestCase
 
         // Debajo de 1024 px (lg) se esconden los encabezados y cada hallazgo acomoda sus datos y su botón hacia abajo.
         $html = $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertOk()->getContent();
-        $this->assertSame(1, preg_match('/<thead class="hidden [^"]*lg:table-header-group">/', $html), 'Los encabezados deben esconderse debajo de lg.');
-        $this->assertSame(2, preg_match_all('/<tr class="flex flex-wrap [^"]*lg:table-row /', $html), 'Cada hallazgo debe verse como tarjeta debajo de lg.');
+        $this->assertSame(1, preg_match('/<thead class="hidden [^"]*xl:table-header-group">/', $html), 'Los encabezados deben esconderse debajo de xl.');
+        $this->assertSame(2, preg_match_all('/<tr class="flex flex-wrap [^"]*xl:table-row /', $html), 'Cada hallazgo debe verse como tarjeta debajo de xl.');
         $this->assertStringContainsString('Responsable:</span> Ana Torres', $html);
         // El vencido sale junto a su plazo; el que no tiene plazo no muestra "Plazo: —" en la tarjeta (la tabla sí).
-        $this->assertStringContainsString('<span class="font-normal text-gray-500 lg:hidden">Plazo de la etapa:</span>', $html);
+        $this->assertStringContainsString('<span class="font-normal text-gray-500 xl:hidden">Plazo de la etapa:</span>', $html);
         $this->assertStringContainsString('<span class="ml-2 inline-flex rounded-full bg-red-50', $html);
-        $this->assertSame(1, substr_count($html, '<td class="hidden lg:table-cell w-full whitespace-nowrap'));
+        $this->assertSame(1, substr_count($html, '<td class="hidden xl:table-cell w-full whitespace-nowrap'));
     }
 }
