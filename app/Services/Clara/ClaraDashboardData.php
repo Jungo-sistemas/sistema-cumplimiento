@@ -5,6 +5,7 @@ namespace App\Services\Clara;
 use App\Models\ClaraAccount;
 use App\Models\ClaraTransaction;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
@@ -50,6 +51,12 @@ class ClaraDashboardData
             'companies'  => $accounts->pluck('name', 'id')->all(),
             'categories' => (clone $base)->whereNotNull('merchant_category')->distinct()
                 ->orderBy('merchant_category')->pluck('merchant_category')->all(),
+            // Cortes de la tarjeta (billing_period_*): inicio => "3 nov – 2 dic 2026", más reciente primero.
+            'periods'    => (clone $base)->whereNotNull('billing_period_start')
+                ->select('billing_period_start', 'billing_period_end')->distinct()
+                ->orderByDesc('billing_period_start')->limit(36)->toBase()->get()
+                ->mapWithKeys(fn ($p) => [substr((string) $p->billing_period_start, 0, 10) => self::periodLabel($p->billing_period_start, $p->billing_period_end)])
+                ->all(),
             'from'       => (clone $base)->min('operation_date'),
             'to'         => (clone $base)->max('operation_date'),
         ];
@@ -67,13 +74,14 @@ class ClaraDashboardData
             ->whereIn('clara_account_id', $accounts->modelKeys())
             ->when($filters['desde'], fn ($q, $d) => $q->whereDate('operation_date', '>=', $d))
             ->when($filters['hasta'], fn ($q, $d) => $q->whereDate('operation_date', '<=', $d))
+            ->when($filters['periodo'] ?? null, fn ($q, $d) => $q->whereDate('billing_period_start', $d))
             ->orderByDesc('operation_date')
             ->orderByDesc('id')
             ->toBase()
             ->get([
                 'uuid', 'clara_account_id', 'operation_date', 'accounting_date', 'holder_name', 'holder_groups',
                 'location', 'card_last4', 'merchant_category', 'merchant_name', 'amount_mxn', 'original_amount',
-                'original_currency', 'status', 'approval_status', 'has_invoice', 'has_attachments', 'invoice_uuid',
+                'original_currency', 'status', 'approval_status', 'has_invoice', 'has_attachments', 'invoice_uuid', 'billing_period_start',
             ])
             ->map(fn ($t) => [
                 'uuid'              => $t->uuid,
@@ -93,7 +101,20 @@ class ClaraDashboardData
                 'approval_status'   => $t->approval_status,
                 'has_invoice'       => (bool) $t->has_invoice,
                 'invoice_uuid'      => $t->invoice_uuid,
+                'billing_period_start' => $t->billing_period_start ? substr((string) $t->billing_period_start, 0, 10) : null,
                 'has_attachments'   => (bool) $t->has_attachments,
             ]);
+    }
+
+    /** "2026-11-03" + "2026-12-02" → "3 nov – 2 dic 2026" (el año del inicio solo si cambia). */
+    public static function periodLabel(mixed $start, mixed $end): string
+    {
+        $s = Carbon::parse($start)->locale('es');
+        $e = $end ? Carbon::parse($end)->locale('es') : null;
+        if (! $e) {
+            return 'Desde el ' . $s->isoFormat('D MMM YYYY');
+        }
+
+        return $s->isoFormat($s->year === $e->year ? 'D MMM' : 'D MMM YYYY') . ' – ' . $e->isoFormat('D MMM YYYY');
     }
 }
