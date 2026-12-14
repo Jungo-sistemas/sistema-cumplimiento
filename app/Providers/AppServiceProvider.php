@@ -10,12 +10,13 @@ use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use App\Observers\AssetObserver;
 use App\Observers\RegulationObserver;
+use App\Support\ModuleRegistry;
 
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        $this->app->singleton(ModuleRegistry::class);
     }
 
     public function boot(): void
