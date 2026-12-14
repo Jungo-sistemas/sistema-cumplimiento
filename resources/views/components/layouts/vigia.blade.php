@@ -328,7 +328,10 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 
-<body class="h-screen overflow-hidden bg-[#F7F7FA] text-gray-900">
+{{-- h-dvh (aquí y en el div de abajo): en tablets y celulares h-screen (100vh) no descuenta la barra de direcciones
+     de Chrome y lo último de la página quedaba tapado; dvh mide lo que de verdad se ve. Solo se aplica donde el
+     navegador conoce dvh (supports-[...]); en los demás se queda h-screen. --}}
+<body class="h-screen overflow-hidden bg-[#F7F7FA] text-gray-900 supports-[height:100dvh]:h-dvh">
     {{-- El menú colapsado se recuerda en este navegador (localStorage puede fallar en modo privado).
          En pantallas de menos de 1536 px (laptops de 1366/1440 px o con zoom del sistema) arranca colapsado
          siempre: abierto ocupa 300 px y el contenido quedaba apretado y deformado. Ahí se puede
@@ -354,7 +357,7 @@
                 try { localStorage.setItem('jc.sidebarCollapsed', this.userCollapsed ? '1' : '0') } catch (e) {}
             },
          }"
-         class="flex h-screen flex-col">
+         class="flex h-screen flex-col supports-[height:100dvh]:h-dvh">
         <header class="shrink-0 bg-brand-ink text-white">
             <div class="flex items-center justify-between gap-3 px-4 py-4 sm:px-7 sm:py-5">
                 <div class="flex min-w-0 items-center gap-3">
