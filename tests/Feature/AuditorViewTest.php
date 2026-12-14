@@ -171,6 +171,8 @@ class AuditorViewTest extends TestCase
     {
         $this->audit(['started_at' => null]);
         $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now(), 'result' => '80 / 100', 'score' => 80]);
+        // audits:complete acepta texto libre: un "0" también es calificación y debe verse en la tarjeta.
+        $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now(), 'result' => '0', 'score' => 0]);
 
         // Debajo de 1024 px (lg) se esconden los encabezados y cada renglón acomoda sus datos y sus botones hacia abajo.
         $html = $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))->assertOk()->getContent();
@@ -180,8 +182,10 @@ class AuditorViewTest extends TestCase
         // Sin calificación todavía: la tarjeta no muestra "Calificación: —" (la tabla sí).
         $this->assertSame(1, substr_count($html, '<td class="hidden lg:table-cell text-gray-700'));
 
-        $finalizadas = $this->actingAs($this->auditor)->get(route('auditorias.audits.index', ['tab' => 'finalizadas']))->getContent();
+        $finalizadas = $this->actingAs($this->auditor)->get(route('auditorias.audits.index', ['tab' => 'finalizadas']))->assertOk()->getContent();
         $this->assertStringContainsString('Calificación:</span> 80 / 100', $finalizadas);
+        $this->assertStringContainsString('Calificación:</span> 0</td>', $finalizadas);
+        $this->assertStringNotContainsString('<td class="hidden lg:table-cell', $finalizadas);
     }
 
     public function test_el_auditor_entra_a_su_inicio_de_auditorias(): void
@@ -664,7 +668,7 @@ class AuditorViewTest extends TestCase
         $this->assertSame(2, preg_match_all('/<tr class="flex flex-wrap [^"]*lg:table-row /', $html), 'Cada hallazgo debe verse como tarjeta debajo de lg.');
         $this->assertStringContainsString('Responsable:</span> Ana Torres', $html);
         // El vencido sale junto a su plazo; el que no tiene plazo no muestra "Plazo: —" en la tarjeta (la tabla sí).
-        $this->assertStringContainsString('<span class="font-normal text-gray-500 lg:hidden">Plazo:</span>', $html);
+        $this->assertStringContainsString('<span class="font-normal text-gray-500 lg:hidden">Plazo de la etapa:</span>', $html);
         $this->assertStringContainsString('<span class="ml-2 inline-flex rounded-full bg-red-50', $html);
         $this->assertSame(1, substr_count($html, '<td class="hidden lg:table-cell w-full whitespace-nowrap'));
     }

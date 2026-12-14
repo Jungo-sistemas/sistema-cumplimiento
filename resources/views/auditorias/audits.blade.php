@@ -97,7 +97,7 @@
                                 @endif
                             </td>
                             {{-- En tarjeta, la calificación solo sale cuando ya hay una. --}}
-                            <td @class(['hidden lg:table-cell' => ! $audit->result, 'text-gray-700 lg:px-4 lg:py-5'])><span class="text-gray-500 lg:hidden">Calificación:</span> {{ $audit->result ?? '—' }}</td>
+                            <td @class(['hidden lg:table-cell' => blank($audit->result), 'text-gray-700 lg:px-4 lg:py-5'])><span class="text-gray-500 lg:hidden">Calificación:</span> {{ filled($audit->result) ? $audit->result : '—' }}</td>
                             <td class="w-full lg:w-auto lg:px-4 lg:py-5 lg:text-right">
                                 {{-- flex-wrap: si no caben en una línea (de 1024 a ~1150 px), bajan en vez de quedar cortados. --}}
                                 <div class="flex flex-wrap gap-2 lg:justify-end">

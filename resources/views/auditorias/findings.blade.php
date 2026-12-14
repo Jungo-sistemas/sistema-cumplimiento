@@ -68,10 +68,10 @@
                             <td class="lg:px-4 lg:py-5">
                                 <span class="whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $seguimientos[$h['seguimiento']] ?? 'bg-gray-100 text-gray-700' }}">{{ $h['seguimiento'] }}</span>
                             </td>
-                            {{-- En tarjeta: "Plazo: 15 dic 2026 [Vencido]" en una línea, y sin plazo no sale nada. --}}
+                            {{-- En tarjeta: "Plazo de la etapa: 15 dic 2026 [Vencido]" en una línea, y sin plazo no sale nada. --}}
                             <td @class(['hidden lg:table-cell' => ! $h['plazo'], 'w-full whitespace-nowrap lg:w-auto lg:px-4 lg:py-5'])>
                                 @if($h['plazo'])
-                                    <div class="inline {{ $h['vencido'] ? 'font-semibold text-red-700' : 'text-gray-700' }} lg:block"><span class="font-normal text-gray-500 lg:hidden">Plazo:</span> {{ $h['plazo'] }}</div>
+                                    <div class="inline {{ $h['vencido'] ? 'font-semibold text-red-700' : 'text-gray-700' }} lg:block"><span class="font-normal text-gray-500 lg:hidden">Plazo de la etapa:</span> {{ $h['plazo'] }}</div>
                                     @if($h['vencido'])
                                         <span class="ml-2 inline-flex rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 lg:ml-0 lg:mt-1">Vencido</span>
                                     @endif
