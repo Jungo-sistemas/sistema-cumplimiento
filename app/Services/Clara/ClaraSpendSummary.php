@@ -49,14 +49,19 @@ class ClaraSpendSummary
         // Sin fechas en la URL (primera entrada o "Limpiar filtros"): el mes en curso. Si la persona
         // borra la fecha a propósito, llega vacía y no se filtra por ella.
         $today = CarbonImmutable::now(config('services.clara.timezone', 'America/Mexico_City'));
+        // Periodo de facturación: se identifica por su fecha de inicio (billing_period_start).
+        $periodo = $date($request->query('periodo'));
+        $periodo = $periodo && array_key_exists($periodo, $options['periods'] ?? []) ? $periodo : null;
 
         return [
             'empresas'  => $raw === self::ALL_COMPANIES
                 ? self::ALL_COMPANIES
                 : $this->accountIds($raw, $options['companies'], $options['blocked'] ?? []),
             'categoria' => $inList($request->query('categoria'), $options['categories']),
-            'desde'     => $request->query->has('desde') ? $date($request->query('desde')) : $today->startOfMonth()->toDateString(),
-            'hasta'     => $request->query->has('hasta') ? $date($request->query('hasta')) : $today->toDateString(),
+            // Con periodo de facturación elegido no se pone el mes en curso por defecto: el corte ya acota.
+            'desde'     => $request->query->has('desde') ? $date($request->query('desde')) : ($periodo ? null : $today->startOfMonth()->toDateString()),
+            'hasta'     => $request->query->has('hasta') ? $date($request->query('hasta')) : ($periodo ? null : $today->toDateString()),
+            'periodo'   => $periodo,
             'fiscal'    => $inList($request->query('fiscal'), ['con', 'sin']),
             'estado'    => $inList($request->query('estado'), array_keys(self::STATUSES)),
             'q'         => mb_substr(trim((string) $request->query('q')), 0, 100) ?: null,
@@ -89,6 +94,7 @@ class ClaraSpendSummary
             && (! $f['categoria'] || $r['category'] === $f['categoria'])
             && (! $f['desde'] || $r['operation_date'] >= $f['desde'])
             && (! $f['hasta'] || $r['operation_date'] <= $f['hasta'])
+            && (empty($f['periodo']) || ($r['billing_period_start'] ?? null) === $f['periodo'])
             && (! $f['fiscal'] || $r['has_invoice'] === ($f['fiscal'] === 'con'))
             && (! $f['estado'] || $r['status'] === $f['estado'])
             && (! $q || str_contains(mb_strtolower($r['holder_name'] . ' ' . $r['merchant']), $q))

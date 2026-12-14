@@ -508,16 +508,34 @@
                             :unit="['empresa', 'empresas']" />
         </div>
 
-        <label class="text-xs font-medium text-gray-600">
-            Desde
-            <input type="date" name="desde" value="{{ $filters['desde'] }}" min="{{ $options['from'] }}" max="{{ $today }}"
-                   onchange="this.form.submit()" class="mt-1 w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand">
-        </label>
+        {{-- Rango de fechas en un solo campo (flatpickr, script al final del formulario). Envía desde / hasta. --}}
+        <div class="text-xs font-medium text-gray-600">
+            <label for="clara-rango">Fechas</label>
+            <div class="relative mt-1">
+                <input id="clara-rango" type="text" readonly data-clara-range
+                       data-from="{{ $filters['desde'] }}" data-to="{{ $filters['hasta'] }}"
+                       data-min="{{ $options['from'] }}" data-max="{{ $today }}"
+                       placeholder="Todas las fechas"
+                       class="w-full cursor-pointer rounded-md border-gray-300 pr-8 text-sm focus:border-brand focus:ring-brand">
+                <input type="hidden" name="desde" value="{{ $filters['desde'] }}">
+                <input type="hidden" name="hasta" value="{{ $filters['hasta'] }}">
+                @if($filters['desde'] || $filters['hasta'])
+                    <button type="button" data-clara-range-clear title="Quitar fechas (todas)"
+                            class="absolute inset-y-0 right-0 flex w-8 items-center justify-center text-gray-400 hover:text-gray-700">&times;</button>
+                @endif
+            </div>
+        </div>
 
+        {{-- Corte de la tarjeta. Filtra por la fecha de inicio del periodo y limpia el rango de fechas. --}}
         <label class="text-xs font-medium text-gray-600">
-            Hasta
-            <input type="date" name="hasta" value="{{ $filters['hasta'] }}" min="{{ $options['from'] }}" max="{{ $today }}"
-                   onchange="this.form.submit()" class="mt-1 w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand">
+            Periodo de facturación
+            <select name="periodo" class="mt-1 w-full rounded-md border-gray-300 text-sm focus:border-brand focus:ring-brand"
+                    onchange="if (this.value) { this.form.desde.value = ''; this.form.hasta.value = ''; } this.form.submit()">
+                <option value="">Todos</option>
+                @foreach($options['periods'] ?? [] as $start => $label)
+                    <option value="{{ $start }}" @selected(($filters['periodo'] ?? null) === $start)>{{ $label }}</option>
+                @endforeach
+            </select>
         </label>
 
         <label class="text-xs font-medium text-gray-600">
@@ -562,6 +580,47 @@
             </div>
         @endif
     </form>
+
+    {{-- Selector de rango de fechas (flatpickr por CDN, como Chart.js en esta pantalla). --}}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
+    <style>
+        .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange,
+        .flatpickr-day.selected:hover, .flatpickr-day.startRange:hover, .flatpickr-day.endRange:hover { background: #5B1690; border-color: #5B1690; }
+        .flatpickr-day.inRange { background: #F3E8FF; border-color: #F3E8FF; box-shadow: -5px 0 0 #F3E8FF, 5px 0 0 #F3E8FF; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/l10n/es.js"></script>
+    <script>
+        (function () {
+            const input = document.querySelector('[data-clara-range]');
+            if (!input || !window.flatpickr) return;
+            const form = input.closest('form');
+            const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+            const submitRange = (from, to) => {
+                form.desde.value = from;
+                form.hasta.value = to;
+                if (form.periodo) form.periodo.value = ''; // rango y periodo no se combinan
+                form.requestSubmit();
+            };
+
+            flatpickr(input, {
+                mode: 'range',
+                locale: 'es',
+                dateFormat: 'Y-m-d',
+                altInput: true,
+                altFormat: 'j M Y',
+                altInputClass: input.className,
+                minDate: input.dataset.min || null,
+                maxDate: input.dataset.max || null,
+                defaultDate: [input.dataset.from, input.dataset.to].filter(Boolean),
+                // Se aplica al elegir el segundo día del rango.
+                onChange: dates => { if (dates.length === 2) submitRange(ymd(dates[0]), ymd(dates[1])); },
+            });
+
+            const clear = form.querySelector('[data-clara-range-clear]');
+            if (clear) clear.addEventListener('click', () => submitRange('', ''));
+        })();
+    </script>
 
     @if($needsSelection)
         {{-- Al entrar no se consulta nada: cada empresa se actualiza con Clara solo cuando alguien la elige. --}}
