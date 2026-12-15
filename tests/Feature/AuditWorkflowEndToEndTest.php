@@ -87,11 +87,17 @@ class AuditWorkflowEndToEndTest extends TestCase
 
     public function test_el_titulo_del_hallazgo_se_arma_con_el_resultado_y_el_criterio(): void
     {
-        $titulo = fn (?string $result) => (new AuditChecklistItem(['text' => 'Creación de nuevo documento', 'result' => $result]))->findingTitle();
+        $titulo = fn (?string $result, ?array $activity = null) => (new AuditChecklistItem([
+            'text' => 'Creación de nuevo documento', 'result' => $result, 'activity' => $activity,
+        ]))->findingTitle();
 
+        // Criterio que sale de un paso del procedimiento: lleva su número.
+        $this->assertSame('No cumple - Paso 1A. Creación de nuevo documento', $titulo('no_cumple', ['numero' => '1A']));
+        $this->assertSame('Cumple parcialmente - Paso 1A. Creación de nuevo documento', $titulo('parcial', ['numero' => '1A']));
+        $this->assertSame('Paso 1A. Creación de nuevo documento', $titulo('cumple', ['numero' => '1A']));
+        // Pregunta fija o criterio del auditor: sin número.
         $this->assertSame('No cumple - Creación de nuevo documento', $titulo('no_cumple'));
-        $this->assertSame('Parcial - Creación de nuevo documento', $titulo('parcial'));
-        $this->assertSame('Creación de nuevo documento', $titulo('cumple'));
+        $this->assertSame('Cumple parcialmente - Creación de nuevo documento', $titulo('parcial'));
         $this->assertSame('Creación de nuevo documento', $titulo(null)); // todavía sin resultado
     }
 
@@ -209,6 +215,9 @@ class AuditWorkflowEndToEndTest extends TestCase
         // "Registrar hallazgo" nombra el criterio con su número de paso ("Paso 1. …"), no con su lugar en la lista.
         $html = $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))->getContent();
         $this->assertSame(1, preg_match("/criterios: JSON\.parse\('[^']*Paso 1\. Conexi/", $html), 'Registrar hallazgo no dice "Paso 1."');
+        // El título que arma el navegador (tituloHallazgo) usa los mismos datos que el servidor.
+        $this->assertSame(1, preg_match("/prefijos: JSON\.parse\('[^']*Cumple parcialmente/", $html), 'El checklist no trae «Cumple parcialmente»');
+        $this->assertSame(1, preg_match("/textos: JSON\.parse\('[^']*Paso 2\. Bit/", $html), 'El checklist no trae el número de paso para el título');
 
         $soporte = $this->actingAs($auditor)->post(route('auditorias.audits.items.support', [$audit, $paso1]), [
             'file' => UploadedFile::fake()->image('anden.jpg'),
@@ -256,8 +265,8 @@ class AuditWorkflowEndToEndTest extends TestCase
         $critico = AuditFinding::where('responsible_id', $luis->id)->sole();
         $this->assertSame($paso2->id, $menor->audit_checklist_item_id);
         // Título fijo «Resultado - criterio», aunque el navegador mande otro.
-        $this->assertSame('No cumple - Bitácora de descarga', $menor->point);
-        $this->assertSame('Parcial - Conexión a tierra', $critico->point);
+        $this->assertSame('No cumple - Paso 2. Bitácora de descarga', $menor->point);
+        $this->assertSame('Cumple parcialmente - Paso 1. Conexión a tierra', $critico->point);
         $this->assertSame('2026-11-20', $menor->due_at->toDateString());   // 3 días hábiles
         $this->assertSame('2026-11-18', $critico->due_at->toDateString()); // 1 día hábil
         $this->assertNull($paso1->fresh()->draft_findings);
@@ -269,12 +278,13 @@ class AuditWorkflowEndToEndTest extends TestCase
         Notification::assertSentTo($ana, AuditCompletedNotification::class);
 
         $this->actingAs($auditor)->get(route('auditorias.audits.result', $audit))
-            ->assertOk()->assertSee('50 / 100')->assertSee('No cumple - Bitácora de descarga')
+            ->assertOk()->assertSee('50 / 100')->assertSee('No cumple - Paso 2. Bitácora de descarga')
             ->assertSee('Hay que reforzar la conexión a tierra')->assertSee('anden.jpg')->assertSee($soporte['ver']);
 
         // Resultado nombra el criterio por su paso (en Qué hay que corregir y en la evaluación completa), no por su lugar en la lista.
         $resultado = $this->actingAs($auditor)->get(route('auditorias.audits.result', $audit))->getContent();
-        $this->assertSame(2, substr_count($resultado, 'Paso 2. Bitácora de descarga'), 'Resultado no dice "Paso 2." en las dos listas');
+        // 3 = las dos listas + el título del hallazgo («No cumple - Paso 2. …»).
+        $this->assertSame(3, substr_count($resultado, 'Paso 2. Bitácora de descarga'), 'Resultado no dice "Paso 2." en las dos listas');
 
         $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))->assertRedirect(route('auditorias.audits.result', $audit));
         $this->actingAs($ana)->get(route('mi-espacio.audits', ['tab' => 'historial']))->assertSee('50 / 100');
@@ -288,11 +298,12 @@ class AuditWorkflowEndToEndTest extends TestCase
         // ---- 4. Causa raíz: Ana la manda, el auditor la devuelve, Ana corrige, el auditor aprueba ----
         $this->actingAs($ana)->post(route('mi-espacio.findings.root-cause', $menor), [
             'root_cause' => 'Falta de firma.', 'actions' => 'Firmar.',
+            'files' => [UploadedFile::fake()->create('analisis.pdf', 50, 'application/pdf')],
         ])->assertRedirect();
         Notification::assertSentTo($auditor, AuditFindingSubmittedNotification::class);
 
         $this->actingAs($auditor)->get(route('auditorias.findings.index', ['tab' => 'causas']))
-            ->assertOk()->assertSee('No cumple - Bitácora de descarga')->assertSee('Revisar causa raíz')->assertDontSee('Parcial - Conexión a tierra');
+            ->assertOk()->assertSee('No cumple - Paso 2. Bitácora de descarga')->assertSee('Revisar causa raíz')->assertDontSee('Cumple parcialmente - Paso 1. Conexión a tierra');
 
         $this->actingAs($auditor)->post(route('auditorias.findings.review', $menor), ['decision' => 'rechazar'])
             ->assertSessionHasErrors('comment'); // sin motivo no se devuelve
@@ -310,6 +321,7 @@ class AuditWorkflowEndToEndTest extends TestCase
         $this->actingAs($ana)->post(route('mi-espacio.findings.root-cause', $menor), [
             'root_cause' => 'El supervisor de turno no sabía que debía firmar; el procedimiento no lo indica.',
             'actions'    => "1. Agregar la firma del supervisor al paso 2.\n2. Capacitar a los supervisores.",
+            'files'      => [UploadedFile::fake()->create('formato-con-firma.pdf', 50, 'application/pdf')],
         ])->assertRedirect();
         $this->actingAs($auditor)->post(route('auditorias.findings.review', $menor), ['decision' => 'aprobar'])->assertSessionHas('success');
 
@@ -347,7 +359,7 @@ class AuditWorkflowEndToEndTest extends TestCase
         $this->assertSame(AuditFinding::STATUS_CLOSED, $menor->fresh()->status);
         Notification::assertSentToTimes($ana, AuditFindingReviewedNotification::class, 4);
         Notification::assertSentToTimes($auditor, AuditFindingSubmittedNotification::class, 4);
-        $this->actingAs($ana)->get(route('mi-espacio.findings', ['tab' => 'concluidas']))->assertSee('No cumple - Bitácora de descarga');
+        $this->actingAs($ana)->get(route('mi-espacio.findings', ['tab' => 'concluidas']))->assertSee('No cumple - Paso 2. Bitácora de descarga');
 
         // ---- 6. El crítico de Luis se venció (vencía el 18) ------------------------------------
         $this->artisan('audits:findings-overdue')->assertSuccessful();
@@ -359,6 +371,7 @@ class AuditWorkflowEndToEndTest extends TestCase
 
         $this->actingAs($luis)->post(route('mi-espacio.findings.root-cause', $critico), [
             'root_cause' => 'La pinza estaba dañada y no había repuesto.', 'actions' => 'Comprar dos pinzas y revisarlas en cada turno.',
+            'files' => [UploadedFile::fake()->image('pinza-danada.jpg')],
         ])->assertRedirect();
         $this->actingAs($auditor)->post(route('auditorias.findings.review', $critico), ['decision' => 'aprobar']);
         $this->actingAs($luis)->post(route('mi-espacio.findings.evidence', $critico), [
@@ -378,7 +391,7 @@ class AuditWorkflowEndToEndTest extends TestCase
         $this->assertContains('plazo_vencido', $critico->events()->pluck('action')->all());
 
         $this->artisan('audits:historial-hallazgos', ['responsable' => $ana->email, '--detalle' => true])
-            ->expectsOutputToContain('No cumple - Bitácora de descarga')
+            ->expectsOutputToContain('No cumple - Paso 2. Bitácora de descarga')
             ->expectsOutputToContain('Falta la lista de asistencia de la capacitación.')
             ->assertSuccessful();
     }

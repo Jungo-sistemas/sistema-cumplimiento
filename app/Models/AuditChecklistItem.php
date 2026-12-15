@@ -23,6 +23,12 @@ class AuditChecklistItem extends Model
     /** No cumple y Parcial necesitan al menos un hallazgo. */
     public const NEEDS_FINDING = ['no_cumple', 'parcial'];
 
+    /** Cómo empieza el título de sus hallazgos. En el hallazgo, Parcial se escribe completo (lo pidió la cliente). */
+    public const FINDING_TITLE_PREFIXES = [
+        'no_cumple' => 'No cumple',
+        'parcial'   => 'Cumple parcialmente',
+    ];
+
     protected $fillable = [
         'audit_id', 'position', 'source', 'text', 'description', 'evidence', 'activity',
         'result', 'observations', 'draft_findings',
@@ -78,10 +84,14 @@ class AuditChecklistItem extends Model
         return $paso && ! str_starts_with($this->text, $paso) ? $paso . $this->text : $this->text;
     }
 
-    /** Título fijo de sus hallazgos: "No cumple - texto" o "Parcial - texto"; con otro resultado, solo el texto. */
+    /**
+     * Título fijo de sus hallazgos: "No cumple - Paso 1A. Título" o "Cumple parcialmente - Paso 1A. Título";
+     * con otro resultado, solo el nombre del criterio.
+     */
     public function findingTitle(): string
     {
-        $title = in_array($this->result, self::NEEDS_FINDING, true) ? "{$this->resultLabel()} - {$this->text}" : $this->text;
+        $prefix = self::FINDING_TITLE_PREFIXES[$this->result] ?? null;
+        $title = $prefix ? "{$prefix} - {$this->label()}" : $this->label();
 
         return mb_substr($title, 0, 255); // la columna audit_findings.point es de 255
     }
