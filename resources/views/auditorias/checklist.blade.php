@@ -93,10 +93,10 @@
             capturado(r) { return r.resultado !== '' },
             necesitaHallazgo(resultado) { return resultado === 'no_cumple' || resultado === 'parcial' },
             faltaHallazgo(i) { return this.necesitaHallazgo(this.respuestas[i].resultado) && this.hallazgos[i].length === 0 },
-            // Mismo título fijo que arma el servidor al finalizar (AuditChecklistItem::findingTitle).
+            // Mismo título fijo que arma el servidor al finalizar (AuditChecklistItem::findingTitle), cortado igual a 255.
             tituloHallazgo(i) {
                 const prefijo = this.prefijos[this.respuestas[i].resultado];
-                return prefijo ? prefijo + ' - ' + this.textos[i] : this.textos[i];
+                return (prefijo ? prefijo + ' - ' + this.textos[i] : this.textos[i]).slice(0, 255);
             },
             alCambiarResultado(i, resultado) {
                 if (this.necesitaHallazgo(resultado) && this.hallazgos[i].length === 0) {
