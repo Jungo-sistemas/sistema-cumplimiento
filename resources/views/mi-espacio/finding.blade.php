@@ -164,16 +164,24 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-gray-700">Archivos de apoyo (al menos 1, hasta {{ $maxFiles }})</label>
+                    @if($previous)
+                        {{-- Cada envío es una entrega nueva: los archivos de la devuelta no se vuelven a mandar solos. --}}
+                        <p class="mt-1 text-sm text-gray-500">Vuelve a adjuntar los archivos de apoyo; los que enviaste antes siguen en Entregas.</p>
+                    @endif
                     <input type="file" name="files[]" multiple required @change="pick" accept="{{ $fileAccept }}"
                            class="mt-1 block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:font-semibold file:text-brand hover:file:bg-brand-100">
                     <p x-show="tooMany" x-cloak class="mt-1 text-sm font-semibold text-red-600">
                         Elegiste <span x-text="files.length"></span> archivos; el máximo es {{ $maxFiles }}.
                     </p>
                 </div>
-                <button type="submit" :disabled="tooMany || ! files.length"
-                        class="inline-flex rounded-lg bg-brand px-5 py-3 text-[15px] font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50">
-                    Enviar al auditor
-                </button>
+                {{-- Un botón apagado no muestra por qué: el texto de al lado lo dice mientras no haya archivos. --}}
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <button type="submit" :disabled="tooMany || ! files.length"
+                            class="inline-flex rounded-lg bg-brand px-5 py-3 text-[15px] font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50">
+                        Enviar al auditor
+                    </button>
+                    <p x-show="! files.length" class="text-sm text-gray-500">Adjunta al menos un archivo para enviar.</p>
+                </div>
             </form>
         </div>
     @endif
