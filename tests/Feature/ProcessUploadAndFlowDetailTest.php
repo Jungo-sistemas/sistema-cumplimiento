@@ -62,6 +62,18 @@ class ProcessUploadAndFlowDetailTest extends TestCase
             ->assertSee('<input type="hidden" name="is_annex" value="1">', false);
     }
 
+    public function test_el_recuadro_del_archivo_no_recorre_la_pagina(): void
+    {
+        $page = $this->actingAs($this->admin)->get(route('processes.cargar', ['company_id' => $this->company->id]))
+            ->assertOk()->getContent();
+
+        // El campo de archivo va escondido (sr-only = position absolute) dentro del recuadro. Si el <label> no es
+        // relative, el campo queda colgado de <html>: al darle clic, el navegador recorre todo el documento hacia
+        // arriba y abajo queda una franja en blanco.
+        $this->assertSame(1, preg_match('/<label class="([^"]*)"[^>]*>(?:(?!<\/label>).)*?<input type="file"[^>]*class="sr-only"/s', $page, $label), 'No encontré el recuadro del archivo');
+        $this->assertContains('relative', preg_split('/\s+/', $label[1]), 'El <label> del campo de archivo escondido debe llevar relative');
+    }
+
     public function test_el_detalle_del_flujo_muestra_la_sintesis_de_cambios(): void
     {
         $type = ProcessType::create(['group_id' => $this->group->id, 'name' => 'Operaciones', 'is_active' => true]);

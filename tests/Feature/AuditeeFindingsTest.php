@@ -90,6 +90,7 @@ class AuditeeFindingsTest extends TestCase
         return $this->actingAs($this->ana)->post(route('mi-espacio.findings.root-cause', $finding), $extra + [
             'root_cause' => 'El supervisor no sabía que debía firmar.',
             'actions'    => 'Agregar la firma al formato y capacitar a los supervisores.',
+            'files'      => [UploadedFile::fake()->create('analisis.pdf', 50, 'application/pdf')],
         ]);
     }
 
@@ -206,6 +207,22 @@ class AuditeeFindingsTest extends TestCase
         $this->assertSame(AuditFinding::STATUS_ROOT_CAUSE_PENDING, $finding->fresh()->status);
 
         $this->sendRootCause($finding, ['root_cause' => ''])->assertSessionHasErrors('root_cause');
+
+        // Los archivos de apoyo también son obligatorios en la causa raíz, no solo en la evidencia.
+        $page = $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))->assertOk()->getContent();
+        $this->assertStringContainsString('Archivos de apoyo (al menos 1, hasta', $page);
+        $this->assertFalse(str_contains($page, 'Vuelve a adjuntar'), 'El aviso de volver a adjuntar es solo al corregir una devuelta');
+        $this->assertSame(1, preg_match('/<form[^>]*hallazgos\/\d+\/causa-raiz"[^>]*>.*?(<input type="file"[^>]*>)/s', $page, $input), 'No encontré el campo de archivos de la causa raíz');
+        $this->assertMatchesRegularExpression('/\srequired[\s>]/', $input[1], 'El campo de archivos de la causa raíz debe ser obligatorio.');
+        // Mientras no haya archivos, el botón está apagado y el texto de al lado dice por qué.
+        $this->assertTrue(str_contains($page, '<p x-show="! files.length" class="text-sm text-gray-500">Adjunta al menos un archivo para enviar.</p>'), 'Falta el texto junto al botón apagado');
+        $this->sendRootCause($finding, ['files' => []])->assertSessionHasErrors(['files' => 'Adjunta al menos un archivo de apoyo.']);
+        $this->assertSame(AuditFinding::STATUS_ROOT_CAUSE_PENDING, $finding->fresh()->status);
+        $this->assertThrows(
+            fn () => $this->service->submitRootCause($finding->fresh(), $this->ana, 'Causa', 'Acciones', []),
+            InvalidArgumentException::class,
+        );
+
         $this->sendRootCause($finding)->assertRedirect(route('mi-espacio.findings.show', $finding));
 
         $finding->refresh();
@@ -235,7 +252,8 @@ class AuditeeFindingsTest extends TestCase
             ->assertSee('Causa raíz devuelta')->assertSee('Describe el problema, no por qué pasó.');
         $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
             ->assertSee('devolvió tu causa raíz')->assertSee('Corregir causa raíz y acciones')
-            ->assertSee('El supervisor no sabía que debía firmar.'); // el texto anterior queda para corregirlo
+            ->assertSee('El supervisor no sabía que debía firmar.') // el texto anterior queda para corregirlo
+            ->assertSee('Vuelve a adjuntar los archivos de apoyo'); // los archivos no se vuelven a mandar solos
 
         $this->sendRootCause($finding, ['root_cause' => 'No había quién revisara la bitácora en el turno de noche.'])->assertSessionHasNoErrors();
         $this->assertSame(AuditFinding::STATUS_ROOT_CAUSE_REVIEW, $finding->fresh()->status);
@@ -250,8 +268,15 @@ class AuditeeFindingsTest extends TestCase
         $this->assertSame('2026-12-01', $finding->due_at->toDateString()); // corregir: 10 días hábiles
         Notification::assertSentTo($this->ana, AuditFindingReviewedNotification::class, fn ($n) => $n->submission->isRootCause() && $n->submission->status === 'aceptada');
 
-        $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
-            ->assertSee('Seguimiento: sube evidencia')->assertSee('Plan aprobado por el auditor')->assertSee('Subir evidencia del seguimiento');
+        $page = $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
+            ->assertSee('Seguimiento: sube evidencia')->assertSee('Plan aprobado por el auditor')->assertSee('Subir evidencia del seguimiento')
+            ->getContent();
+
+        // El campo de archivos va escondido (sr-only = position absolute) dentro del recuadro. Si el <label> no es
+        // relative, el campo queda colgado de <html>: al darle clic, el navegador recorre todo el documento hacia
+        // arriba y abajo queda una franja en blanco que no se quita ni al recargar.
+        $this->assertSame(1, preg_match('/<label class="([^"]*)">(?:(?!<\/label>).)*?<input type="file"[^>]*class="sr-only"/s', $page, $label), 'No encontré el recuadro de la evidencia');
+        $this->assertContains('relative', explode(' ', $label[1]), 'El <label> del campo de archivos escondido debe llevar relative');
 
         $this->upload($finding, 6)->assertSessionHasErrors('files');
         $this->upload($finding, 3, ['comment' => 'Adjunto la bitácora firmada'])->assertSessionHasNoErrors();

@@ -282,17 +282,18 @@ class AuditeeController extends Controller
         $data = $request->validate([
             'root_cause' => ['required', 'string', 'max:5000'],
             'actions'    => ['required', 'string', 'max:5000'],
-            'files'      => ['nullable', 'array', 'max:' . AuditFinding::MAX_FILES],
+            'files'      => ['required', 'array', 'min:1', 'max:' . AuditFinding::MAX_FILES],
             'files.*'    => ['file', 'max:20480', 'extensions:' . self::EVIDENCE_EXTENSIONS],
         ], [
             'root_cause.required' => 'Escribe la causa raíz: por qué pasó, no solo qué pasó.',
             'actions.required'    => 'Escribe las acciones para corregirlo.',
+            'files.required'      => 'Adjunta al menos un archivo de apoyo.',
             'files.max'           => 'Puedes adjuntar como máximo ' . AuditFinding::MAX_FILES . ' archivos.',
             'files.*.max'         => 'Cada archivo puede pesar como máximo 20 MB.',
             'files.*.extensions'  => 'Formato no permitido. Usa PDF, Word, Excel, PowerPoint o imagen (JPG, PNG, HEIC).',
         ]);
 
-        $service->submitRootCause($finding, $user, $data['root_cause'], $data['actions'], $data['files'] ?? []);
+        $service->submitRootCause($finding, $user, $data['root_cause'], $data['actions'], $data['files']);
 
         return redirect()->route('mi-espacio.findings.show', $finding)
             ->with('success', 'Causa raíz enviada. El auditor la revisará y te avisaremos si la aprueba o tiene observaciones.');

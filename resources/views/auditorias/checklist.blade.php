@@ -73,8 +73,8 @@
             personas: @js(collect($people)->pluck('nombre', 'id')),
             hallazgos: @js($hallazgos),
             clasificaciones: @js(AuditFinding::SEVERITIES),
-            resultados: @js(\App\Models\AuditChecklistItem::RESULTS),
-            textos: @js($items->pluck('text')->values()),
+            prefijos: @js(\App\Models\AuditChecklistItem::FINDING_TITLE_PREFIXES),
+            textos: @js($items->map->label()->values()),
             soportes: @js($soportes),
             conclusiones: @js($audit->conclusions ?? ''),
             urls: {
@@ -93,10 +93,10 @@
             capturado(r) { return r.resultado !== '' },
             necesitaHallazgo(resultado) { return resultado === 'no_cumple' || resultado === 'parcial' },
             faltaHallazgo(i) { return this.necesitaHallazgo(this.respuestas[i].resultado) && this.hallazgos[i].length === 0 },
-            // Mismo título fijo que arma el servidor al finalizar (AuditChecklistItem::findingTitle).
+            // Mismo título fijo que arma el servidor al finalizar (AuditChecklistItem::findingTitle), cortado igual a 255.
             tituloHallazgo(i) {
-                const resultado = this.respuestas[i].resultado;
-                return this.necesitaHallazgo(resultado) ? this.resultados[resultado] + ' - ' + this.textos[i] : this.textos[i];
+                const prefijo = this.prefijos[this.respuestas[i].resultado];
+                return (prefijo ? prefijo + ' - ' + this.textos[i] : this.textos[i]).slice(0, 255);
             },
             alCambiarResultado(i, resultado) {
                 if (this.necesitaHallazgo(resultado) && this.hallazgos[i].length === 0) {
