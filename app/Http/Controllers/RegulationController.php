@@ -44,7 +44,11 @@ class RegulationController extends Controller
 
         // Group/multi-company user with no company selected AND no search AND not in report mode
         // → company card grid
-        if ($user->picksProcessCompany() && ! $selectedCompanyId && ! $request->filled('q') && ! $request->boolean('report')) {
+        $statusFilter = array_key_exists((string) $request->query('estado'), array_merge(...array_values(Regulation::STATUS_FILTERS)))
+            ? (string) $request->query('estado')
+            : null;
+
+        if ($user->picksProcessCompany() && ! $selectedCompanyId && ! $request->filled('q') && ! $request->boolean('report') && ! $statusFilter) {
             $companiesQuery = Company::query()
                 ->when($user->hasGroupScope(), fn ($q) => $q->where('group_id', $user->group_id))
                 ->when($user->hasProcessCompanyList(), fn ($q) => $q->whereIn('id', $user->accessibleCompanyIds()))
@@ -55,8 +59,17 @@ class RegulationController extends Controller
             // La carpeta confidencial DIRECCIÓN va primero, antes de las empresas.
             $companiesQuery->orderByDesc('is_restricted');
 
+            $dueSoonCount = Regulation::where('group_id', $user->group_id)
+                ->where('is_active', true)->where('is_annex', false)->whereNull('obsoleted_at')
+                ->whereHas('company', fn ($q) => $q->where('show_in_processes', true)->where('otras', false))
+                ->when($user->hasProcessCompanyList(), fn ($q) => $q->whereIn('company_id', $user->accessibleCompanyIds()))
+                ->withStatus('por_vencer')
+                ->count();
+
             return view('processes.index', [
                 'cardView'            => true,
+                'statusFilter'        => null,
+                'dueSoonCount'        => $dueSoonCount,
                 'showAnnexes'         => false,
                 'companiesWithCounts' => $companiesQuery->orderByRaw(Company::PROCESOS_NAME_SQL)->get(),
                 'companies'           => $companies,
@@ -109,7 +122,7 @@ class RegulationController extends Controller
         // Búsqueda global: sin empresa seleccionada + búsqueda, o modo reporte (todas las empresas
         // del grupo, o todas las del usuario si tiene varias empresas específicas)
         $globalSearch = $user->picksProcessCompany() && ! $selectedCompanyId
-            && ($request->filled('q') || $request->boolean('report'));
+            && ($request->filled('q') || $request->boolean('report') || $statusFilter);
 
         // Dentro de una empresa los procesos se ven en lista; el tipo de proceso es un filtro más
         // (las carpetas por tipo se quitaron el 26-nov-2026, a pedido del cliente).
@@ -127,6 +140,19 @@ class RegulationController extends Controller
                 $q->where('name', 'like', $search)
                   ->orWhere('code', 'like', $search);
             });
+        }
+
+        // Aviso preventivo: cuántos de los que se están viendo vencen en los próximos 60 días
+        // (sin contar el filtro de estado, para que el aviso se vea aunque se filtre otra cosa).
+        $dueSoonCount = (clone $query)->withStatus('por_vencer')->count();
+
+        if ($statusFilter) {
+            $query->withStatus($statusFilter);
+        }
+
+        // Por vencer y vencidos: el más cercano a vencer (o el que venció antes) primero.
+        if (in_array($statusFilter, ['por_vencer', 'vencido', 'vigente'], true)) {
+            $query->orderByExpiry();
         }
 
         $query->orderBy('code')->orderBy('name');
@@ -173,6 +199,8 @@ class RegulationController extends Controller
             'documentTypes'       => Regulation::DOCUMENT_TYPES,
             'pendingApprovalIds'  => $pendingApprovalIds,
             'globalSearch'        => $globalSearch,
+            'statusFilter'        => $statusFilter,
+            'dueSoonCount'        => $dueSoonCount,
             'usersByPosition'     => $usersByPosition,
             'positionLabels'      => $positionLabels,
             'positionSortOrders'  => $positionSortOrders,
