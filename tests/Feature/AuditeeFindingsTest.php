@@ -90,6 +90,7 @@ class AuditeeFindingsTest extends TestCase
         return $this->actingAs($this->ana)->post(route('mi-espacio.findings.root-cause', $finding), $extra + [
             'root_cause' => 'El supervisor no sabía que debía firmar.',
             'actions'    => 'Agregar la firma al formato y capacitar a los supervisores.',
+            'files'      => [UploadedFile::fake()->create('analisis.pdf', 50, 'application/pdf')],
         ]);
     }
 
@@ -206,6 +207,18 @@ class AuditeeFindingsTest extends TestCase
         $this->assertSame(AuditFinding::STATUS_ROOT_CAUSE_PENDING, $finding->fresh()->status);
 
         $this->sendRootCause($finding, ['root_cause' => ''])->assertSessionHasErrors('root_cause');
+
+        // Los archivos de apoyo también son obligatorios en la causa raíz, no solo en la evidencia.
+        $page = $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))->assertOk()->getContent();
+        $this->assertStringContainsString('Archivos de apoyo (al menos 1, hasta', $page);
+        $this->assertSame(1, preg_match('/<input type="file" name="files\[\]" multiple required @change="pick"/', $page), 'El campo de archivos de la causa raíz debe ser obligatorio.');
+        $this->sendRootCause($finding, ['files' => []])->assertSessionHasErrors(['files' => 'Adjunta al menos un archivo de apoyo.']);
+        $this->assertSame(AuditFinding::STATUS_ROOT_CAUSE_PENDING, $finding->fresh()->status);
+        $this->assertThrows(
+            fn () => $this->service->submitRootCause($finding->fresh(), $this->ana, 'Causa', 'Acciones', []),
+            InvalidArgumentException::class,
+        );
+
         $this->sendRootCause($finding)->assertRedirect(route('mi-espacio.findings.show', $finding));
 
         $finding->refresh();

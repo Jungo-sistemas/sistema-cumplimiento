@@ -148,7 +148,7 @@
             </p>
 
             <form method="POST" action="{{ route('mi-espacio.findings.root-cause', $finding) }}" enctype="multipart/form-data"
-                  class="mt-4 space-y-4" @submit="if (tooMany) { $event.preventDefault(); return; } $el.querySelector('[type=submit]').disabled = true">
+                  class="mt-4 space-y-4" @submit="if (tooMany || ! files.length) { $event.preventDefault(); return; } $el.querySelector('[type=submit]').disabled = true">
                 @csrf
                 <div>
                     <label for="root_cause" class="block text-sm font-medium text-gray-700">Causa raíz</label>
@@ -163,14 +163,14 @@
                               placeholder="Qué se va a hacer, quién y para cuándo.">{{ old('actions', $previous?->actions) }}</textarea>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">Archivos de apoyo (opcional, hasta {{ $maxFiles }})</label>
-                    <input type="file" name="files[]" multiple @change="pick" accept="{{ $fileAccept }}"
+                    <label class="block text-sm font-medium text-gray-700">Archivos de apoyo (al menos 1, hasta {{ $maxFiles }})</label>
+                    <input type="file" name="files[]" multiple required @change="pick" accept="{{ $fileAccept }}"
                            class="mt-1 block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:font-semibold file:text-brand hover:file:bg-brand-100">
                     <p x-show="tooMany" x-cloak class="mt-1 text-sm font-semibold text-red-600">
                         Elegiste <span x-text="files.length"></span> archivos; el máximo es {{ $maxFiles }}.
                     </p>
                 </div>
-                <button type="submit" :disabled="tooMany"
+                <button type="submit" :disabled="tooMany || ! files.length"
                         class="inline-flex rounded-lg bg-brand px-5 py-3 text-[15px] font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50">
                     Enviar al auditor
                 </button>

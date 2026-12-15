@@ -629,7 +629,7 @@ class AuditorViewTest extends TestCase
 
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['tab' => 'causas']))->assertDontSee('Bitácora sin firma');
 
-        $service->submitRootCause($finding, $this->ana, 'No sabía.', 'Capacitar.');
+        $service->submitRootCause($finding, $this->ana, 'No sabía.', 'Capacitar.', [UploadedFile::fake()->create('analisis.pdf', 10, 'application/pdf')]);
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['tab' => 'causas']))
             ->assertSee('Bitácora sin firma')->assertSee('Revisar causa raíz');
         $this->actingAs($this->auditor)->post(route('auditorias.findings.review', $finding), ['decision' => 'aprobar'])->assertSessionHas('success');
