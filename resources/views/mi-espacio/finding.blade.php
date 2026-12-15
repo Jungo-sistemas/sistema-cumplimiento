@@ -199,7 +199,7 @@
             <form method="POST" action="{{ route('mi-espacio.findings.evidence', $finding) }}" enctype="multipart/form-data"
                   class="mt-4 space-y-4" @submit="if (tooMany || ! files.length) { $event.preventDefault(); return; } $el.querySelector('[type=submit]').disabled = true">
                 @csrf
-                <label class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 px-6 py-8 text-center hover:border-brand hover:bg-brand-50/40">
+                <label class="relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 px-6 py-8 text-center hover:border-brand hover:bg-brand-50/40">
                     <x-icon name="document" class="h-6 w-6 text-brand" />
                     <span class="mt-2 text-[15px] font-semibold text-brand">Elegir archivos o tomar foto</span>
                     <span class="text-xs text-gray-500">Puedes elegir varios a la vez</span>

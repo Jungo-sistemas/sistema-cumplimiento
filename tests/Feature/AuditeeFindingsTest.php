@@ -263,8 +263,15 @@ class AuditeeFindingsTest extends TestCase
         $this->assertSame('2026-12-01', $finding->due_at->toDateString()); // corregir: 10 días hábiles
         Notification::assertSentTo($this->ana, AuditFindingReviewedNotification::class, fn ($n) => $n->submission->isRootCause() && $n->submission->status === 'aceptada');
 
-        $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
-            ->assertSee('Seguimiento: sube evidencia')->assertSee('Plan aprobado por el auditor')->assertSee('Subir evidencia del seguimiento');
+        $page = $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
+            ->assertSee('Seguimiento: sube evidencia')->assertSee('Plan aprobado por el auditor')->assertSee('Subir evidencia del seguimiento')
+            ->getContent();
+
+        // El campo de archivos va escondido (sr-only = position absolute) dentro del recuadro. Si el <label> no es
+        // relative, el campo queda colgado de <html>: al darle clic, el navegador recorre todo el documento hacia
+        // arriba y abajo queda una franja en blanco que no se quita ni al recargar.
+        $this->assertSame(1, preg_match('/<label class="([^"]*)">(?:(?!<\/label>).)*?<input type="file"[^>]*class="sr-only"/s', $page, $label), 'No encontré el recuadro de la evidencia');
+        $this->assertContains('relative', explode(' ', $label[1]), 'El <label> del campo de archivos escondido debe llevar relative');
 
         $this->upload($finding, 6)->assertSessionHasErrors('files');
         $this->upload($finding, 3, ['comment' => 'Adjunto la bitácora firmada'])->assertSessionHasNoErrors();
