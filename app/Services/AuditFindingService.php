@@ -72,12 +72,12 @@ class AuditFindingService
     }
 
     /**
-     * El responsable envía la causa raíz y el plan de acciones (archivos de apoyo opcionales). Pasa
+     * El responsable envía la causa raíz y el plan de acciones (1 a 5 archivos de apoyo). Pasa
      * a validación del auditor.
      *
      * @param  UploadedFile[]  $files
      */
-    public function submitRootCause(AuditFinding $finding, User $user, string $rootCause, string $actions, array $files = []): AuditFindingSubmission
+    public function submitRootCause(AuditFinding $finding, User $user, string $rootCause, string $actions, array $files): AuditFindingSubmission
     {
         if (! $finding->needsRootCause()) {
             throw new InvalidArgumentException('Este hallazgo no está esperando la causa raíz.');
@@ -85,8 +85,8 @@ class AuditFindingService
         if (trim($rootCause) === '' || trim($actions) === '') {
             throw new InvalidArgumentException('Escribe la causa raíz y las acciones.');
         }
-        if (count($files) > AuditFinding::MAX_FILES) {
-            throw new InvalidArgumentException('Puedes adjuntar como máximo ' . AuditFinding::MAX_FILES . ' archivos.');
+        if (count($files) < 1 || count($files) > AuditFinding::MAX_FILES) {
+            throw new InvalidArgumentException('Adjunta de 1 a ' . AuditFinding::MAX_FILES . ' archivos de apoyo.');
         }
 
         $submission = DB::transaction(function () use ($finding, $user, $rootCause, $actions, $files) {
