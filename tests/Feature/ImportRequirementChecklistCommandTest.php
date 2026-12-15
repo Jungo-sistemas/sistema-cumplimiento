@@ -337,6 +337,35 @@ class ImportRequirementChecklistCommandTest extends TestCase
         $this->assertSame(4, AssetRequirement::where('asset_id', $this->terminal)->count());
     }
 
+    public function test_lee_el_formato_de_importacion_con_la_columna_responsable(): void
+    {
+        // Como el Excel de Importación (15-dic-2026): «RESPONSABLE» en lugar de «Área
+        // responsable», Dependencia y Frecuencia vacías, y una lista de autoridades en el nombre.
+        if (! DB::table('asset_types')->where('name', 'Importación')->exists()) {
+            DB::table('asset_types')->insert(['name' => 'Importación', 'slug' => 'importacion', 'priority_level' => 1, 'warning_days' => 60, 'danger_days' => 30]);
+        }
+
+        $path = $this->xlsx(['Importación' => [
+            ['Expediente Único para Importación'],
+            ['Número de Permiso SENER:', null, '1702C126001167'],
+            ['DEPENDENCIA', '#', 'CUMPLIMIENTO NORMATIVO', 'FRECUENCIA', 'NIVEL DE RIESGO', 'RESPONSABLE'],
+            [null, 2, 'Permiso de importación SENER', null, 'Alto', 'Permisos y Licencias'],
+            [null, 12, 'Permisos CNE / SENER / SICT vigentes de terceros (transporte, almacenamiento, distribución)', null, 'Alto', 'Permisos y Licencias'],
+            [null, 15, 'Reporte de Consumo del permiso (semanal)', null, 'Alto', 'Gerente de nuevos proyectos'],
+        ]]);
+
+        $this->artisan('requirements:import-checklist', ['archivo' => $path, '--tipo' => 'Importación', '--hoja' => 'Importación'])
+            ->expectsOutputToContain('encabezados en la fila 3')
+            ->doesntExpectOutputToContain('Permisos / SENER')
+            ->expectsConfirmation('Se va a guardar: plantillas nuevas: 3, actualizadas: 0, iguales: 0; activos: 0, requerimientos nuevos: 0. ¿Continuar?', 'yes')
+            ->assertSuccessful();
+
+        // La CNE de la lista se queda; «RESPONSABLE» llena el área; lo vacío queda sin dato.
+        $terceros = $this->template('Permisos CNE / SENER / SICT vigentes de terceros (transporte, almacenamiento, distribución)');
+        $this->assertSame(['PERMISOS Y LICENCIAS', 'alta', null, null], [$terceros->responsible_area, $terceros->priority, $terceros->authority, $terceros->description]);
+        $this->assertSame('GERENTE DE NUEVOS PROYECTOS', $this->template('Reporte de Consumo del permiso (semanal)')->responsible_area);
+    }
+
     public function test_pide_la_hoja_y_el_tipo_cuando_faltan_o_no_existen(): void
     {
         $path = $this->xlsx([
