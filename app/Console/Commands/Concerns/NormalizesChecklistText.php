@@ -23,12 +23,13 @@ trait NormalizesChecklistText
             '+ acuse de cumplimiento autoridad',
         ], [' ', '', '', '', ''], $name);
 
-        // Un año o una sigla pegados a "-" o "/" son parte de un código y se quedan.
+        // Un año o una sigla pegados a "-" o "/" son parte de un código y se quedan. Una sigla
+        // en una lista con " / " también se queda ("Permisos CNE / SENER / SICT").
         if (! preg_match('/^NOM[\s-]/iu', trim($name))) {
             $name = preg_replace([
                 '~(?<![\w/-])(19|20)\d{2}(?![\w/-])~u',
                 '~(?<![\w/-])OPE/C[RN]E(?![\w/-])~u',
-                '~(?<![\w/-])C[RN]E(?![\w/-])~u',
+                '~(?<![\w/-])(?<!/\s)C[RN]E(?![\w/-])(?!\s/)~u',
             ], '', $name);
         }
 

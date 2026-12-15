@@ -55,6 +55,7 @@ class ImportRequirementChecklist extends Command
         'FRECUENCIA'             => 'frequency',
         'PERIODICIDAD'           => 'frequency',
         'AREA RESPONSABLE'       => 'responsible_area',
+        'RESPONSABLE'            => 'responsible_area',
         'NIVEL DE RIESGO'        => 'priority',
         'PRIORIDAD'              => 'priority',
         'RIESGO'                 => 'priority',
