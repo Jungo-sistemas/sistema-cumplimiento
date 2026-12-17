@@ -81,6 +81,7 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
 | 10-dic | `7d4d4a7` | Kenneth subió un commit directo a `main` (mensaje "1234"). Alberto lo pasó a `dev`. | — |
 | 11-dic | `e215534` | Kenneth subió otro commit directo a `main`: en Tarjeta Clara, el botón «Buscar folio» solo aparece en compras de hace más de 120 días. Alberto avanzó `dev` hasta `main` (fast-forward). | — |
 | 11 a 13-dic | #32 → #33 | Comando `requirements:import-checklist` para cargar el checklist de un tipo de activo desde un Excel (JD-1068, checklists de Marlene). Agrega 10 alias de Almacenamiento para tu `requirements:import-documents`. El detalle está abajo. | Cumplimiento Regulatorio (plantillas y alias) |
+| 15-dic | #40, #41 | `requirements:import-checklist` lee el formato del checklist de Importación (JD-1068). El #40 entró directo a `main` y el #41 lo pasó a `dev`. El detalle está abajo. | — |
 
 La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
 
@@ -100,6 +101,11 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
 - Agrega un grupo `'Almacenamiento'` con 10 alias en `database/seeders/data/requirement_document_aliases.php`, para que tu `requirements:import-documents` encuentre los 21 PDF de la terminal ALCOM. Los grupos que ya existen no cambian.
 - En producción, Transporte ya tenía las 41 plantillas de tu seeder (10-ago). Simulando el `--dry-run` con ellas, las 41 salen "Igual" al Excel nuevo de Marlene, así que Transporte no se volvió a cargar. Faltan los activos de Transporte: en producción no hay ninguno.
 - Almacenamiento (hoja «Terminal ALCOM», 85 plantillas) se cargó en producción el 13-dic (ver la sección 3).
+- **#40 → #41 (15-dic), formato de Importación.** El Excel de Importación trae el área en una columna «RESPONSABLE» y una lista de autoridades en el nombre («Permisos CNE / SENER / SICT vigentes de terceros…»).
+  - `ImportRequirementChecklist`: el encabezado «RESPONSABLE» se lee como área responsable.
+  - `NormalizesChecklistText`: una CNE/CRE dentro de una lista con « / » ya no se borra del nombre.
+  - Con los Excel de Transporte (41) y Almacenamiento (85), todo sale «Igual»: no cambia lo ya cargado.
+  - El #40 se fusionó directo a `main` por error. El #41 pasó `main` a `dev`, y las dos ramas quedaron con el mismo contenido.
 
 ## 3. Cambios a mano en producción (sin PR)
 
@@ -114,6 +120,16 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
   - No hay activos de Almacenamiento, así que no se creó ningún requerimiento. Transporte (41 plantillas) y Autotanques (57) no cambiaron.
   - Antes se sacó un respaldo de la base con `pg_dump` (`respaldo-antes-almacenamiento.dump`, en el servidor).
   - Para deshacerlo, mientras no haya activos de Almacenamiento, basta con borrar las plantillas del tipo 1.
+- **15-dic, documentos de la Terminal ALCOM (JD-1068).**
+  - La cliente dio de alta el activo #677 «Terminal ALCOM» (Almacenamiento, código LP/26139/ALM/2024), que recibió los 85 requerimientos.
+  - Con tu `requirements:import-documents --asset=677 --alias=ALCOM` se subieron sus 21 PDF, con las fechas de emisión y vigencia de un CSV. El CSV se generó con fechas día-mes-año, porque el Excel de Marlene las guarda como mes/día y el comando las lee como día/mes.
+  - Respaldo previo: `respaldo-antes-pdf-alcom.dump`, en el servidor.
+  - Se volvió a correr una vez por error: no duplicó nada (`ya existentes: 21`) y reescribió las mismas fechas.
+- **15-dic, catálogo de Importación (JD-1068).**
+  - Con `requirements:import-checklist` (hoja «Importación» del Excel de Marlene) se crearon 8 plantillas del tipo Importación (tipo 5), en `expediente`, sin autoridad ni frecuencia porque el Excel no las trae.
+  - No hay activos de Importación todavía. Los da de alta la cliente (empresa PROPANE SERVICES, permiso SENER 1702C126001167).
+  - Respaldo previo: `respaldo-antes-importacion.dump`, en el servidor.
+  - Para deshacerlo, mientras no haya activos de Importación, basta con borrar las plantillas del tipo 5.
 - **Auditorías #1 (P-ALC-002) y #15 (P-SOL-324).** Se abrieron cuando faltaba pdfparser y se quedaron con solo la pregunta fija. Eran de prueba y se dejaron así.
 - **Los archivos que tienes modificados a mano en el servidor no se tocaron.** Alberto te dice cuáles son.
 - **Despliegues:**
