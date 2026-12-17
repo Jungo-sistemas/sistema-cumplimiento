@@ -52,7 +52,7 @@
     // listan los módulos a los que de verdad puede entrar, para que el selector y "Volver a…" no
     // manden a pantallas que luego lo rechazan.
     $hasFlujos = $user?->canEnterPortalModule('flujos') ?? true;
-    $allModules = collect(\App\Support\PortalModules::LABELS)
+    $allModules = collect(\App\Support\PortalModules::selectorLabels())
         ->map(fn ($label, $key) => ['label' => $label, 'url' => \App\Support\PortalModules::homeUrl($key, $user)])
         ->all();
     $modules = collect($allModules)
@@ -61,7 +61,8 @@
 
     // Módulo de la página actual. Las páginas que no son de un módulo (Usuarios, Mi perfil…) se
     // muestran con el último módulo en el que anduvo el usuario, y "Volver a…" regresa a ese.
-    $routeModule = \App\Support\PortalModules::forCurrentRoute();
+    // Los sub-módulos (Tarjeta Clara) se muestran dentro de su módulo (Flujos).
+    $routeModule = \App\Support\PortalModules::parent(\App\Support\PortalModules::forCurrentRoute());
     if ($routeModule && isset($modules[$routeModule])) {
         session(['last_module' => $routeModule]);
     }
@@ -231,6 +232,9 @@
         }
         if ($hasFlujos) {
             $flujosItems[] = $comingSoon('compras');
+        }
+        // Tarjeta Clara tiene su propia casilla en "Módulos visibles" (independiente de Flujos).
+        if ($user?->canEnterPortalModule('tarjeta-clara') ?? true) {
             $flujosItems[] = $comingSoon('tarjeta-clara');
         }
         $sections[] = ['title' => 'Flujos', 'items' => $flujosItems];
