@@ -8,7 +8,6 @@ use App\Http\Requests\UpdateTaskRequest;
 use App\Models\Asset;
 use App\Models\AssetRequirement;
 use App\Models\Task;
-use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -72,12 +71,9 @@ class RequirementTaskController extends Controller
             'template',
         ]);
 
-        $responsibles = User::query()
-            ->where('company_id', $requirement->company_id)
-            ->orderBy('name')
-            ->get();
-
         $defaultResponsibleId = $requirement->asset?->responsible_user_id;
+
+        $responsibles = auth()->user()->regulatorioResponsiblesFor($requirement->company, $defaultResponsibleId);
 
         $navContext = [
             'asset' => $requirement->asset,
@@ -149,13 +145,10 @@ class RequirementTaskController extends Controller
 
         $task->loadMissing('users');
 
-        $responsibles = User::query()
-            ->where('company_id', $requirement->company_id)
-            ->orderBy('name')
-            ->get();
-
         $selectedResponsibleId = $task->users->first()?->id
             ?? $requirement->asset?->responsible_user_id;
+
+        $responsibles = auth()->user()->regulatorioResponsiblesFor($requirement->company, $selectedResponsibleId);
 
         $navContext = [
             'asset' => $requirement->asset,
@@ -340,10 +333,15 @@ class RequirementTaskController extends Controller
             ],
         ]);
 
-        $responsibleUser = User::query()
-            ->where('id', $data['responsible_user_id'])
-            ->where('company_id', $requirement->company_id)
-            ->firstOrFail();
+        $responsibleUser = $request->user()
+            ->regulatorioResponsiblesFor($requirement->company, $requirement->asset?->responsible_user_id)
+            ->firstWhere('id', (int) $data['responsible_user_id']);
+
+        if (! $responsibleUser) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'responsible_user_id' => 'El responsable seleccionado no puede trabajar en esta empresa.',
+            ]);
+        }
 
         $titleReq = $requirement->template?->name ?? $requirement->type;
         $title = "Check in - {$titleReq}";

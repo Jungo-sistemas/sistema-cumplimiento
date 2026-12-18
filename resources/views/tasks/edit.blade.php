@@ -147,7 +147,7 @@
                                 value="{{ $u->id }}"
                                 @selected((int) old('responsible_user_id', $selectedResponsibleId ?? null) === (int) $u->id)
                             >
-                                {{ $u->name }}
+                                {{ $u->name }} — {{ $u->email }}
                             </option>
                         @endforeach
                     </select>

@@ -314,10 +314,9 @@ class AssetController extends Controller
             ->orderBy('name')
             ->get();
 
-        $responsibles = User::query()
-            ->where('company_id', $selectedCompany->id)
-            ->orderBy('name')
-            ->get(['id', 'name', 'email']);
+        // Con alcance de grupo incluye a quien puede trabajar en la empresa desde otra del grupo
+        // (una empresa nueva todavía no tiene usuarios propios). Ver User::regulatorioResponsiblesFor.
+        $responsibles = $user->regulatorioResponsiblesFor($selectedCompany);
 
         $mexicoStates = Asset::MEXICO_STATES;
 
@@ -678,20 +677,9 @@ class AssetController extends Controller
 
         $user = $request->user();
 
-        $groupId = $asset->company?->group_id;
-        $responsibles = User::query()
-            ->when($user->isGlobalScope(), fn ($q) => $q, function ($q) use ($user, $asset, $groupId) {
-                if ($user->hasGroupScope()) {
-                    $q->where('group_id', $groupId ?? $user->group_id);
-                } else {
-                    // Candidatos de la MISMA empresa del activo, no la del usuario que edita —
-                    // un usuario con alcance de "varias empresas" puede estar editando un activo
-                    // de cualquiera de ellas, y $user->company_id ni siquiera existe en ese caso.
-                    $q->where('company_id', $asset->company_id);
-                }
-            })
-            ->orderBy('name')
-            ->get(['id', 'name', 'email']);
+        // Candidatos de la MISMA empresa del activo, no la del usuario que edita, y el responsable
+        // actual aunque ya no pase el filtro (si no, al guardar se quedaría sin responsable).
+        $responsibles = $user->regulatorioResponsiblesFor($asset->company, $asset->responsible_user_id);
 
         $companies = Company::query()
             ->when($user->hasGroupScope(), fn ($q) => $q->where('group_id', $user->group_id))
