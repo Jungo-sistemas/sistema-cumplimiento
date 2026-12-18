@@ -43,6 +43,16 @@ class CascadeoAcceso extends Command
             $rows[] = ['Módulo Objetivos (portal_modules)', $ok($user->canEnterPortalModule('objetivos')) . ' (' . ($user->portal_modules === null ? 'todos' : implode(', ', $user->portal_modules)) . ')', 'En Usuarios: marcar Objetivos'];
         }
 
+        // Director de grupo: entra por su correo, sin importar rol de admin ni alcance
+        $directors = config('cascadeo.grupo.directores', []);
+        if (in_array(strtolower(trim((string) $user->email)), $directors, true)) {
+            $rows[] = ['Director de grupo (CASCADEO_DIRECTORES_GRUPO)', 'sí', ''];
+            if ($role !== config('cascadeo.role')) {
+                $rows[] = ['Módulo Objetivos (portal_modules)', $ok($user->canEnterPortalModule('objetivos')) . ' (' . ($user->portal_modules === null ? 'todos' : implode(', ', $user->portal_modules)) . ')', 'En Usuarios: área "Todas" o "Cumplimiento" y marcar Objetivos'];
+            }
+            $rows[] = ['Unidades del grupo cargadas', $ok(\App\Cascadeo\Models\GroupUnit::anyActive()), 'Correr cascadeo:objetivos-grupo'];
+        }
+
         $scope = match ($user->scope_level) {
             'global'    => 'global',
             'group'     => "grupo {$user->group_id}",
@@ -56,7 +66,8 @@ class CascadeoAcceso extends Command
 
         $this->table(['Candado', 'Cómo está', 'Si dice NO'], $rows);
 
-        $this->line('Ve el Cascadeo: ' . $ok($user->canAccessCascadeo()) . ' · Captura, cierra el mes y ve Cargas: ' . $ok($user->canManageCascadeo()));
+        $this->line('Ve el Cascadeo: ' . $ok($user->canAccessCascadeo()) . ' · Captura, cierra el mes y ve Cargas: ' . $ok($user->canManageCascadeo())
+            . ' · Vista de grupo: ' . $ok($user->seesCascadeoGroup()));
         if ($user->canAccessCascadeo()) {
             $this->info('Árbol que ve: ' . $user->cascadeoRootNodes()->pluck('name')->implode(', '));
         }

@@ -29,7 +29,7 @@ trait HasCascadeo
             return false;
         }
 
-        if ($this->isSuperAdmin()) {
+        if ($this->isSuperAdmin() || $this->isCascadeoGroupDirector()) {
             return true;
         }
 
@@ -65,6 +65,29 @@ trait HasCascadeo
         return $admins === [] || in_array(strtolower(trim((string) $this->email)), $admins, true);
     }
 
+    /**
+     * Director de grupo: su correo está en cascadeo.grupo.directores (CASCADEO_DIRECTORES_GRUPO) y
+     * tiene el módulo Objetivos (o el rol kpi, que solo ve Objetivos). Ve la vista de grupo y todo
+     * el Cascadeo de MDI en solo lectura, sin importar su grupo o empresa en el sistema: las
+     * unidades de negocio están en varios grupos (VIGIA, DAVAL, INTERA). No captura ni valida.
+     */
+    public function isCascadeoGroupDirector(): bool
+    {
+        if (! config('cascadeo.enabled') || ! in_array(strtolower(trim((string) $this->email)), config('cascadeo.grupo.directores', []), true)) {
+            return false;
+        }
+
+        return $this->role?->slug === config('cascadeo.role') || $this->canEnterPortalModule('objetivos');
+    }
+
+    /** Vista de grupo: superadmin y directores de grupo, si ya se cargaron las unidades. */
+    public function seesCascadeoGroup(): bool
+    {
+        return config('cascadeo.enabled')
+            && ($this->isSuperAdmin() || $this->isCascadeoGroupDirector())
+            && \App\Cascadeo\Models\GroupUnit::anyActive();
+    }
+
     /** Empresas con el Cascadeo habilitado (config/cascadeo.php) a las que el usuario tiene acceso. */
     public function cascadeoCompanies(): Collection
     {
@@ -88,7 +111,8 @@ trait HasCascadeo
 
     /**
      * Nodos desde los que el usuario ve el Cascadeo: los que tiene asignados (rol kpi) o, para
-     * admin y superadmin, las raíces de las empresas habilitadas a las que tienen acceso.
+     * admin y superadmin, las raíces de las empresas habilitadas a las que tienen acceso. El
+     * director de grupo, todas las raíces (aunque sea kpi o de otro grupo del sistema).
      */
     public function cascadeoRootNodes(): Collection
     {
@@ -96,7 +120,9 @@ trait HasCascadeo
             return collect();
         }
 
-        if ($this->isKpi()) {
+        $director = $this->isCascadeoGroupDirector();
+
+        if ($this->isKpi() && ! $director) {
             return $this->orgNodes()->where('is_active', true)->get();
         }
 
@@ -105,7 +131,7 @@ trait HasCascadeo
             ->whereIn('company_id', config('cascadeo.company_ids', []))
             ->with('company')
             ->get()
-            ->filter(fn (OrgNode $node) => $this->isSuperAdmin() || $this->canAccessCompany($node->company))
+            ->filter(fn (OrgNode $node) => $this->isSuperAdmin() || $director || $this->canAccessCompany($node->company))
             ->values();
     }
 

@@ -17,7 +17,11 @@
 
 <x-layouts.vigia title="Cascadeo de objetivos">
     <x-slot name="breadcrumb">
-        <a href="{{ route('cascadeo.index', $q) }}" class="text-gray-600 hover:underline">Cascadeo de objetivos</a>
+        @if($groupName)
+            <a href="{{ route('cascadeo.grupo') }}" class="text-gray-600 hover:underline">{{ $groupName }}</a>
+        @else
+            <a href="{{ route('cascadeo.index', $q) }}" class="text-gray-600 hover:underline">Cascadeo de objetivos</a>
+        @endif
         @foreach($trail as $crumb)
             <span class="text-gray-400">›</span>
             @if($loop->last)
@@ -46,11 +50,15 @@
                 </p>
             </div>
             <div class="cs-head-actions">
-                @unless($isRoot)
+                @if($groupName)
+                    <a href="{{ route('cascadeo.grupo') }}" class="cs-btn">
+                        <x-cascadeo.icon name="arrow-left" />Volver a {{ $groupName }}
+                    </a>
+                @elseif(! $isRoot)
                     <a href="{{ route('cascadeo.index', $q) }}" class="cs-btn">
                         <x-cascadeo.icon name="arrow-left" />Volver a mi panel
                     </a>
-                @endunless
+                @endif
                 <a href="{{ route('cascadeo.summary', $q) }}" class="cs-btn">
                     <x-cascadeo.icon name="tree" />Ver resumen
                 </a>

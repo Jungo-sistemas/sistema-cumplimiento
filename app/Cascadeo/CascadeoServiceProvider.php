@@ -38,11 +38,19 @@ class CascadeoServiceProvider extends ServiceProvider
             sections: function (User $user, \Closure $item) {
                 $rights  = $this->app->make(Services\CaptureRights::class);
                 $pending = $rights->isValidator($user) ? $rights->pendingFor($user)->count() : null;
+                // Quien ve la vista de grupo entra por ahí; "Boleta" lo lleva directo a la de MDI
+                $group = $user->seesCascadeoGroup();
+                $root  = $group ? $user->cascadeoRootNodes()->first() : null;
 
                 return [[
                     'title' => 'Cascadeo',
                     'items' => array_values(array_filter([
-                        $item('Boleta', 'cascadeo.index', 'chart', request()->routeIs('cascadeo.index', 'cascadeo.show')),
+                        $group
+                            ? $item(config('cascadeo.grupo.nombre'), 'cascadeo.grupo', 'building', request()->routeIs('cascadeo.grupo'))
+                            : null,
+                        $group && ! $root
+                            ? null
+                            : $item('Boleta', $root ? ['cascadeo.show', $root] : 'cascadeo.index', 'chart', request()->routeIs('cascadeo.index', 'cascadeo.show')),
                         $item('Resumen', 'cascadeo.summary', 'layers', request()->routeIs('cascadeo.summary')),
                         $user->canManageCascadeo()
                             ? $item('Captura de KPIs', 'cascadeo.capture.index', 'clipboard', request()->routeIs('cascadeo.capture.*'))
@@ -78,6 +86,7 @@ class CascadeoServiceProvider extends ServiceProvider
                 Console\Commands\CascadeoMetasCredito::class,
                 Console\Commands\CascadeoMetasMesAnterior::class,
                 Console\Commands\CascadeoMetasNuevos::class,
+                Console\Commands\CascadeoObjetivosGrupo::class,
                 Console\Commands\CascadeoOrganigrama::class,
                 Console\Commands\CascadeoPermisos::class,
                 Console\Commands\CascadeoLigar::class,

@@ -55,6 +55,78 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Vista de grupo (objetivos Hoshin de las unidades de negocio)
+    |--------------------------------------------------------------------------
+    |
+    | Árbol de dos niveles: el grupo y sus unidades de negocio, cada una con sus
+    | objetivos estratégicos y su meta del año (cascadeo:objetivos-grupo carga el
+    | Excel "Hoshins"). Solo consulta. La unidad cuya empresa tiene el Cascadeo
+    | (CASCADEO_COMPANY_IDS) liga a su boleta completa para seguir bajando y
+    | muestra su cumplimiento del periodo; el resultado del grupo es el promedio
+    | de las unidades que tienen resultado (hoy solo MDI; provisional).
+    |
+    |   directores  correos (CASCADEO_DIRECTORES_GRUPO, separados por comas) de
+    |               quienes ven la vista de grupo y, debajo, todo el Cascadeo de
+    |               MDI en solo lectura, sin importar su grupo en el sistema (las
+    |               unidades están en VIGIA, DAVAL e INTERA). Necesitan el módulo
+    |               Objetivos (o el rol kpi). El superadmin siempre la ve.
+    |   unidades    "Unidad de Negocio" del Excel => nombre de su empresa en el
+    |               sistema (null = sin empresa). El orden es el de la pantalla.
+    |               Las que no estén aquí se cargan igual, sin empresa.
+    |
+    */
+
+    'grupo' => [
+        // Nombre del nodo de arriba (decisión del 9 dic 2026: INTERA, antes "Grupo Vigía")
+        'nombre' => env('CASCADEO_GRUPO_NOMBRE', 'INTERA'),
+
+        'directores' => array_values(array_filter(array_map(
+            fn ($email) => strtolower(trim($email)),
+            explode(',', (string) env('CASCADEO_DIRECTORES_GRUPO', ''))
+        ))),
+
+        // Decisión del 9 dic 2026
+        'unidades' => [
+            'MDI'            => 'MERCANTIL DISTRIBUIDORA',
+            'Kiwigas'        => 'KIWI GAS',
+            'GVR'            => 'VILLA DE REYES',
+            'Gasolinas'      => 'COMBUSTIBLES TG',
+            'Propane'        => 'PROPANE SERVICES',
+            'ALCOM'          => 'ALCOM',
+            'Migar'          => 'MIGAR',
+            'Daval'          => 'DAVAL',
+            'Soltrack'       => 'SOLTRACK',
+            'Jungo'          => 'JUNGO',
+            'Terrenos Vigia' => 'Terrenos Vigia',
+            'SAVSA'          => null,
+            'Biomex'         => 'BIOMEX',
+            'Pacto'          => 'PACTO',
+        ],
+
+        /*
+        | Objetivos del Hoshin ligados a KPIs de la boleta de la raíz del Cascadeo de su unidad
+        | (Dirección MDI): unidad => [No. del Excel => claves de KPI]. Con la liga, la vista de
+        | grupo muestra la meta y el real del periodo elegido y el cumplimiento, como la boleta.
+        | Sin liga (litros por ATQ y por EC, plantas, procesos: no hay KPI), solo el texto.
+        | Por No. del Excel: si renumeran, cascadeo:objetivos-grupo avisa. Decisión del 9 dic 2026.
+        */
+        'kpis' => [
+            'MDI' => [
+                1  => ['utilidad_neta'],
+                2  => ['tir'],
+                3  => ['atq_nuevos'],
+                4  => ['ec_nuevas'],
+                8  => ['nps'],
+                9  => ['cobertura_posiciones'],
+                10 => ['accidentes', 'incidentes'],
+                12 => ['cumplimiento_regulatorio', 'cumplimiento_en_tiempo'],
+                13 => ['contingencias_fiscales', 'obligaciones_fiscales'],
+            ],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Zonas medidas (piloto)
     |--------------------------------------------------------------------------
     |

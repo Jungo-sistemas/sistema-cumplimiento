@@ -2,6 +2,7 @@
 
 use App\Cascadeo\Http\Controllers\CascadeoCaptureController;
 use App\Cascadeo\Http\Controllers\CascadeoController;
+use App\Cascadeo\Http\Controllers\CascadeoGroupController;
 use App\Cascadeo\Http\Controllers\CascadeoImportLogController;
 use App\Cascadeo\Http\Controllers\CascadeoSubmissionController;
 use App\Cascadeo\Http\Controllers\CascadeoSummaryController;
@@ -20,6 +21,10 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['web', 'auth', 'license.active', 'kpi.restrict', 'module.access'])->group(function () {
     Route::get('/cascadeo', [CascadeoController::class, 'index'])
         ->name('cascadeo.index');
+
+    // Vista de grupo: unidades de negocio y sus objetivos (superadmin y directores de grupo)
+    Route::get('/cascadeo/grupo', [CascadeoGroupController::class, 'index'])
+        ->name('cascadeo.grupo');
 
     // Resumen: árbol de cumplimiento y mapa de calor de la rama del usuario
     Route::get('/cascadeo/resumen', [CascadeoSummaryController::class, 'index'])

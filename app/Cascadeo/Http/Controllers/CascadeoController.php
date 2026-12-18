@@ -20,6 +20,11 @@ class CascadeoController extends Controller
 
         abort_unless($user->canAccessCascadeo(), 403);
 
+        // Director de grupo y superadmin: su inicio es la vista de grupo (si ya se cargó)
+        if ($user->seesCascadeoGroup()) {
+            return redirect()->route('cascadeo.grupo');
+        }
+
         $root = $user->cascadeoRootNodes()->first();
 
         if (! $root) {
@@ -65,6 +70,8 @@ class CascadeoController extends Controller
             'periodLabel' => $period->label(),
             'monthLabel'  => $period->monthLabel(),
             'isRoot'      => $node->id === $request->user()->cascadeoRootNodes()->first()?->id,
+            // Arriba de la ruta: la vista de grupo, para quien la ve
+            'groupName'   => $request->user()->seesCascadeoGroup() ? config('cascadeo.grupo.nombre') : null,
             // Perfiles de arriba: los supervisores también contra el plan (el supervisor no ve el suyo)
             'planFirst'   => $request->user()->cascadeoSeesSupervisorPlan(),
             // Dirección y regionales: saltar directo a la boleta de una zona
