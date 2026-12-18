@@ -15,9 +15,6 @@ use Illuminate\Http\Request;
  */
 class GestionController extends Controller
 {
-    // Días antes del vencimiento en que un proceso se considera "por vencer".
-    private const DUE_SOON_DAYS = 30;
-
     public function home(Request $request)
     {
         $user = $request->user();
@@ -33,12 +30,11 @@ class GestionController extends Controller
 
         $base = $this->processesFor($user);
 
-        $released = (clone $base)->where('approval_status', 'approved')
-            ->whereHas('currentVersion', fn ($v) => $v->where(fn ($q) => $q->whereNull('valid_until')->orWhereDate('valid_until', '>=', today())))
-            ->count();
+        // Las tarjetas cuentan con los mismos filtros de la lista de procesos (?estado=…), para que
+        // «Ver procedimientos» muestre los mismos procesos que el número.
+        $released = (clone $base)->withStatus('liberado')->count();
 
-        $dueSoon = (clone $base)->where('approval_status', 'approved')
-            ->whereHas('currentVersion', fn ($v) => $v->whereDate('valid_until', '>=', today())->whereDate('valid_until', '<=', today()->addDays(self::DUE_SOON_DAYS)))
+        $dueSoon = (clone $base)->withStatus('por_vencer')
             ->with(['company:id,name,process_name', 'currentVersion'])
             ->get();
 
