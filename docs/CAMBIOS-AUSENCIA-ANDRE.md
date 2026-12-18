@@ -142,6 +142,12 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
   - No había activos de Comercialización, así que no se tocó ningún requerimiento ni documento. El activo lo da de alta la cliente.
   - Respaldo previo: `respaldo-antes-comercializacion.dump`, en el servidor.
   - **Ojo con `ProductionSeeder`:** llama a `ComercializacionRequirementTemplateSeeder`. Si se vuelve a correr con tu CSV, regresan las 13 plantillas borradas, porque busca por nombre.
+- **18-dic, empresas TRANSPORTES MIGAR (id 45) y SOLUCIONES SOLTRACK / PROPANE LOGISTICA (id 46) (JD-1068).**
+  - Marlene las pidió para dar de alta activos de Transporte. No existían en VIGIA; SOLTRACK / TRONCALNET (id 10) es otra empresa.
+  - Se crearon con tinker (`firstOrCreate`) en el grupo VIGIA, con `show_in_processes = false` (no salen como carpeta en Procesos) y sin límite de activos. Es lo mismo que guarda el formulario de superadmin, que no se usó porque solo dev2.int y Kenneth son superadmin.
+  - La copia de demostración SOLUCIONES TECNOLOGICAS PARA EL TRANSPORTE (id 26, grupo INTERA) no se tocó.
+  - Los responsables de los activos los damos de alta nosotros cuando Marlene mande sus datos, cada uno con una sola empresa, porque la lista «Responsable» del activo filtra por `company_id`.
+  - Para deshacerlo, mientras no tengan usuarios ni activos, basta con borrar las dos empresas.
 - **Auditorías #1 (P-ALC-002) y #15 (P-SOL-324).** Se abrieron cuando faltaba pdfparser y se quedaron con solo la pregunta fija. Eran de prueba y se dejaron así.
 - **Los archivos que tienes modificados a mano en el servidor no se tocaron.** Alberto te dice cuáles son.
 - **Despliegues:**
