@@ -82,6 +82,7 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
 | 11-dic | `e215534` | Kenneth subió otro commit directo a `main`: en Tarjeta Clara, el botón «Buscar folio» solo aparece en compras de hace más de 120 días. Alberto avanzó `dev` hasta `main` (fast-forward). | — |
 | 11 a 13-dic | #32 → #33 | Comando `requirements:import-checklist` para cargar el checklist de un tipo de activo desde un Excel (JD-1068, checklists de Marlene). Agrega 10 alias de Almacenamiento para tu `requirements:import-documents`. El detalle está abajo. | Cumplimiento Regulatorio (plantillas y alias) |
 | 15-dic | #40, #41 | `requirements:import-checklist` lee el formato del checklist de Importación (JD-1068). El #40 entró directo a `main` y el #41 lo pasó a `dev`. El detalle está abajo. | — |
+| 18-dic | rama `feature/gestion-tarjetas-filtro` | «Ver procedimientos» de las tarjetas «Liberados» y «Por vencer» del inicio de Gestión abre la lista filtrada (`?estado=liberado` y `?estado=por_vencer`) con los mismos procesos que cuenta la tarjeta (JD-1121, punto 2 de Procedimientos del correo de Regina del 11-dic). Tu filtro Estado tiene una opción nueva, «Liberado (aprobado y vigente)», en `STATUS_FILTERS` y `scopeWithStatus`. Las dos tarjetas cuentan ahora con `withStatus()`: «Por vencer» usa tus 60 días (`DUE_SOON_DAYS`) y, como tu filtro, también cuenta los no aprobados; se quitó la constante de 30 días de `GestionController`. | Procesos (tu filtro de `e31a5bd`) |
 
 La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
 

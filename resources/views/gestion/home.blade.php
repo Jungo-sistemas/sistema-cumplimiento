@@ -7,12 +7,12 @@
     @php
         $cards = [
             ['area' => 'Procesos', 'label' => 'Liberados', 'valor' => $released, 'texto' => "de {$total} procesos vigentes",
-             'boton' => 'Ver procedimientos', 'url' => route('processes.index')],
+             'boton' => 'Ver procedimientos', 'url' => route('processes.index', ['estado' => 'liberado'])],
             ['area' => 'Procesos', 'label' => 'Por aprobar', 'valor' => $inReview,
              'texto' => $myApprovals ? "{$myApprovals} te " . ($myApprovals === 1 ? 'toca' : 'tocan') . ' a ti' : 'Ninguno te toca a ti',
              'boton' => 'Mis aprobaciones', 'url' => route('my-approvals.index')],
-            ['area' => 'Procesos', 'label' => 'Por vencer', 'valor' => $dueSoon, 'texto' => 'en los próximos 30 días',
-             'boton' => 'Ver procedimientos', 'url' => route('processes.index')],
+            ['area' => 'Procesos', 'label' => 'Por vencer', 'valor' => $dueSoon, 'texto' => 'en los próximos ' . \App\Models\Regulation::DUE_SOON_DAYS . ' días',
+             'boton' => 'Ver procedimientos', 'url' => route('processes.index', ['estado' => 'por_vencer'])],
         ];
     @endphp
 
