@@ -82,8 +82,9 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
 | 11-dic | `e215534` | Kenneth subió otro commit directo a `main`: en Tarjeta Clara, el botón «Buscar folio» solo aparece en compras de hace más de 120 días. Alberto avanzó `dev` hasta `main` (fast-forward). | — |
 | 11 a 13-dic | #32 → #33 | Comando `requirements:import-checklist` para cargar el checklist de un tipo de activo desde un Excel (JD-1068, checklists de Marlene). Agrega 10 alias de Almacenamiento para tu `requirements:import-documents`. El detalle está abajo. | Cumplimiento Regulatorio (plantillas y alias) |
 | 15-dic | #40, #41 | `requirements:import-checklist` lee el formato del checklist de Importación (JD-1068). El #40 entró directo a `main` y el #41 lo pasó a `dev`. El detalle está abajo. | — |
-| 18-dic | rama `feature/gestion-tarjetas-filtro` | «Ver procedimientos» de las tarjetas «Liberados» y «Por vencer» del inicio de Gestión abre la lista filtrada (`?estado=liberado` y `?estado=por_vencer`) con los mismos procesos que cuenta la tarjeta (JD-1121, punto 2 de Procedimientos del correo de Regina del 11-dic). Tu filtro Estado tiene una opción nueva, «Liberado (aprobado y vigente)», en `STATUS_FILTERS` y `scopeWithStatus`. Las dos tarjetas cuentan ahora con `withStatus()`: «Por vencer» usa tus 60 días (`DUE_SOON_DAYS`) y, como tu filtro, también cuenta los no aprobados; se quitó la constante de 30 días de `GestionController`. | Procesos (tu filtro de `e31a5bd`) |
-| 18-dic | rama `feature/activos-responsable-grupo` | Responsables de activos y tareas cuando la persona trabaja en varias empresas del grupo (JD-1068: Marlene pidió que Carlos Vargas, de MIGAR CAPITAL, sea responsable de los activos de Transporte de TRANSPORTES MIGAR y de SOLUCIONES SOLTRACK / PROPANE LOGISTICA). El detalle está abajo. | `User.php`, Cumplimiento Regulatorio (activos, requerimientos y tareas) |
+| 18-dic | #45 → #46 | «Ver procedimientos» de las tarjetas «Liberados» y «Por vencer» del inicio de Gestión abre la lista filtrada (`?estado=liberado` y `?estado=por_vencer`) con los mismos procesos que cuenta la tarjeta (JD-1121, punto 2 de Procedimientos del correo de Regina del 11-dic). Tu filtro Estado tiene una opción nueva, «Liberado (aprobado y vigente)», en `STATUS_FILTERS` y `scopeWithStatus`. Las dos tarjetas cuentan ahora con `withStatus()`: «Por vencer» usa tus 60 días (`DUE_SOON_DAYS`) y, como tu filtro, también cuenta los no aprobados; se quitó la constante de 30 días de `GestionController`. | Procesos (tu filtro de `e31a5bd`) |
+| 18-dic | #49 → #50 | Responsables de activos y tareas cuando la persona trabaja en varias empresas del grupo (JD-1068: Marlene pidió que Carlos Vargas, de MIGAR CAPITAL, sea responsable de los activos de Transporte de TRANSPORTES MIGAR y de SOLUCIONES SOLTRACK / PROPANE LOGISTICA). El detalle está abajo. | `User.php`, Cumplimiento Regulatorio (activos, requerimientos y tareas) |
+| 18-dic | #53 → #54 | Ajuste del anterior: en la lista de responsables ya no salen todos los usuarios de alcance de grupo o global, solo quienes tienen la empresa. El detalle está abajo. | `User.php` |
 
 La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
 
@@ -104,6 +105,14 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
   - los usuarios invitados que todavía no activan su cuenta también salen como responsables (los responsables nuevos se crean así);
   - en `AssetController::create`, un usuario global sin empresa recibe «No tienes ninguna empresa asignada».
 - Pruebas: `tests/Feature/AssetCreateResponsiblesTest.php` (8).
+- **Ajuste (#53 → #54):**
+  - El problema: con alcance de grupo o global, la lista también traía a todos los usuarios de alcance `group`/`global` del grupo, porque pueden entrar a cualquier empresa. En producción salían muchos administradores en la lista de cada empresa.
+  - El cambio: en la rama de grupo de `regulatorioResponsiblesFor` se quitó `whereIn('scope_level', ['group', 'global'])`. Quedó solo `inCompany($company->id)`: `company_id` o `user_companies`.
+  - Siguen los filtros de área, Regulatorio, auditor y `canAccessCompany`, y `keepUserId`.
+  - Aplica a las 4 pantallas que llaman al método: Nuevo activo, Editar activo, tareas y Check in.
+  - Consecuencia: un administrador de grupo solo sale como responsable en la empresa de su `company_id`, a menos que se le agreguen más empresas en Usuarios.
+  - La validación no cambió. La rama de grupo sigue aceptando a cualquiera del grupo, así que un activo que ya tenga un responsable de grupo se sigue pudiendo guardar.
+  - La prueba de alcance de grupo revisa ahora que salga un usuario de grupo con la empresa y que no salga uno sin ella.
 
 ### Detalle de JD-1068 (#32 → #33)
 
