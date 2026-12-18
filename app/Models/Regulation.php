@@ -353,6 +353,7 @@ class Regulation extends Model
         ],
         'Aprobación' => [
             'aprobado'       => 'Aprobado',
+            'liberado'       => 'Liberado (aprobado y vigente)',
             'en_revision'    => 'En revisión / autorización',
             'rechazado'      => 'Rechazado',
             'sin_flujo'      => 'Sin flujo',
@@ -371,6 +372,10 @@ class Regulation extends Model
             'vencido'    => $validUntil(fn ($v) => $v->where('valid_until', '<=', now())),
             'vigente'    => $validUntil(fn ($v) => $v->where('valid_until', '>', now()->addDays(self::DUE_SOON_DAYS))),
             'aprobado'       => $query->where('approval_status', 'approved'),
+            // Lo que cuenta la tarjeta «Liberados» del inicio de Gestión: aprobado y sin vencer (o sin
+            // fecha de vigencia). Vence el día de su fecha, igual que 'vencido'.
+            'liberado'       => $query->where('approval_status', 'approved')
+                ->whereHas('currentVersion', fn ($v) => $v->where(fn ($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>', now()))),
             // "En revisión" sin nivel de flujo no tiene aprobadores: en la lista sale como sin flujo
             // ("Asignar flujo"), así que el filtro lo cuenta igual. Son restos de la regla vieja que
             // dejaba en revisión un aprobado sin flujo al editarlo (antes de dic 2026).
