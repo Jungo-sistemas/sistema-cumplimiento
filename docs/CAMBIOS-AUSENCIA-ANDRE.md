@@ -146,8 +146,23 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
   - Marlene las pidió para dar de alta activos de Transporte. No existían en VIGIA; SOLTRACK / TRONCALNET (id 10) es otra empresa.
   - Se crearon con tinker (`firstOrCreate`) en el grupo VIGIA, con `show_in_processes = false` (no salen como carpeta en Procesos) y sin límite de activos. Es lo mismo que guarda el formulario de superadmin, que no se usó porque solo dev2.int y Kenneth son superadmin.
   - La copia de demostración SOLUCIONES TECNOLOGICAS PARA EL TRANSPORTE (id 26, grupo INTERA) no se tocó.
-  - Los responsables de los activos los damos de alta nosotros cuando Marlene mande sus datos, cada uno con una sola empresa, porque la lista «Responsable» del activo filtra por `company_id`.
-  - Para deshacerlo, mientras no tengan usuarios ni activos, basta con borrar las dos empresas.
+  - Al principio se pensó en dar de alta un responsable por empresa, porque la lista «Responsable» del activo filtraba por `company_id`. Marlene pidió un solo responsable para las dos, y eso se resolvió con el cambio de código de la sección 2 (18-dic, «responsables de varias empresas») y con la entrada siguiente.
+  - Para deshacerlo, mientras no tengan activos, basta con borrar las dos empresas, después de quitárselas a Carlos (id 43) en Usuarios.
+- **18-dic, responsables de Transporte y de TOTAL PROPANE, editados desde Usuarios (JD-1068).**
+  - Marlene pidió por correo a Carlos Alonso Vargas Rojas (id 43) como responsable de TRANSPORTES MIGAR y de SOLUCIONES SOLTRACK / PROPANE LOGISTICA. Después pidieron a Oscar Eleno Villarreal Cruz (id 82) como responsable en TOTAL PROPANE (id 17).
+  - Se hizo desde la pantalla de Usuarios (no con tinker), después de desplegar el cambio de código (main `806ea90`).
+  - Antes → después:
+
+    | Usuario | Alcance | Empresas | Área | Módulos del portal | Puestos |
+    |---|---|---|---|---|---|
+    | Carlos (43), antes | `company` | MIGAR CAPITAL (13) | `procesos` | vacío | 2 |
+    | Carlos (43), después | `companies` | MIGAR CAPITAL, TRANSPORTES MIGAR, SOLUCIONES SOLTRACK / PROPANE LOGISTICA | `all` | `["regulatorio"]` | 2 (sin cambio) |
+    | Oscar (82), antes | `companies` | PROPANE SERVICES, VIDENCI | `procesos` | vacío | 1 |
+    | Oscar (82), después | `companies` | PROPANE SERVICES, TOTAL PROPANE, VIDENCI | `all` | `["regulatorio"]` | 1 (sin cambio) |
+
+  - El área pasó de `procesos` a `all` porque un usuario solo de Procesos no entra a Activos y no sale en la lista de responsables. Los dos siguen viendo Procesos igual que antes.
+  - Oscar sigue en estado `invited`: nunca aceptó su invitación.
+  - Para deshacerlo: en Usuarios, regresar a cada uno al alcance, empresas y área de la tabla «antes». Si para entonces ya son responsables de activos, primero hay que cambiar el responsable de esos activos.
 - **Auditorías #1 (P-ALC-002) y #15 (P-SOL-324).** Se abrieron cuando faltaba pdfparser y se quedaron con solo la pregunta fija. Eran de prueba y se dejaron así.
 - **Los archivos que tienes modificados a mano en el servidor no se tocaron.** Alberto te dice cuáles son.
 - **Despliegues:**
