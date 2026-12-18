@@ -13,10 +13,11 @@ use Tests\TestCase;
 
 /**
  * Responsables en Cumplimiento Regulatorio (User::regulatorioResponsiblesFor). Con alcance de grupo
- * salen los usuarios del grupo que pueden trabajar en la empresa: entrar a ella y a Regulatorio.
- * Así una empresa nueva, sin usuarios propios, tiene de responsable a alguien de otra empresa del
- * grupo (dic 2026: TRANSPORTES MIGAR con un usuario de MIGAR CAPITAL que tiene las dos), y no sale
- * quien después recibiría un 403 o no podría entrar. Con alcance de empresa no cambia nada.
+ * salen los usuarios que tienen la empresa (company_id o varias empresas) y pueden trabajar en ella:
+ * entrar a ella y a Regulatorio. Así una empresa nueva, sin usuarios propios, tiene de responsable a
+ * alguien de otra empresa del grupo (dic 2026: TRANSPORTES MIGAR con un usuario de MIGAR CAPITAL que
+ * tiene las dos), no sale quien después recibiría un 403 o no podría entrar, y tampoco los de
+ * alcance de grupo sin esa empresa. Con alcance de empresa no cambia nada.
  */
 class AssetCreateResponsiblesTest extends TestCase
 {
@@ -86,6 +87,8 @@ class AssetCreateResponsiblesTest extends TestCase
 
     public function test_con_alcance_de_grupo_solo_salen_quienes_pueden_trabajar_en_la_empresa(): void
     {
+        // De grupo, pero con TRANSPORTES MIGAR como su empresa: sí sale.
+        $grupoTransportes = $this->user('Grupo Transportes', 'group', $this->transportesMigar);
         $soloCapital   = $this->user('Solo Capital', 'company', $this->migarCapital);
         $soloProcesos  = $this->user('Solo Procesos', 'companies', null, [$this->migarCapital, $this->transportesMigar], 'procesos');
         $sinRegulatorio = $this->user('Sin Regulatorio', 'group', null, [], 'all', ['portal_modules' => ['fiscal']]);
@@ -103,10 +106,11 @@ class AssetCreateResponsiblesTest extends TestCase
             ->assertOk();
 
         $this->assertEqualsCanonicalizing(
-            [$this->admin->id, $this->carlos->id],
+            [$this->carlos->id, $grupoTransportes->id],
             $response->viewData('responsibles')->pluck('id')->all(),
-            'Solo Marlene (grupo) y Carlos (tiene la empresa); no ' . implode(', ', [
-                $soloCapital->name, $soloProcesos->name, $sinRegulatorio->name, $auditor->name, $ajeno->name,
+            'Solo quienes tienen la empresa (Carlos y Grupo Transportes); no ' . implode(', ', [
+                $this->admin->name . ' (grupo sin la empresa)', $soloCapital->name, $soloProcesos->name,
+                $sinRegulatorio->name, $auditor->name, $ajeno->name,
             ]) . '.'
         );
         $response->assertSee('Carlos — ' . $this->carlos->email);
