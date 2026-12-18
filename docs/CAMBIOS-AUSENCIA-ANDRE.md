@@ -131,6 +131,17 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
   - No hay activos de Importación todavía. Los da de alta la cliente (empresa PROPANE SERVICES, permiso SENER 1702C126001167).
   - Respaldo previo: `respaldo-antes-importacion.dump`, en el servidor.
   - Para deshacerlo, mientras no haya activos de Importación, basta con borrar las plantillas del tipo 5.
+- **18-dic, catálogo de Comercialización (JD-1068).**
+  - Marlene mandó `Checklist_Comercializacion_Final.xlsx` (22 documentos) para reemplazar el checklist que cargó tu `ComercializacionRequirementTemplateSeeder` (32 plantillas, tipo 2).
+  - Con `requirements:import-checklist` se actualizaron 19 plantillas y se crearon 3.
+    - Las 19 recibieron el nivel de riesgo, que no tenían.
+    - Su descripción quedó solo «Frecuencia: …», sin «Dependencia #» ni «Tipo documento».
+  - Con tinker se borraron las 13 que ya no vienen en el Excel: ids 1, 2, 3, 5, 6, 7, 8, 12, 13, 14, 17, 20 y 33.
+    - La 3, «Permiso de expendio de petrolíferos /», es el mismo documento que la nueva «… CRE/CNE»: tu seeder quita «CRE» y «CNE» del nombre y deja la diagonal.
+    - La 33, «Due diligence… VENTA», en el Excel nuevo es «… COMPRA».
+  - No había activos de Comercialización, así que no se tocó ningún requerimiento ni documento. El activo lo da de alta la cliente.
+  - Respaldo previo: `respaldo-antes-comercializacion.dump`, en el servidor.
+  - **Ojo con `ProductionSeeder`:** llama a `ComercializacionRequirementTemplateSeeder`. Si se vuelve a correr con tu CSV, regresan las 13 plantillas borradas, porque busca por nombre.
 - **Auditorías #1 (P-ALC-002) y #15 (P-SOL-324).** Se abrieron cuando faltaba pdfparser y se quedaron con solo la pregunta fija. Eran de prueba y se dejaron así.
 - **Los archivos que tienes modificados a mano en el servidor no se tocaron.** Alberto te dice cuáles son.
 - **Despliegues:**
