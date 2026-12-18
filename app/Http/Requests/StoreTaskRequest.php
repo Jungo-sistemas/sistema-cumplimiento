@@ -30,12 +30,19 @@ class StoreTaskRequest extends FormRequest
                 'required',
                 'integer',
                 Rule::exists('users', 'id')->where(function ($query) use ($user) {
+                    $requirement = $this->route('requirement');
+                    // El responsable del activo, que la pantalla ofrece aunque sea de otra empresa.
+                    $current = [$requirement?->asset?->responsible_user_id];
+
+                    if ($user->isGlobalScope()) {
+                        return;
+                    }
                     if ($user->hasGroupScope()) {
                         $query->where('group_id', $user->group_id);
                     } elseif ($user->hasMultipleCompanies()) {
-                        $query->where('company_id', $this->route('requirement')?->company_id);
+                        \App\Models\User::whereInCompany($query, (int) $requirement?->company_id, $current);
                     } else {
-                        $query->where('company_id', $user->company_id);
+                        \App\Models\User::whereInCompany($query, (int) $user->company_id, $current);
                     }
                 }),
             ],

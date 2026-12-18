@@ -83,8 +83,27 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
 | 11 a 13-dic | #32 → #33 | Comando `requirements:import-checklist` para cargar el checklist de un tipo de activo desde un Excel (JD-1068, checklists de Marlene). Agrega 10 alias de Almacenamiento para tu `requirements:import-documents`. El detalle está abajo. | Cumplimiento Regulatorio (plantillas y alias) |
 | 15-dic | #40, #41 | `requirements:import-checklist` lee el formato del checklist de Importación (JD-1068). El #40 entró directo a `main` y el #41 lo pasó a `dev`. El detalle está abajo. | — |
 | 18-dic | rama `feature/gestion-tarjetas-filtro` | «Ver procedimientos» de las tarjetas «Liberados» y «Por vencer» del inicio de Gestión abre la lista filtrada (`?estado=liberado` y `?estado=por_vencer`) con los mismos procesos que cuenta la tarjeta (JD-1121, punto 2 de Procedimientos del correo de Regina del 11-dic). Tu filtro Estado tiene una opción nueva, «Liberado (aprobado y vigente)», en `STATUS_FILTERS` y `scopeWithStatus`. Las dos tarjetas cuentan ahora con `withStatus()`: «Por vencer» usa tus 60 días (`DUE_SOON_DAYS`) y, como tu filtro, también cuenta los no aprobados; se quitó la constante de 30 días de `GestionController`. | Procesos (tu filtro de `e31a5bd`) |
+| 18-dic | rama `feature/activos-responsable-grupo` | Responsables de activos y tareas cuando la persona trabaja en varias empresas del grupo (JD-1068: Marlene pidió que Carlos Vargas, de MIGAR CAPITAL, sea responsable de los activos de Transporte de TRANSPORTES MIGAR y de SOLUCIONES SOLTRACK / PROPANE LOGISTICA). El detalle está abajo. | `User.php`, Cumplimiento Regulatorio (activos, requerimientos y tareas) |
 
 La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
+
+### Detalle de los responsables de varias empresas (18-dic)
+
+- **El problema:** «Nuevo activo» solo listaba a usuarios con `company_id` igual a la empresa del activo. Una empresa nueva no tiene a nadie, y un usuario con varias empresas tiene `company_id` vacío, así que no salía en ninguna.
+- **Método nuevo `User::regulatorioResponsiblesFor(Company, ?keepUserId)`:** a quién puede elegir ese usuario como responsable en una empresa.
+  - Con alcance de grupo o global: los del grupo que pueden entrar a la empresa (`canAccessCompany`) y a Regulatorio (`canEnterPortalModule('regulatorio')`). Ya no salen quienes después recibirían un 403 o no podrían entrar: solo Procesos, auditores o gente de otra empresa.
+  - Con alcance de empresa o de varias: los de esa empresa, por `company_id` o por `user_companies` (scope nuevo `inCompany` / `User::whereInCompany`).
+  - `keepUserId` agrega al responsable actual aunque ya no pase el filtro, para que no desaparezca del select al editar.
+- **Dónde se usa:** `AssetController::create` y `edit`, `RequirementTaskController::create`, `edit` y el Check out (`checkout`), y `AssetRequirementController::show`. Con alcance de grupo, «Editar activo» ya no lista a todo el grupo: aplica el mismo filtro y conserva al responsable actual.
+- **Validación:** en `StoreAssetRequest`, `UpdateAssetRequest`, `StoreTaskRequest` y `UpdateTaskRequest`, las ramas de alcance de empresa y de varias empresas aceptan también a quien tiene la empresa en `user_companies` (`User::whereInCompany`) y al responsable actual que la pantalla conserva. La rama de grupo no cambió.
+- `Store/UpdateTaskRequest` tienen ahora la rama de alcance global sin filtro, como `StoreAssetRequest`; antes caía en `else`.
+- El Check out con un responsable que no puede trabajar en la empresa regresa un error de validación junto al select, no un 404.
+- Los selects de responsable muestran «nombre — correo», porque ahora pueden juntar homónimos de varias empresas.
+- **Lo que no se tocó (lo encontró la revisión de código, ya existía antes):**
+  - en las ramas de grupo, la validación sigue aceptando a cualquiera del grupo; el filtro nuevo solo está en las listas;
+  - los usuarios invitados que todavía no activan su cuenta también salen como responsables (los responsables nuevos se crean así);
+  - en `AssetController::create`, un usuario global sin empresa recibe «No tienes ninguna empresa asignada».
+- Pruebas: `tests/Feature/AssetCreateResponsiblesTest.php` (8).
 
 ### Detalle de JD-1068 (#32 → #33)
 
