@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\Company;
 use App\Models\Group;
+use App\Models\JobPosition;
 use App\Models\ProcessType;
 use App\Models\Regulation;
+use App\Models\RegulationApproval;
 use App\Models\RegulationVersion;
 use App\Models\Role;
 use App\Models\User;
@@ -109,5 +111,24 @@ class GestionHomeCardsTest extends TestCase
         $html = $this->actingAs($this->admin)->get(route('processes.index', ['estado' => 'liberado']))->getContent();
 
         $this->assertSame(1, preg_match('/<option value="liberado"\s+selected[^>]*>Liberado \(aprobado y vigente\)<\/option>/', $html), 'El menú Estado debe tener «Liberado» seleccionado.');
+    }
+
+    public function test_requiere_atencion_no_repite_un_proceso_que_ya_sale_como_rechazado_o_por_aprobar(): void
+    {
+        // Dos por vencer que ya salen arriba en la lista: uno rechazado y uno que le toca aprobar al admin.
+        $this->process('RECH-A', 'rejected', '2027-01-12');
+        RegulationApproval::create([
+            'regulation_id' => Regulation::where('code', 'REV-A')->value('id'), 'step_number' => 1, 'user_id' => $this->admin->id,
+            'job_position_id' => JobPosition::create(['group_id' => $this->group->id, 'slug' => 'lider', 'name' => 'Líder'])->id,
+            'requires_all' => true, 'status' => 'pending',
+        ]);
+
+        $home   = $this->actingAs($this->admin)->get(route('gestion.home'))->assertOk();
+        $states = $home->viewData('attention')->groupBy('name')->map(fn ($items) => $items->pluck('state')->all());
+
+        $this->assertSame(['Rechazado, por corregir'], $states['PROCESO RECH-A']);
+        $this->assertSame(['Te toca aprobar'], $states['PROCESO REV-A']);
+        $this->assertSame(['Vence el 20/01/2027'], $states['PROCESO LIB-C']);
+        $this->assertSame(3, $home->viewData('dueSoon'), 'La tarjeta Por vencer sigue contando los tres.');
     }
 }

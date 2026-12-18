@@ -51,6 +51,10 @@ class GestionController extends Controller
             ->limit(5)
             ->get();
 
+        // Por vencer también trae rechazados y en revisión: el que ya sale arriba (te toca aprobarlo
+        // o está rechazado) no se repite como «Vence el…». La tarjeta Por vencer sí lo sigue contando.
+        $listed = $myApprovals->pluck('regulation_id')->merge($rejected->pluck('id'));
+
         // Una sola lista, lo más urgente primero: lo que te toca aprobar, lo rechazado por corregir
         // y lo que está por vencer.
         $attention = collect()
@@ -62,7 +66,7 @@ class GestionController extends Controller
                 'area' => 'Procesos', 'name' => $r->name, 'company' => $r->company?->procesos_name,
                 'state' => 'Rechazado, por corregir', 'tone' => 'bad', 'when' => $r->updated_at, 'url' => route('processes.show', $r),
             ]))
-            ->merge($dueSoon->sortBy('currentVersion.valid_until')->map(fn ($r) => [
+            ->merge($dueSoon->whereNotIn('id', $listed)->sortBy('currentVersion.valid_until')->map(fn ($r) => [
                 'area' => 'Procesos', 'name' => $r->name, 'company' => $r->company?->procesos_name,
                 'state' => 'Vence el ' . $r->currentVersion->valid_until->format('d/m/Y'), 'tone' => 'warn',
                 'when' => $r->currentVersion->valid_until, 'url' => route('processes.show', $r),
