@@ -107,6 +107,14 @@
         .cs .cs-hm-count{font-weight:400;color:var(--cs-muted);}
         .cs .cs-foot-note{font-size:13px;color:var(--cs-muted);margin-top:12px;}
 
+        /* Mapa de calor en pantalla completa: la tabla ocupa el resto de la pantalla y se desplaza
+           dentro, con el encabezado y la columna de personas fijos */
+        .cs .cs-hm-full{position:fixed;inset:0;z-index:50;border-radius:0;display:flex;flex-direction:column;overflow:hidden;}
+        .cs .cs-hm-full .cs-table-wrap{flex:1;min-height:0;display:flex;flex-direction:column;}
+        .cs .cs-hm-full .cs-table-scroll{flex:1;min-height:0;overflow:auto;}
+        .cs .cs-hm-full .cs-heatmap thead th{position:sticky;top:0;z-index:2;}
+        .cs .cs-hm-full .cs-heatmap thead th:first-child{left:0;z-index:3;}
+
         /* Árbol colapsable y nodo seleccionado */
         .cs .cs-node.is-selected{box-shadow:0 0 0 3px var(--cs-purple-4);}
         .cs .cs-node-toggle{margin-top:6px;font-size:12px;font-weight:600;color:var(--cs-purple-2);background:var(--cs-purple-3);border:1px solid var(--cs-line);border-radius:100px;padding:1px 10px;position:relative;z-index:1;}
@@ -178,7 +186,7 @@
         .cs .cs-export-menu p{padding:4px 10px 6px;}
     </style>
 
-    <div class="cs mx-auto max-w-[1200px] py-6" x-data="csSummary" @cs-select.window="select($event.detail)" @keydown.escape.window="selected !== null ? selected = null : (full && toggleFull())">
+    <div class="cs mx-auto max-w-[1200px] py-6" x-data="csSummary" @cs-select.window="select($event.detail)" @keydown.escape.window="selected !== null ? selected = null : (full ? toggleFull() : (hmFull && toggleHmFull()))">
 
         {{-- Encabezado --}}
         <div class="cs-head">
@@ -267,7 +275,7 @@
         </div>
 
         {{-- Mapa de calor --}}
-        <div class="cs-card">
+        <div class="cs-card" :class="hmFull ? 'cs-hm-full' : ''">
             <div class="cs-section">
                 <span class="cs-section-title">Mapa de calor: personas × indicadores</span>
                 @php
@@ -292,12 +300,15 @@
                         ->map(fn ($r) => $r['row']['node']->id)
                         ->values();
                 @endphp
-                @if($hmClosable->isNotEmpty())
-                    <div class="cs-tree-actions">
+                <div class="cs-tree-actions">
+                    @if($hmClosable->isNotEmpty())
                         <button type="button" class="cs-link-btn" @click="hmClosed = []">Abrir todo</button>
                         <button type="button" class="cs-link-btn" @click="hmClosed = @js($hmClosable)" title="Deja ver solo el primer nivel debajo (en dirección: las regiones)">Cerrar todo</button>
-                    </div>
-                @endif
+                    @endif
+                    @unless(empty($summary['columns']))
+                        <button type="button" class="cs-btn" @click="toggleHmFull()" x-text="hmFull ? 'Salir de pantalla completa' : 'Pantalla completa'">Pantalla completa</button>
+                    @endunless
+                </div>
             </div>
             @if(empty($summary['columns']))
                 <div class="cs-notice">
@@ -476,6 +487,14 @@
                     this.full = ! this.full;
                     document.body.style.overflow = this.full ? 'hidden' : '';
                     this.recenter();
+                },
+
+                // Mapa de calor en pantalla completa (Esc también sale)
+                hmFull: false,
+
+                toggleHmFull() {
+                    this.hmFull = ! this.hmFull;
+                    document.body.style.overflow = this.hmFull ? 'hidden' : '';
                 },
 
                 select(id) {

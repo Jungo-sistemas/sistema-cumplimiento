@@ -195,8 +195,10 @@ class CascadeoSubmissionTest extends TestCase
         $admin  = $this->node($this->dir, OrgNode::KIND_REGION, 'Región Administracion', '06-ADMINISTRACION');
         $laredo = $this->node($admin, OrgNode::KIND_ZONA, 'Zona 58 · Laredo', '06-58');
 
-        // Falta alguien: Vacante. Sin responsable por estructura: el nombre del nodo.
-        $this->assertSame('Vacante', \App\Cascadeo\Services\Scorecard::responsibleName($centro));
+        // Falta alguien: Vacante con su lugar. Sin responsable por estructura: el nombre del nodo.
+        $this->assertSame('Vacante Región Centro', \App\Cascadeo\Services\Scorecard::responsibleName($centro));
+        $this->assertSame('Vacante Zona Apodaca', \App\Cascadeo\Services\Scorecard::responsibleName(
+            $this->node($centro, OrgNode::KIND_ZONA, 'Zona 77 · APODACA', '06-77')));
         $this->assertSame('Región Administracion', \App\Cascadeo\Services\Scorecard::responsibleName($admin));
         $this->assertSame('Zona 58 · Laredo', \App\Cascadeo\Services\Scorecard::responsibleName($laredo));
 

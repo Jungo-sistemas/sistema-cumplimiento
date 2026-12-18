@@ -703,12 +703,25 @@ class Scorecard
 
         // Sin persona asignada ni responsable en el organigrama: el nodo se mide igual y suma hacia
         // arriba. Si por estructura no lleva responsable (Administración, Monclova, Laredo:
-        // cascadeo.sin_responsable) se nombra el nodo; si falta alguien (Centro), "Vacante".
+        // cascadeo.sin_responsable) se nombra el nodo; si falta alguien, "Vacante" con su lugar
+        // ("Vacante Región Centro", 10 dic 2026).
         return match (true) {
             $names->isNotEmpty()                                                       => $names->join(', '),
             (bool) $node->responsible                                                  => $node->responsible,
             in_array($node->external_key, config('cascadeo.sin_responsable', []), true) => $node->name,
-            default                                                                    => 'Vacante',
+            default                                                                    => self::vacantName($node),
+        };
+    }
+
+    /** "Vacante Región Centro", "Vacante Zona Monclova"; solo "Vacante" en dirección y supervisores. */
+    private static function vacantName(OrgNode $node): string
+    {
+        $place = self::placeLabel($node);
+
+        return match (true) {
+            $place && $node->kind === OrgNode::KIND_REGION => "Vacante Región {$place}",
+            $place && $node->kind === OrgNode::KIND_ZONA   => "Vacante Zona {$place}",
+            default                                        => 'Vacante',
         };
     }
 
