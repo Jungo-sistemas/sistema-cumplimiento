@@ -95,9 +95,9 @@ class StoreAssetRequest extends FormRequest
                         $groupId = \App\Models\Company::find($companyId)?->group_id ?? $user->group_id;
                         $query->where('group_id', $groupId);
                     } elseif ($user->hasMultipleCompanies()) {
-                        $query->where('company_id', $companyId);
+                        \App\Models\User::whereInCompany($query, $companyId);
                     } else {
-                        $query->where('company_id', $user->company_id);
+                        \App\Models\User::whereInCompany($query, (int) $user->company_id);
                     }
                 }),
             ],

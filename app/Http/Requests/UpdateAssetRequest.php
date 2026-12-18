@@ -93,11 +93,12 @@ class UpdateAssetRequest extends FormRequest
                             $q->where('group_id', $groupId);
                         });
                     } elseif ($user->hasMultipleCompanies()) {
-                        // Usuario con varias empresas: solo usuarios de la empresa específica del activo
-                        $query->where('company_id', $companyId);
+                        // Usuario con varias empresas: usuarios de la empresa del activo (también por
+                        // user_companies) o el responsable que ya tiene
+                        \App\Models\User::whereInCompany($query, (int) $companyId, [$this->route('asset')?->responsible_user_id]);
                     } else {
-                        // Operativo: solo usuarios de su empresa
-                        $query->where('company_id', $user->company_id);
+                        // Operativo: usuarios de su empresa (también por user_companies) o el responsable que ya tiene
+                        \App\Models\User::whereInCompany($query, (int) $user->company_id, [$this->route('asset')?->responsible_user_id]);
                     }
                 }),
             ],
