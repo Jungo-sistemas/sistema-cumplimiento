@@ -272,11 +272,12 @@ class User extends Authenticatable
      * A quién puede elegir este usuario como responsable en Cumplimiento Regulatorio (activos,
      * requerimientos y tareas) de una empresa.
      *
-     * Con alcance de grupo o global: cualquiera del grupo de la empresa que pueda entrar a ella y al
-     * módulo, con las mismas reglas que se revisan al abrir las pantallas. Así una empresa nueva,
-     * sin usuarios propios, puede tener de responsable a alguien de otra empresa del grupo, y no
-     * aparece quien después recibiría un 403 (otra empresa) o no podría entrar (solo Procesos,
-     * auditor, sin Regulatorio).
+     * Con alcance de grupo o global: quienes tienen la empresa (la suya o una de sus varias empresas)
+     * y pueden entrar a ella y al módulo, con las mismas reglas que se revisan al abrir las pantallas.
+     * Así una empresa nueva, sin usuarios propios, puede tener de responsable a alguien de otra
+     * empresa del grupo a quien se le agregó esa empresa, y no aparece quien después recibiría un
+     * 403 o no podría entrar (solo Procesos, auditor, sin Regulatorio). Los de alcance de grupo sin
+     * esa empresa no salen: verían todas las empresas y llenarían la lista (dic 2026).
      *
      * Con alcance de empresa o de varias empresas: los usuarios de esa empresa (la suya o una de sus
      * varias empresas), sin otro filtro, como siempre; es lo que validan StoreAssetRequest y
@@ -295,7 +296,7 @@ class User extends Authenticatable
             $responsibles = static::query()
                 ->where('group_id', $company->group_id)
                 ->where(fn ($q) => $q->whereNull('module_access')->orWhereIn('module_access', ['all', 'cumplimiento']))
-                ->where(fn ($q) => $q->whereIn('scope_level', ['group', 'global'])->orWhere(fn ($w) => $w->inCompany($company->id)))
+                ->inCompany($company->id)
                 ->with(['role', 'companies'])
                 ->orderBy('name')
                 ->get()
