@@ -204,11 +204,12 @@ class ProcedureActivityReader
     /**
      * Renglones del documento sin encabezados ni pies de página: lo que se repite arriba o abajo
      * en la mitad de las páginas o más (con los números cambiados por "#", por "Página 3 de 17").
+     * También la usa LegacyProcedureReader, el lector de los procedimientos heredados (REG-).
      *
      * @param  string[]  $pages
      * @return string[]
      */
-    private static function cleanLines(array $pages): array
+    public static function cleanLines(array $pages): array
     {
         // mb_scrub cambia por "?" los bytes que no son UTF-8 válido (los deja así alguna fuente del PDF):
         // con ellos, las expresiones con /u regresan false y el lector se rompía.
