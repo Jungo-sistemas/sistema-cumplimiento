@@ -21,14 +21,17 @@ namespace App\Services;
  */
 class LegacyProcedureReader
 {
-    /** Encabezado de la sección: "I. Actividades:" (a veces sin espacio o sin dos puntos). */
-    private const SECTION = '/^I\s*\.\s*Actividades\s*:?$/iu';
+    /** Encabezado de la sección: "I. Actividades:", "Actividades :" o "1) Actividades:". */
+    private const SECTION = '/^(?:[IVX]+\s*\.\s*|\d\)\s*)?Actividades\s*:?$/iu';
 
-    /** Tema: "a)Compulsa" o "a) Compulsa". */
-    private const TOPIC = '/^([a-z])\)\s*(\S.*)$/u';
+    /** Tema: "a)Compulsa", "a) Compulsa" o "A) Compulsa". */
+    private const TOPIC = '/^([a-zA-Z])\)\s*(\S.*)$/u';
 
-    /** Punto: "1.El Jefe…" o "1. El Jefe…" (empieza con mayúscula o comillas). */
-    private const POINT = '/^(\d{1,2})\.\s*(?=[\p{Lu}“"¿¡])(.*)$/u';
+    /**
+     * Punto: "1.El Jefe…", "1. El Jefe…", "1.- El Jefe…", "1) El Jefe…", "1 El Jefe…" o "1. 1. El Jefe…"
+     * (Word repitió el número); empieza con mayúscula o comillas.
+     */
+    private const POINT = '/^(\d{1,2})(\.\s+\1\.|\.-|-\.|\.|\)|\s)\s*(?=[\p{Lu}“"¿¡])(.*)$/u';
 
     /** Subpunto: "1.1Para dar…", "1.1 Para dar…" o "1.1. Para dar…". */
     private const SUB_POINT = '/^(\d{1,2})\.(\d{1,2})\.?\s*(?=[\p{Lu}“"¿¡])(.*)$/u';
@@ -60,10 +63,17 @@ class LegacyProcedureReader
                 continue;
             }
 
-            // Tema: una letra posterior a la del tema en curso y un renglón que parece título, no un inciso
-            // de un punto. Puede saltarse una letra: un tema sin puntos (solo una lista a), b)…) no se reconoce.
-            if (preg_match(self::TOPIC, $line, $m) && $m[1] > ($topic['letra'] ?? '') && self::isTopicAt($lines, $i)) {
-                $topic = ['letra' => $m[1], 'titulo' => $m[1] . ') ' . trim($m[2]), 'ncm' => preg_match(self::NCM, $m[2]) === 1];
+            // El encabezado "I. Actividades:" a veces queda después del tema a): no es parte de su título.
+            if (preg_match(self::SECTION, $line)) {
+                continue;
+            }
+
+            // Tema: un renglón que parece título, no un inciso de un punto (topicAt), con una letra posterior a
+            // la del tema en curso. Una letra repetida o fuera de orden (el documento trae "g)", "m)", "h)" o
+            // dos "b)") también vale si su primer punto es el "1.".
+            if (preg_match(self::TOPIC, $line, $m) && ($start = self::topicAt($lines, $i))
+                && ($start['letra'] > ($topic['letra'] ?? '') || $start['primero'] === 1)) {
+                $topic = $start + ['titulo' => $m[1] . ') ' . trim($m[2]), 'ncm' => preg_match(self::NCM, $m[2]) === 1];
                 $current = null;
                 $titleOpen = true;
 
@@ -75,7 +85,7 @@ class LegacyProcedureReader
 
             // Título del tema en dos renglones ("…a clientes" / "externos."): el segundo es corto, a
             // diferencia del párrafo de introducción que algunos temas traen antes de su punto 1.
-            if ($titleOpen && mb_strlen($line) <= 40 && ! preg_match(self::POINT, $line)) {
+            if ($titleOpen && mb_strlen($line) <= 40 && ! self::point($line)) {
                 $topic['titulo'] .= ' ' . $line;
                 $topic['ncm'] = $topic['ncm'] || preg_match(self::NCM, $line) === 1;
                 $titleOpen = false;
@@ -92,11 +102,13 @@ class LegacyProcedureReader
                 continue;
             }
 
-            // Punto del tema, con el número que sigue (1, 2, 3…). Así un renglón cortado que empieza
-            // con un número ("2.5 millones…") no se toma por un punto nuevo.
-            $next = $current === null ? 1 : (int) $points[$current]['numero'] + 1;
-            if (preg_match(self::POINT, $line, $m) && (int) $m[1] === $next) {
-                $points[] = ['tema' => $topic, 'numero' => $m[1], 'texto' => trim($m[2]), 'subpuntos' => []];
+            // Punto del tema, con el número que sigue (1, 2, 3…) y el estilo de su primer punto ("1.", "1)"
+            // o "1"). Así un renglón cortado que empieza con un número ("2.5 millones…") o un inciso "2)"
+            // dentro de un punto no se toman por un punto nuevo.
+            $next = $current === null ? $topic['primero'] : (int) $points[$current]['numero'] + 1;
+            $point = self::point($line);
+            if ($point && $point['numero'] === $next && $point['estilo'] === $topic['estilo']) {
+                $points[] = ['tema' => $topic, 'numero' => (string) $point['numero'], 'texto' => $point['texto'], 'subpuntos' => []];
                 $current = count($points) - 1;
 
                 continue;
@@ -129,17 +141,18 @@ class LegacyProcedureReader
     private static function sectionLines(array $lines): array
     {
         foreach ($lines as $i => $line) {
-            if (preg_match('/^a\)/u', $line) && self::isTopicAt($lines, $i)) {
+            if (preg_match('/^[aA]\)/u', $line) && self::topicAt($lines, $i)) {
                 $section = [];
                 $previous = ''; // el último renglón de texto (sin números de página ni pies)
-                foreach (array_slice($lines, $i) as $rest) {
-                    if (preg_match(self::OTHER_SECTION, $rest)
+                // Si el tema a) viene justo después de "I. Actividades:", el encabezado se queda: topicAt lo
+                // vuelve a mirar en steps().
+                $from = $i > 0 && preg_match(self::SECTION, $lines[$i - 1]) ? $i - 1 : $i;
+                foreach (array_slice($lines, $from) as $rest) {
+                    if ((preg_match(self::OTHER_SECTION, $rest) && ! preg_match(self::SECTION, $rest))
                         || (preg_match(self::END, $rest) && preg_match('/([.)”"]|NCM)$/u', $previous))) {
                         break;
                     }
-                    if (! preg_match(self::SECTION, $rest)) {
-                        $section[] = $rest;
-                    }
+                    $section[] = $rest;
                     if (! self::isNoise($rest)) {
                         $previous = $rest;
                     }
@@ -153,32 +166,59 @@ class LegacyProcedureReader
     }
 
     /**
-     * El renglón $i es un tema: un título corto (no termina en punto ni trae "Etiqueta: texto") cuyo
-     * primer punto es el "1.", antes de otro renglón con letra o de otra sección. Así no abren tema los
-     * incisos de un punto ("a)Egresos: El Contador deberá…", "f)Catálogo de conceptos.", una lista
-     * "g)CRE", "h)…") ni la lista de Tópicos con un solo tema ("a)Compulsas" / "IV.Anexos:" / "1.Método…").
+     * El renglón $i es un tema: un título corto (sin ";" ni "Etiqueta: texto") cuyo primer punto es el
+     * "1.", antes de otro renglón con letra o de otra sección. Así no abren tema los incisos de un punto
+     * ("a)Egresos: El Contador deberá…", una lista "g)CRE", "h)…") ni la lista de Tópicos con un solo
+     * tema ("a)Compulsas" / "IV.Anexos:" / "1.Método…"). Regresa la letra, el número de su primer punto
+     * y su estilo (ver point()); null si no es tema.
+     *
+     * Dos casos más: el tema a) justo después de "I. Actividades:" puede empezar en otro número (Word
+     * siguió la numeración de una lista anterior: "4."), y un tema sin puntos ("a) Diagrama de
+     * actividades") vale si el renglón que sigue es el tema de la letra siguiente.
      */
-    private static function isTopicAt(array $lines, int $i): bool
+    private static function topicAt(array $lines, int $i, bool $emptyOk = true): ?array
     {
         if (! preg_match(self::TOPIC, $lines[$i], $m)) {
-            return false;
+            return null;
         }
-        $title = trim($m[2]);
-        if (mb_strlen($title) > 120 || preg_match('/[.;]$/u', $title) || preg_match('/:\s*\S/u', $title)) {
-            return false;
+        $letra = mb_strtolower($m[1]);
+        $title = trim(preg_replace('/\s*:?\s*\bNCM\b$/u', '', trim($m[2]))); // "Reclutamiento: NCM"
+        if (mb_strlen($title) > 120 || preg_match('/;$/u', $title) || preg_match('/:\s*\S/u', $title)) {
+            return null;
         }
 
         // Entre el tema y su punto "1." puede haber un párrafo de introducción.
-        foreach (array_slice($lines, $i + 1, 8) as $next) {
-            if (preg_match(self::POINT, $next, $p)) {
-                return $p[1] === '1';
+        foreach (array_slice($lines, $i + 1, 8, true) as $j => $next) {
+            // Un renglón que empieza con número sin punto ("2 Emisión Kg") solo cuenta si es el "1".
+            if (($point = self::point($next)) && ($point['estilo'] !== ' ' || $point['numero'] === 1)) {
+                $afterHeading = $letra === 'a' && $i > 0 && preg_match(self::SECTION, $lines[$i - 1]);
+
+                return $point['numero'] === 1 || $afterHeading
+                    ? ['letra' => $letra, 'primero' => $point['numero'], 'estilo' => $point['estilo']] : null;
             }
-            if (preg_match(self::TOPIC, $next) || preg_match(self::OTHER_SECTION, $next)) {
-                return false;
+            if (preg_match(self::TOPIC, $next, $t)) {
+                $empty = $emptyOk && mb_strtolower($t[1]) === chr(ord($letra) + 1) && self::topicAt($lines, $j, false);
+
+                return $empty ? ['letra' => $letra, 'primero' => null, 'estilo' => null] : null;
+            }
+            if (preg_match(self::OTHER_SECTION, $next) && ! preg_match(self::SECTION, $next)) {
+                return null;
             }
         }
 
-        return false;
+        return null;
+    }
+
+    /** Un renglón que abre un punto: su número, su estilo ("." también para "1.-", ")" o " ") y su texto. */
+    private static function point(string $line): ?array
+    {
+        if (! preg_match(self::POINT, $line, $m)) {
+            return null;
+        }
+
+        $estilo = trim($m[2]) === '' ? ' ' : ($m[2] === ')' ? ')' : '.');
+
+        return ['numero' => (int) $m[1], 'estilo' => $estilo, 'texto' => trim($m[3])];
     }
 
     /**
