@@ -412,6 +412,29 @@ class AuditorViewTest extends TestCase
         $this->assertTrue(str_contains($html, 'x-text="a.parte_de"'), 'La ventana de criterios muestra de qué paso es parte');
     }
 
+    public function test_los_puntos_de_un_procedimiento_heredado_se_leen_del_pdf(): void
+    {
+        // Un REG no trae "Paso N.": temas a), b) y puntos 1., 2. El \) es el paréntesis dentro del PDF.
+        Storage::disk('private')->put('procesos/reg-tst-300.pdf', self::pdf([[
+            'I. Actividades:',
+            'a\) Compulsa',
+            '1.El Jefe Administrativo propondra la cartera a compulsar. NCM',
+            '2.El Auxiliar enviara las compulsas al cliente.',
+            'b\) Depuracion de saldos',
+            '1.El Auxiliar aplicara los saldos menores.',
+        ]]));
+        $this->version('procesos/reg-tst-300.pdf', 'REG-TST-300.pdf');
+        $audit = $this->audit();
+
+        $items = $this->openChecklist($audit);
+
+        $this->assertSame(['a.1', 'a.2', 'b.1'], $items->slice(1)->map(fn ($item) => $item->activity['numero'])->values()->all());
+        $this->assertSame('El Jefe Administrativo propondra la cartera a compulsar. NCM', $items[1]->text);
+        $this->assertSame('a) Compulsa', $items[1]->activity['parte_de']);
+        $this->assertTrue($items[1]->activity['ncm']);
+        $this->assertSame('Paso b.1. El Auxiliar aplicara los saldos menores.', $items[3]->label());
+    }
+
     public function test_ver_procedimiento_completo_abre_directo_el_documento(): void
     {
         Storage::disk('private')->put('procesos/p-alc-300.pdf', self::pdf([['Paso 1. Recepcion', 'Responsable: Jefe de patio']]));
