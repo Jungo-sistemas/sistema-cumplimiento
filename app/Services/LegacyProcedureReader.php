@@ -22,7 +22,7 @@ namespace App\Services;
 class LegacyProcedureReader
 {
     /** Encabezado de la sección: "I. Actividades:", "Actividades :" o "1) Actividades:". */
-    private const SECTION = '/^(?:[IVX]+\s*\.\s*|\d\)\s*)?Actividades\s*:?$/iu';
+    private const SECTION = '/^(?:(?:[IVX]+\s*\.\s*|\d\)\s*)(?i:Actividades)\s*:?|Actividades\s*:)$/u';
 
     /** Tema: "a)Compulsa", "a) Compulsa" o "A) Compulsa". */
     private const TOPIC = '/^([a-zA-Z])\)\s*(\S.*)$/u';
@@ -63,16 +63,15 @@ class LegacyProcedureReader
                 continue;
             }
 
-            // El encabezado "I. Actividades:" a veces queda después del tema a): no es parte de su título.
+            // El PDF a veces pone el encabezado "I. Actividades:" después del tema a) o a media frase: se salta.
             if (preg_match(self::SECTION, $line)) {
                 continue;
             }
 
-            // Tema: un renglón que parece título, no un inciso de un punto (topicAt), con una letra posterior a
-            // la del tema en curso. Una letra repetida o fuera de orden (el documento trae "g)", "m)", "h)" o
-            // dos "b)") también vale si su primer punto es el "1.".
-            if (preg_match(self::TOPIC, $line, $m) && ($start = self::topicAt($lines, $i))
-                && ($start['letra'] > ($topic['letra'] ?? '') || $start['primero'] === 1)) {
+            // Tema: una letra posterior a la del tema en curso y un renglón que parece título, no un inciso
+            // de un punto. Puede saltarse una letra: un tema sin puntos (solo una lista a), b)…) no se reconoce.
+            if (preg_match(self::TOPIC, $line, $m) && mb_strtolower($m[1]) > ($topic['letra'] ?? '')
+                && ($start = self::topicAt($lines, $i, $topic['letra'] ?? ''))) {
                 $topic = $start + ['titulo' => $m[1] . ') ' . trim($m[2]), 'ncm' => preg_match(self::NCM, $m[2]) === 1];
                 $current = null;
                 $titleOpen = true;
@@ -169,44 +168,57 @@ class LegacyProcedureReader
      * El renglón $i es un tema: un título corto (sin ";" ni "Etiqueta: texto") cuyo primer punto es el
      * "1.", antes de otro renglón con letra o de otra sección. Así no abren tema los incisos de un punto
      * ("a)Egresos: El Contador deberá…", una lista "g)CRE", "h)…") ni la lista de Tópicos con un solo
-     * tema ("a)Compulsas" / "IV.Anexos:" / "1.Método…"). Regresa la letra, el número de su primer punto
-     * y su estilo (ver point()); null si no es tema.
+     * tema ("a)Compulsas" / "IV.Anexos:" / "1.Método…"). Un título con punto final ("a) Junta de
+     * Apertura.") solo vale con la letra que sigue a $previous (la del tema en curso): un inciso
+     * "f)Catálogo de conceptos." salta letras. Regresa la letra, el número de su primer punto y su estilo
+     * (ver point()); null si no es tema.
      *
      * Dos casos más: el tema a) justo después de "I. Actividades:" puede empezar en otro número (Word
      * siguió la numeración de una lista anterior: "4."), y un tema sin puntos ("a) Diagrama de
      * actividades") vale si el renglón que sigue es el tema de la letra siguiente.
      */
-    private static function topicAt(array $lines, int $i, bool $emptyOk = true): ?array
+    private static function topicAt(array $lines, int $i, string $previous = '', bool $emptyOk = true): ?array
     {
         if (! preg_match(self::TOPIC, $lines[$i], $m)) {
             return null;
         }
         $letra = mb_strtolower($m[1]);
         $title = trim(preg_replace('/\s*:?\s*\bNCM\b$/u', '', trim($m[2]))); // "Reclutamiento: NCM"
-        if (mb_strlen($title) > 120 || preg_match('/;$/u', $title) || preg_match('/:\s*\S/u', $title)) {
+        $nextLetter = $previous === '' ? 'a' : chr(ord($previous) + 1);
+        if (mb_strlen($title) > 120 || preg_match('/;$/u', $title) || preg_match('/:\s*\S/u', $title)
+            || (preg_match('/\.$/u', $title) && $letra !== $nextLetter)) {
             return null;
         }
 
-        // Entre el tema y su punto "1." puede haber un párrafo de introducción.
+        // Entre el tema y su punto "1." puede haber un párrafo de introducción. Un renglón con número sin
+        // punto ("1 Uniforme…") solo cuenta si es el "1" y si no le sigue un "1." o "1)".
+        $bare = null;
         foreach (array_slice($lines, $i + 1, 8, true) as $j => $next) {
-            // Un renglón que empieza con número sin punto ("2 Emisión Kg") solo cuenta si es el "1".
-            if (($point = self::point($next)) && ($point['estilo'] !== ' ' || $point['numero'] === 1)) {
+            if ($point = self::point($next)) {
+                if ($point['estilo'] === ' ') {
+                    $bare ??= $point['numero'] === 1 ? $point : null;
+
+                    continue;
+                }
+                if ($bare && $point['numero'] !== 1) {
+                    break;
+                }
                 $afterHeading = $letra === 'a' && $i > 0 && preg_match(self::SECTION, $lines[$i - 1]);
 
                 return $point['numero'] === 1 || $afterHeading
                     ? ['letra' => $letra, 'primero' => $point['numero'], 'estilo' => $point['estilo']] : null;
             }
-            if (preg_match(self::TOPIC, $next, $t)) {
-                $empty = $emptyOk && mb_strtolower($t[1]) === chr(ord($letra) + 1) && self::topicAt($lines, $j, false);
+            if (preg_match(self::TOPIC, $next, $t) && ! $bare) {
+                $empty = $emptyOk && mb_strtolower($t[1]) === chr(ord($letra) + 1) && self::topicAt($lines, $j, $letra, false);
 
                 return $empty ? ['letra' => $letra, 'primero' => null, 'estilo' => null] : null;
             }
-            if (preg_match(self::OTHER_SECTION, $next) && ! preg_match(self::SECTION, $next)) {
-                return null;
+            if (preg_match(self::TOPIC, $next) || (preg_match(self::OTHER_SECTION, $next) && ! preg_match(self::SECTION, $next))) {
+                break;
             }
         }
 
-        return null;
+        return $bare ? ['letra' => $letra, 'primero' => 1, 'estilo' => ' '] : null;
     }
 
     /** Un renglón que abre un punto: su número, su estilo ("." también para "1.-", ")" o " ") y su texto. */
