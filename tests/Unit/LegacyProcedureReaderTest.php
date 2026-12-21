@@ -94,6 +94,65 @@ class LegacyProcedureReaderTest extends TestCase
         $this->assertSame(['c) Actividades mensuales', 'Bancos. Realizar las conciliaciones bancarias.'], [$steps[3]['parte_de'], $steps[3]['titulo']]);
     }
 
+    public function test_un_solo_tema_no_se_confunde_con_la_lista_de_topicos(): void
+    {
+        $steps = LegacyProcedureReader::steps(["II.Tópicos:\na)Compulsas\nIV.Anexos:\n1.Método de selección\n"
+            . "I. Actividades:\na)Compulsas\n1.El Jefe propondrá la cartera.\n2.El Auxiliar enviará las compulsas.",
+        ]);
+
+        $this->assertSame(['a.1', 'a.2'], array_column($steps, 'numero'));
+        $this->assertSame('El Jefe propondrá la cartera.', $steps[0]['titulo']);
+    }
+
+    public function test_en_un_documento_corto_el_tema_al_inicio_de_pagina_no_es_encabezado(): void
+    {
+        // 4 páginas: con 2 repeticiones ya parece encabezado. Cada tema sale en Tópicos y al abrir una página.
+        $steps = LegacyProcedureReader::steps([
+            "DOCUMENTO CONFIDENCIAL 1\nREG-TST-001",
+            "DOCUMENTO CONFIDENCIAL 2\nII.Tópicos:\na)Compulsas\nb)Depuración de saldos\nIII.Indicadores:\n1.Cartera compulsada",
+            "DOCUMENTO CONFIDENCIAL 3\na)Compulsas\n1.El Jefe propondrá la cartera.",
+            "DOCUMENTO CONFIDENCIAL 4\nb)Depuración de saldos\n1.El Auxiliar aplicará los saldos menores.",
+        ]);
+
+        $this->assertSame(['a.1', 'b.1'], array_column($steps, 'numero'));
+        $this->assertSame('b) Depuración de saldos', $steps[1]['parte_de']);
+    }
+
+    public function test_la_seccion_termina_en_su_anexo_o_en_otra_seccion_no_en_un_anexo_citado(): void
+    {
+        $steps = LegacyProcedureReader::steps(["a)Compulsas\n"
+            . "1.El Auxiliar registrará las respuestas en el\n"
+            . "Anexo 2: “Control de compulsas” y las archivará.\n"
+            . "2.El Jefe revisará el resultado.\n"
+            . "II.Indicadores:\nCartera compulsada al 100%",
+        ]);
+
+        // El "Anexo 2:" cortado a media frase es parte del punto 1; "II.Indicadores:" ya no es del punto 2.
+        $this->assertSame(['a.1', 'a.2'], array_column($steps, 'numero'));
+        $this->assertSame('El Auxiliar registrará las respuestas en el Anexo 2: “Control de compulsas” y las archivará.', $steps[0]['titulo']);
+        $this->assertSame('El Jefe revisará el resultado.', $steps[1]['titulo']);
+    }
+
+    public function test_titulo_de_tema_en_dos_renglones_y_ncm_en_mayusculas_o_en_el_ultimo_subpunto(): void
+    {
+        $steps = LegacyProcedureReader::steps(["a)Agencia de Seguridad, Energía y Ambiente\n"
+            . "(ASEA) NCM\n"
+            . "1.El Gerente presentará el informe anual.\n"
+            . "b)Permisos\n"
+            . "1.El Gerente tramitará los permisos ante la\nASEA, SEMARNAT. NCM\n"
+            . "2.El Auxiliar enviará las compulsas.\n2.1Si no contesta, llamará.\n2.2Guardará las respuestas. NCM\n"
+            . "3.El Auxiliar archivará los acuses.",
+        ]);
+
+        $this->assertSame('a) Agencia de Seguridad, Energía y Ambiente (ASEA) NCM', $steps[0]['parte_de']);
+        $this->assertTrue($steps[0]['ncm']);
+        // El renglón en mayúsculas con NCM es texto del punto, no el pie de la página.
+        $this->assertSame('El Gerente tramitará los permisos ante la ASEA, SEMARNAT. NCM', $steps[1]['titulo']);
+        $this->assertTrue($steps[1]['ncm']);
+        // El NCM del último subpunto marca a su punto; el punto 3 no lo trae.
+        $this->assertSame([true, false], [$steps[2]['ncm'], $steps[3]['ncm']]);
+    }
+
     public function test_sin_temas_con_puntos_no_hay_pasos(): void
     {
         // Solo la lista de Tópicos (sin puntos) y un procedimiento P: no es un REG con actividades.

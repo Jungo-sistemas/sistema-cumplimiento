@@ -219,8 +219,10 @@ class ProcedureActivityReader
         )), $pages);
 
         $key = fn ($line) => mb_strtolower(preg_replace('/\d+/u', '#', $line));
-        // Un campo, un título o un punto nunca se quitan, aunque se repitan.
-        $protected = fn ($line) => self::fieldOf($line) !== null || preg_match('/^Paso\s+\d/iu', $line) || preg_match(self::POINT, $line);
+        // Un campo, un título o un punto nunca se quitan, aunque se repitan. Tampoco un tema "a)" de los REG:
+        // en un documento corto, el de la lista de Tópicos y el que abre una página parecerían un encabezado.
+        $protected = fn ($line) => self::fieldOf($line) !== null || preg_match('/^Paso\s+\d/iu', $line) || preg_match(self::POINT, $line)
+            || preg_match('/^[a-z]\)\s*\S/u', $line);
 
         $counts = [];
         foreach ($split as $lines) {

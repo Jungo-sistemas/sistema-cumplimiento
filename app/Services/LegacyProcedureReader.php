@@ -36,6 +36,9 @@ class LegacyProcedureReader
     /** Fin de la sección: el primer anexo ("Anexo 1: “Método de selección”"). */
     private const END = '/^Anexo\s+\d+\s*:/iu';
 
+    /** Encabezado de otra sección del documento: "II.Tópicos:", "III.Indicadores:", "V. Glosario". */
+    private const OTHER_SECTION = '/^(II|III|IV|V|VI|VII|VIII|IX|X)\s*\.\s*\p{Lu}/u';
+
     /** La marca "NCM" que el documento pone al final de un punto o del título de su tema. */
     private const NCM = '/\bNCM\b/u';
 
@@ -50,6 +53,7 @@ class LegacyProcedureReader
         $points = []; // ['tema' => [...], 'numero' => '1', 'texto' => '…', 'subpuntos' => [['numero' => '1.1', 'texto' => '…']]]
         $topic = null; // ['letra' => 'a', 'titulo' => 'a) Compulsa', 'ncm' => bool]
         $current = null; // el punto en curso (índice en $points)
+        $titleOpen = false; // el renglón anterior fue el título del tema: el siguiente puede ser su segunda parte
 
         foreach ($lines as $i => $line) {
             if (self::isNoise($line)) {
@@ -61,12 +65,24 @@ class LegacyProcedureReader
             if (preg_match(self::TOPIC, $line, $m) && $m[1] > ($topic['letra'] ?? '') && self::isTopicAt($lines, $i)) {
                 $topic = ['letra' => $m[1], 'titulo' => $m[1] . ') ' . trim($m[2]), 'ncm' => preg_match(self::NCM, $m[2]) === 1];
                 $current = null;
+                $titleOpen = true;
 
                 continue;
             }
             if (! $topic) {
                 continue;
             }
+
+            // Título del tema en dos renglones ("…a clientes" / "externos."): el segundo es corto, a
+            // diferencia del párrafo de introducción que algunos temas traen antes de su punto 1.
+            if ($titleOpen && mb_strlen($line) <= 40 && ! preg_match(self::POINT, $line)) {
+                $topic['titulo'] .= ' ' . $line;
+                $topic['ncm'] = $topic['ncm'] || preg_match(self::NCM, $line) === 1;
+                $titleOpen = false;
+
+                continue;
+            }
+            $titleOpen = false;
 
             // Subpunto del punto en curso, con el número que sigue ("1.1", "1.2"…).
             if ($current !== null && preg_match(self::SUB_POINT, $line, $m) && $m[1] === $points[$current]['numero']
@@ -101,9 +117,11 @@ class LegacyProcedureReader
     }
 
     /**
-     * Los renglones de la sección de actividades: desde su tema "a)" hasta el primer anexo. El tema se
-     * busca por su punto "1." y no por el encabezado "I. Actividades:", porque a veces el PDF pone el
-     * encabezado después del tema a); y así no se confunde con la lista de Tópicos del inicio.
+     * Los renglones de la sección de actividades: desde su tema "a)" hasta el primer anexo u otra
+     * sección ("II.Indicadores:"). El tema se busca por su punto "1." y no por el encabezado
+     * "I. Actividades:", porque a veces el PDF pone el encabezado después del tema a).
+     * Un "Anexo 2: …" solo cierra la sección si el renglón anterior terminó su frase: si no, es un
+     * punto que cita el anexo y el PDF lo cortó justo ahí ("… lo registrará en el" / "Anexo 2: …").
      *
      * @param  string[]  $lines
      * @return string[]
@@ -113,12 +131,17 @@ class LegacyProcedureReader
         foreach ($lines as $i => $line) {
             if (preg_match('/^a\)/u', $line) && self::isTopicAt($lines, $i)) {
                 $section = [];
+                $previous = ''; // el último renglón de texto (sin números de página ni pies)
                 foreach (array_slice($lines, $i) as $rest) {
-                    if (preg_match(self::END, $rest)) {
+                    if (preg_match(self::OTHER_SECTION, $rest)
+                        || (preg_match(self::END, $rest) && preg_match('/([.)”"]|NCM)$/u', $previous))) {
                         break;
                     }
                     if (! preg_match(self::SECTION, $rest)) {
                         $section[] = $rest;
+                    }
+                    if (! self::isNoise($rest)) {
+                        $previous = $rest;
                     }
                 }
 
@@ -131,8 +154,9 @@ class LegacyProcedureReader
 
     /**
      * El renglón $i es un tema: un título corto (no termina en punto ni trae "Etiqueta: texto") cuyo
-     * primer punto es el "1.", antes de otro renglón con letra. Así no abren tema los incisos de un
-     * punto: "a)Egresos: El Contador deberá…", "f)Catálogo de conceptos." o una lista "g)CRE", "h)…".
+     * primer punto es el "1.", antes de otro renglón con letra o de otra sección. Así no abren tema los
+     * incisos de un punto ("a)Egresos: El Contador deberá…", "f)Catálogo de conceptos.", una lista
+     * "g)CRE", "h)…") ni la lista de Tópicos con un solo tema ("a)Compulsas" / "IV.Anexos:" / "1.Método…").
      */
     private static function isTopicAt(array $lines, int $i): bool
     {
@@ -149,7 +173,7 @@ class LegacyProcedureReader
             if (preg_match(self::POINT, $next, $p)) {
                 return $p[1] === '1';
             }
-            if (preg_match(self::TOPIC, $next)) {
+            if (preg_match(self::TOPIC, $next) || preg_match(self::OTHER_SECTION, $next)) {
                 return false;
             }
         }
@@ -159,7 +183,8 @@ class LegacyProcedureReader
 
     /**
      * Renglones que el PDF mete entre los puntos y no son del texto: números sueltos (página o
-     * ponderación: "10") y el nombre del documento en mayúsculas al pie ("CIERRE CONTABLE").
+     * ponderación: "10") y el nombre del documento en mayúsculas al pie ("CIERRE CONTABLE"). Un renglón
+     * en mayúsculas que termina en puntuación o trae NCM es texto de un punto ("ASEA, SEMARNAT. NCM").
      */
     private static function isNoise(string $line): bool
     {
@@ -168,7 +193,8 @@ class LegacyProcedureReader
         }
 
         return ! preg_match('/\p{Ll}/u', $line) && preg_match_all('/\p{Lu}{2,}/u', $line) >= 2
-            && ! preg_match('/^(\d|[a-z]\))/u', $line);
+            && ! preg_match('/^(\d|[a-z]\))/u', $line)
+            && ! preg_match('/[.,;:)]$/u', $line) && ! preg_match(self::NCM, $line);
     }
 
     /** Los puntos leídos, como pasos del checklist. */
@@ -189,7 +215,9 @@ class LegacyProcedureReader
                 continue;
             }
 
+            // El NCM al final del bloque queda en el último subpunto: también marca al punto.
             $como = array_map(fn ($sub) => "{$sub['numero']} {$sub['texto']}", $point['subpuntos']);
+            $ncm = $ncm || preg_match(self::NCM, implode(' ', $como)) === 1;
             $steps[] = self::step("{$letra}.{$point['numero']}", $point['texto'], $como, $point['tema']['titulo'], $ncm);
         }
 
