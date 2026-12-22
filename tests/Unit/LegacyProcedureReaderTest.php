@@ -159,4 +159,107 @@ class LegacyProcedureReaderTest extends TestCase
         $this->assertSame([], LegacyProcedureReader::steps(["II.Tópicos:\na)Compulsas\nb)Depuración\nIII.Indicadores:\n1.Cartera compulsada"]));
         $this->assertSame([], LegacyProcedureReader::steps(["Paso 1. Recepción\nResponsable: Jefe de patio\nQué: Recibe el carro."]));
     }
+
+    public function test_temas_con_punto_final_en_mayuscula_o_con_ncm_tras_dos_puntos(): void
+    {
+        $steps = LegacyProcedureReader::steps(["Actividades :\n"
+            . "A) Programa de visita mensual.\n"
+            . "1. El Director actualizará la lista de clientes.\n"
+            . "b) Reclutamiento de operadores: NCM\n"
+            . "1. El Auxiliar generará el flujo de vacantes.",
+        ]);
+
+        $this->assertSame(['a.1', 'b.1'], array_column($steps, 'numero'));
+        $this->assertSame(['A) Programa de visita mensual.', 'b) Reclutamiento de operadores: NCM'], array_column($steps, 'parte_de'));
+        $this->assertSame([false, true], array_column($steps, 'ncm'));
+    }
+
+    public function test_puntos_numerados_con_parentesis_guion_numero_repetido_o_sin_punto(): void
+    {
+        $steps = LegacyProcedureReader::steps(["I. Actividades:\n"
+            . "a) Generales\n"
+            . "1) Auditoría documental: revisa la cartera activa.\n"
+            . "2) Cartera legal: revisa la cartera vencida.\n"
+            . "b) Cierre de operación\n"
+            . "1.- Limpieza de vehículos: los operadores limpiarán sus carros.\n"
+            . "2-. Carga a la corriente: conectarán los vagones.\n"
+            . "c) Niveles de inventario\n"
+            . "1. 1. El Gerente revisará cada mes:\n"
+            . "2) Las piezas de mayor consumo.\n"
+            . "2. El Director autorizará el inventario.\n"
+            . "d) Junta de apertura\n"
+            . "El Coordinador reunirá a su personal para revisar:\n"
+            . "1 Uniforme del personal: camisa con logo.\n"
+            . "2 Asistencia del personal: de acuerdo con la fase.",
+        ]);
+
+        $this->assertSame(['a.1', 'a.2', 'b.1', 'b.2', 'c.1', 'c.2', 'd.1', 'd.2'], array_column($steps, 'numero'));
+        $this->assertSame('Carga a la corriente: conectarán los vagones.', $steps[3]['titulo']);
+        // El estilo lo pone el primer punto del tema: en un tema con "1." el "2)" es un inciso del punto.
+        $this->assertSame('El Gerente revisará cada mes: 2) Las piezas de mayor consumo.', $steps[4]['titulo']);
+        $this->assertSame('Uniforme del personal: camisa con logo.', $steps[6]['titulo']);
+    }
+
+    public function test_tema_sin_puntos_y_tema_a_que_sigue_otra_numeracion(): void
+    {
+        // Un tema a) sin puntos (un diagrama): la sección empieza igual y el tema b) se lee.
+        $steps = LegacyProcedureReader::steps(["II. Tópicos:\na) Diagrama de actividades\nb) Generales\nIII. Indicadores:\n1. Notas emitidas\n"
+            . "I. Actividades:\na) Diagrama de actividades\nREGLAMENTO PARA NOTAS DE CREDITO\n"
+            . "b) Generales\n1. El encargado elaborará la nota de crédito.",
+        ]);
+        $this->assertSame(['b.1'], array_column($steps, 'numero'));
+        $this->assertSame('b) Generales', $steps[0]['parte_de']);
+
+        // Word siguió la numeración de una lista anterior: el tema a) empieza en "4.".
+        $actividades = "a) Propuesta y seguimiento\n4. Planeación del proyecto\n4.1 Cada verificador será notificado.\n"
+            . "4.2 El Jefe publicará el avance.\nb) Informes\n1. El Jefe enviará el informe mensual.";
+        $steps = LegacyProcedureReader::steps(["I. Actividades:\n" . $actividades]);
+        $this->assertSame(['a.4.1', 'a.4.2', 'b.1'], array_column($steps, 'numero'));
+        // Solo justo después del encabezado: si no, un "a)" con "4." no abre la sección.
+        $this->assertSame([], LegacyProcedureReader::steps([$actividades]));
+    }
+
+    public function test_una_lista_dentro_de_un_punto_no_abre_tema_aunque_traiga_numeros_o_punto_final(): void
+    {
+        $steps = LegacyProcedureReader::steps(["I. Actividades:\n"
+            . "a) Compulsa\n1. El Jefe revisará:\nf) Catálogo de conceptos.\n1. Las cuentas de balance.\n2. El Jefe enviará el correo.\n"
+            . "b) Depuración\n1. El Contador revisará lo siguiente:\na) Ingresos\n1. Facturas emitidas.\n"
+            . "2. El Contador cerrará el mes.",
+        ]);
+
+        // "f)" salta letras con punto final y "a)" va antes del tema en curso: los dos son parte del punto.
+        $this->assertSame(['a.1', 'a.2', 'b.1', 'b.2'], array_column($steps, 'numero'));
+        $this->assertSame('El Jefe revisará: f) Catálogo de conceptos. 1. Las cuentas de balance.', $steps[0]['titulo']);
+        $this->assertSame('El Contador cerrará el mes.', $steps[3]['titulo']);
+    }
+
+    public function test_tema_en_mayuscula_al_inicio_de_pagina_en_un_documento_corto(): void
+    {
+        // 3 páginas: el tema que abre una página y también sale en Tópicos no se quita como encabezado.
+        $steps = LegacyProcedureReader::steps([
+            "Objetivo: ordenar las visitas.\nI. Actividades:",
+            "A) Programa de visita\n1) El Director actualizará la lista.\n2) El Director enviará la lista.",
+            "II. Tópicos:\nA) Programa de visita\nIII. Indicadores:\n1. Visitas",
+        ]);
+
+        $this->assertSame(['a.1', 'a.2'], array_column($steps, 'numero'));
+    }
+
+    public function test_la_palabra_actividades_en_un_renglon_cortado_se_queda_en_el_punto(): void
+    {
+        $steps = LegacyProcedureReader::steps(["a) Compulsa\n1. El Jefe revisará el diagrama de\nactividades\ny lo firmará."]);
+
+        $this->assertSame('El Jefe revisará el diagrama de actividades y lo firmará.', $steps[0]['titulo']);
+    }
+
+    public function test_un_renglon_con_numero_sin_punto_no_le_gana_al_punto_1(): void
+    {
+        $steps = LegacyProcedureReader::steps(["I. Actividades:\n"
+            . "a) Compulsa\nCada mes, cuando el cierre termine y el auditor lo apruebe:\n1 Vez concluido, el Jefe revisa\n"
+            . "1. El Jefe enviará el correo.\n2. El Contador cierra.",
+        ]);
+
+        $this->assertSame(['a.1', 'a.2'], array_column($steps, 'numero'));
+        $this->assertSame('El Contador cierra.', $steps[1]['titulo']);
+    }
 }
