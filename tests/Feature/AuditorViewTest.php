@@ -167,6 +167,27 @@ class AuditorViewTest extends TestCase
         }
     }
 
+    public function test_en_tablet_vertical_cada_auditoria_es_una_tarjeta(): void
+    {
+        $this->audit(['started_at' => null]);
+        $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now(), 'result' => '80 / 100', 'score' => 80]);
+        // audits:complete acepta texto libre: un "0" también es calificación y debe verse en la tarjeta.
+        $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now(), 'result' => '0', 'score' => 0]);
+
+        // Debajo de 1024 px (lg) se esconden los encabezados y cada renglón acomoda sus datos y sus botones hacia abajo.
+        $html = $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/<thead class="hidden [^"]*lg:table-header-group">/', $html), 'Los encabezados deben esconderse debajo de lg.');
+        $this->assertSame(1, preg_match_all('/<tr class="flex flex-wrap [^"]*lg:table-row /', $html), 'La auditoría debe verse como tarjeta debajo de lg.');
+        $this->assertStringContainsString('Persona auditada:</span> Ana Torres, Luis Ramos', $html);
+        // Sin calificación todavía: la tarjeta no muestra "Calificación: —" (la tabla sí).
+        $this->assertSame(1, substr_count($html, '<td class="hidden lg:table-cell text-gray-700'));
+
+        $finalizadas = $this->actingAs($this->auditor)->get(route('auditorias.audits.index', ['tab' => 'finalizadas']))->assertOk()->getContent();
+        $this->assertStringContainsString('Calificación:</span> 80 / 100', $finalizadas);
+        $this->assertStringContainsString('Calificación:</span> 0</td>', $finalizadas);
+        $this->assertStringNotContainsString('<td class="hidden lg:table-cell', $finalizadas);
+    }
+
     public function test_el_auditor_entra_a_su_inicio_de_auditorias(): void
     {
         $this->actingAs($this->auditor)->get(route('gestion.home'))->assertRedirect(route('auditorias.home'));
@@ -365,6 +386,55 @@ class AuditorViewTest extends TestCase
             ->assertSee('>Aplica a: carros llenos.<', false);
     }
 
+    public function test_cada_subpaso_es_un_criterio_con_su_paso_en_gris(): void
+    {
+        Storage::disk('private')->put('procesos/p-sol-300.pdf', self::pdf([[
+            'Descripcion del proceso / Actividades',
+            'PASO 1. Difusion en redes', 'Responsable: Marketing',
+            '1.1 Publicacion mensual', 'Responsable: Ejecutivo', 'Que: Publica el calendario.',
+            '1.2 Campanas pagadas', 'Responsable: Ejecutivo', 'Que: Activa las campanas.',
+            'PASO 2. Configuracion de canales', 'Responsable: Marketing', 'Que: Configura cada canal.',
+        ]]));
+        $this->version('procesos/p-sol-300.pdf', 'P-SOL-300.pdf');
+        $audit = $this->audit();
+
+        $items = $this->openChecklist($audit);
+
+        // El PASO 1 no trae campos propios: no es criterio; cada subpaso sí, y recuerda su paso.
+        $this->assertSame(['Publicacion mensual', 'Campanas pagadas', 'Configuracion de canales'], $items->slice(1)->pluck('text')->values()->all());
+        $this->assertSame('Paso 1. Difusion en redes', $items[1]->activity['parte_de']);
+        $this->assertSame('', $items[3]->activity['parte_de']);
+
+        $html = $this->actingAs($this->auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk()->getContent();
+        $this->assertTrue(str_contains($html, 'Paso 1.1. Publicacion mensual'), 'La actividad muestra el número del subpaso');
+        // En la tarjeta de cada subpaso (entre > y <), no solo en los datos de la ventana; el Paso 2 no lo lleva.
+        $this->assertSame(2, substr_count($html, '>Parte de: Paso 1. Difusion en redes<'), 'Cada tarjeta de subpaso dice de qué paso es parte');
+        $this->assertTrue(str_contains($html, 'x-text="a.parte_de"'), 'La ventana de criterios muestra de qué paso es parte');
+    }
+
+    public function test_los_puntos_de_un_procedimiento_heredado_se_leen_del_pdf(): void
+    {
+        // Un REG no trae "Paso N.": temas a), b) y puntos 1., 2. El \) es el paréntesis dentro del PDF.
+        Storage::disk('private')->put('procesos/reg-tst-300.pdf', self::pdf([[
+            'I. Actividades:',
+            'a\) Compulsa',
+            '1.El Jefe Administrativo propondra la cartera a compulsar. NCM',
+            '2.El Auxiliar enviara las compulsas al cliente.',
+            'b\) Depuracion de saldos',
+            '1.El Auxiliar aplicara los saldos menores.',
+        ]]));
+        $this->version('procesos/reg-tst-300.pdf', 'REG-TST-300.pdf');
+        $audit = $this->audit();
+
+        $items = $this->openChecklist($audit);
+
+        $this->assertSame(['a.1', 'a.2', 'b.1'], $items->slice(1)->map(fn ($item) => $item->activity['numero'])->values()->all());
+        $this->assertSame('El Jefe Administrativo propondra la cartera a compulsar. NCM', $items[1]->text);
+        $this->assertSame('a) Compulsa', $items[1]->activity['parte_de']);
+        $this->assertTrue($items[1]->activity['ncm']);
+        $this->assertSame('Paso b.1. El Auxiliar aplicara los saldos menores.', $items[3]->label());
+    }
+
     public function test_ver_procedimiento_completo_abre_directo_el_documento(): void
     {
         Storage::disk('private')->put('procesos/p-alc-300.pdf', self::pdf([['Paso 1. Recepcion', 'Responsable: Jefe de patio']]));
@@ -486,6 +556,21 @@ class AuditorViewTest extends TestCase
         $this->assertSame(0, $fija->files()->count());
     }
 
+    public function test_el_soporte_se_ve_en_otra_pestana(): void
+    {
+        $audit = $this->audit();
+        [$fija] = $this->openChecklist($audit);
+        $subir = fn (UploadedFile $file) => $this->actingAs($this->auditor)
+            ->post(route('auditorias.audits.items.support', [$audit, $fija]), ['file' => $file], ['Accept' => 'application/json'])->assertOk()->json();
+
+        $foto = $subir(UploadedFile::fake()->image('anden.jpg'));
+        $this->actingAs($this->auditor)->get($foto['ver'])->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->actingAs($this->ana)->get($foto['ver'])->assertForbidden();
+        // HEIC y Word no se muestran: solo se descargan.
+        $this->assertNull($subir(UploadedFile::fake()->create('IMG_4021.heic', 10))['ver']);
+        $this->assertNull($subir(UploadedFile::fake()->create('Bitácora.docx', 10))['ver']);
+    }
+
     public function test_los_hallazgos_son_borrador_hasta_finalizar(): void
     {
         $audit = $this->audit();
@@ -555,7 +640,7 @@ class AuditorViewTest extends TestCase
             ->assertSee('0 / 100')
             ->assertSee('No supo dónde consultarlo.')
             ->assertSee('Hay que capacitar al equipo.')
-            ->assertSee('Bitácora sin firma')->assertSee('Crítico')
+            ->assertSee('No cumple - El auditado conoce sus procedimientos')->assertSee('Crítico')
             ->assertSee('2 de 3 asistieron')->assertSee('No asistió');
     }
 
@@ -567,7 +652,7 @@ class AuditorViewTest extends TestCase
 
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['tab' => 'causas']))->assertDontSee('Bitácora sin firma');
 
-        $service->submitRootCause($finding, $this->ana, 'No sabía.', 'Capacitar.');
+        $service->submitRootCause($finding, $this->ana, 'No sabía.', 'Capacitar.', [UploadedFile::fake()->create('analisis.pdf', 10, 'application/pdf')]);
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['tab' => 'causas']))
             ->assertSee('Bitácora sin firma')->assertSee('Revisar causa raíz');
         $this->actingAs($this->auditor)->post(route('auditorias.findings.review', $finding), ['decision' => 'aprobar'])->assertSessionHas('success');
@@ -590,5 +675,24 @@ class AuditorViewTest extends TestCase
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertSee('Hallazgo viejo')->assertSee('Vencido');
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['empresa' => 'Otra']))->assertDontSee('Hallazgo viejo');
         $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['q' => 'ana torres']))->assertSee('Hallazgo viejo');
+    }
+
+    public function test_en_tablet_vertical_cada_hallazgo_es_una_tarjeta(): void
+    {
+        $audit = $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now()]);
+        $service = app(AuditFindingService::class);
+        $service->register($audit, $this->ana, 'Hallazgo viejo', 'Detalle');
+        $service->register($audit, $this->ana, 'Hallazgo sin plazo', 'Detalle')->update(['due_at' => null]);
+        $this->travelTo(Carbon::create(2026, 11, 30, 9, 0));
+
+        // Debajo de 1024 px (lg) se esconden los encabezados y cada hallazgo acomoda sus datos y su botón hacia abajo.
+        $html = $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/<thead class="hidden [^"]*xl:table-header-group">/', $html), 'Los encabezados deben esconderse debajo de xl.');
+        $this->assertSame(2, preg_match_all('/<tr class="flex flex-wrap [^"]*xl:table-row /', $html), 'Cada hallazgo debe verse como tarjeta debajo de xl.');
+        $this->assertStringContainsString('Responsable:</span> Ana Torres', $html);
+        // El vencido sale junto a su plazo; el que no tiene plazo no muestra "Plazo: —" en la tarjeta (la tabla sí).
+        $this->assertStringContainsString('<span class="font-normal text-gray-500 xl:hidden">Plazo de la etapa:</span>', $html);
+        $this->assertStringContainsString('<span class="ml-2 inline-flex rounded-full bg-red-50', $html);
+        $this->assertSame(1, substr_count($html, '<td class="hidden xl:table-cell w-full whitespace-nowrap'));
     }
 }

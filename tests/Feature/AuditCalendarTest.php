@@ -219,4 +219,18 @@ class AuditCalendarTest extends TestCase
             ->assertOk()
             ->assertDontSee('P-ALC-010 ·', false);
     }
+
+    public function test_en_tablet_la_columna_procedimiento_queda_fija_y_por_auditor_cabe(): void
+    {
+        $this->process('P-ALC-010', 'alto', '2026-11-10');
+        $admin = $this->userWithRole('Laura Admin', 'admin');
+
+        $html = $this->actingAs($admin)->get(route('auditorias.calendar'))->assertOk()->getContent();
+        // Los 12 meses se deslizan a lo ancho, pero la columna Procedimiento se queda fija a la izquierda.
+        $this->assertStringContainsString('<th class="sticky left-0 z-10 bg-gray-50', $html);
+        $this->assertSame(1, preg_match_all('/<td class="sticky left-0 z-10 [^"]*">\s*<a [^>]*>P-ALC-010 ·/u', $html), 'La celda del procedimiento debe quedarse fija.');
+        // "Por auditor": debajo de 640 px (sm) cada auditor es una tarjeta con sus números etiquetados.
+        $this->assertMatchesRegularExpression('/<tr class="grid grid-cols-3 [^"]*sm:table-row/', $html);
+        $this->assertStringContainsString('sm:hidden">Programadas</span>', $html);
+    }
 }

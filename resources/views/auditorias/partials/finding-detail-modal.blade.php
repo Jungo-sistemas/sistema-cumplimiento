@@ -79,7 +79,7 @@
                 </div>
                 <ul x-show="(h.causaArchivos ?? []).length" class="flex flex-wrap gap-2">
                     <template x-for="archivo in (h.causaArchivos ?? [])" :key="archivo.url">
-                        <li><a :href="archivo.url" class="inline-flex rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-semibold text-brand hover:bg-gray-50" x-text="archivo.name"></a></li>
+                        @include('auditorias.partials.attachment-alpine')
                     </template>
                 </ul>
                 <p x-show="h.status === 'causa_rechazada'" class="text-sm font-semibold text-red-700">Devolviste la causa raíz. El auditado debe corregirla y volver a enviarla.</p>
@@ -93,7 +93,7 @@
             <p x-show="h.evidenciaComentario" class="mt-2 text-[15px] text-gray-700" x-text="h.evidenciaComentario"></p>
             <ul x-show="(h.evidencias ?? []).length" class="mt-2 flex flex-wrap gap-2">
                 <template x-for="archivo in (h.evidencias ?? [])" :key="archivo.url">
-                    <li><a :href="archivo.url" class="inline-flex rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-semibold text-brand hover:bg-gray-50" x-text="archivo.name"></a></li>
+                    @include('auditorias.partials.attachment-alpine')
                 </template>
             </ul>
             <p x-show="h.status === 'evidencia_rechazada'" class="mt-2 text-sm font-semibold text-red-700">Rechazaste esta evidencia. El auditado debe subir otra.</p>

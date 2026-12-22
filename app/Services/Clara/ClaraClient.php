@@ -16,11 +16,34 @@ use Illuminate\Support\Facades\Http;
  * - mTLS: certificado y llave de storage/app/private/clara/{id} en cada petición.
  * - OAuth2: el token dura 24 h; se guarda (cifrado) en caché por cuenta para no pedirlo dos veces
  *   el mismo día. Pedirlo también cuenta como llamada.
- * - $calls cuenta cada llamada hecha (token incluido) para la bitácora de consumo.
+ * - $calls cuenta cada llamada hecha (token incluido) y $callsByKind las separa por tipo, para
+ *   la bitácora de consumo (clara_sync_runs).
  */
 class ClaraClient
 {
+    /** Tipos de llamada => columna de clara_sync_runs donde se guardan. */
+    public const KINDS = [
+        'token'          => 'token_calls',
+        'transactions'   => 'transaction_calls',
+        'invoice_list'   => 'invoice_list_calls',
+        'invoice_single' => 'invoice_single_calls',
+    ];
+
     public int $calls = 0;
+
+    /** @var array<string, int> llamadas por tipo (ver KINDS) */
+    public array $callsByKind = ['token' => 0, 'transactions' => 0, 'invoice_list' => 0, 'invoice_single' => 0];
+
+    /** Llamadas por tipo con el nombre de su columna en clara_sync_runs. */
+    public function callColumns(): array
+    {
+        $columns = [];
+        foreach (self::KINDS as $kind => $column) {
+            $columns[$column] = $this->callsByKind[$kind];
+        }
+
+        return $columns;
+    }
 
     public function __construct(private readonly ClaraAccount $account)
     {
@@ -35,26 +58,36 @@ class ClaraClient
      */
     public function transactions(array $query): array
     {
-        return $this->get('/api/v3/transactions', $query);
+        return $this->get('/api/v3/transactions', $query, 'transactions');
+    }
+
+    /**
+     * Lista de facturas (CFDI) de la empresa: GET /api/v3/invoices. $query: page, size (≤ 100),
+     * documentDateRangeStart / documentDateRangeEnd (YYYY-MM-DD, juntos), transactionUuid…
+     */
+    public function invoices(array $query): array
+    {
+        return $this->get('/api/v3/invoices', $query, 'invoice_list');
     }
 
     /** Facturas (CFDI) ligadas a una transacción: GET /api/v3/transactions/{uuid}/invoices. */
     public function transactionInvoices(string $transactionUuid): array
     {
-        return $this->get('/api/v3/transactions/' . rawurlencode($transactionUuid) . '/invoices', []);
+        return $this->get('/api/v3/transactions/' . rawurlencode($transactionUuid) . '/invoices', [], 'invoice_single');
     }
 
-    private function get(string $path, array $query, bool $retried = false): array
+    private function get(string $path, array $query, string $kind, bool $retried = false): array
     {
+        $token = $this->token(); // si no está en caché, cuenta como llamada de token
         $response = $this->send(fn (PendingRequest $http) => $http
-            ->withToken($this->token())
-            ->get($path, $query));
+            ->withToken($token)
+            ->get($path, $query), $kind);
 
         // Token vencido o revocado antes de tiempo: uno nuevo y un solo reintento.
         if ($response->status() === 401 && ! $retried && ! $this->isRateLimited($response)) {
             Cache::forget($this->tokenCacheKey());
 
-            return $this->get($path, $query, true);
+            return $this->get($path, $query, $kind, true);
         }
 
         $this->ensureOk($response, $path);
@@ -72,7 +105,7 @@ class ClaraClient
         $response = $this->send(fn (PendingRequest $http) => $http
             ->withBasicAuth($this->account->client_id, $this->account->client_secret)
             ->asForm()
-            ->post('/oauth/token', ['grant_type' => 'client_credentials']));
+            ->post('/oauth/token', ['grant_type' => 'client_credentials']), 'token');
 
         $this->ensureOk($response, '/oauth/token');
 
@@ -88,9 +121,10 @@ class ClaraClient
         return $token;
     }
 
-    private function send(callable $request): Response
+    private function send(callable $request, string $kind): Response
     {
         $this->calls++;
+        $this->callsByKind[$kind] = ($this->callsByKind[$kind] ?? 0) + 1;
 
         try {
             return $request(

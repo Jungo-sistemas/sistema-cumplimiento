@@ -176,7 +176,7 @@
 
                         @foreach($responsibles as $u)
                             <option value="{{ $u->id }}" @selected((string) old('responsible_user_id') === (string) $u->id)>
-                                {{ $u->name }}
+                                {{ $u->name }} — {{ $u->email }}
                             </option>
                         @endforeach
                     </select>

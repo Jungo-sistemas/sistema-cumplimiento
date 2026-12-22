@@ -290,7 +290,7 @@
                             <label class="block text-xs font-medium text-gray-500 mb-1 uppercase tracking-wide">
                                 Archivo (PDF o imagen) <span class="text-red-500">*</span>
                             </label>
-                            <label class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer transition
+                            <label class="relative flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer transition
                                           border-gray-300 bg-gray-50 hover:bg-brand-50 hover:border-brand"
                                    :class="fileName ? 'border-brand bg-blue-50' : ''">
                                 <div class="flex flex-col items-center gap-1.5 text-center px-4">

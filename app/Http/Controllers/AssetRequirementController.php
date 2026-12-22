@@ -8,7 +8,6 @@ use App\Http\Requests\StoreAssetRequirementRequest;
 use App\Http\Requests\UpdateAssetRequirementRequest;
 use App\Models\Asset;
 use App\Models\AssetRequirement;
-use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -39,10 +38,7 @@ class AssetRequirementController extends Controller
             'tasks as tasks_done' => fn ($t) => $t->whereNotNull('completed_at'),
         ]);
 
-        $responsibles = User::query()
-            ->where('company_id', $asset->company_id)
-            ->orderBy('name')
-            ->get();
+        $responsibles = auth()->user()->regulatorioResponsiblesFor($asset->company, $asset->responsible_user_id);
 
         $navContext = [
             'asset' => $asset,

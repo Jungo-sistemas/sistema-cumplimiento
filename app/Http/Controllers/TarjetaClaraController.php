@@ -52,6 +52,11 @@ class TarjetaClaraController extends Controller
             'warnings'      => $user->isAdmin() ? $warnings->for($accounts) : null,
             // Importar el Excel histórico de Clara (ClaraImportController): solo administradores.
             'canImport'     => $user->isAdmin() && $accounts->isNotEmpty(),
+            // Buscar el folio de una compra a mano (1 llamada, con confirmación): solo administradores.
+            'canFetchFolio' => $user->isAdmin(),
+            // Solo compras anteriores a esta fecha llevan el botón; las de la ventana
+            // (services.clara.invoice_window_days) se resuelven solas con la lista de facturas.
+            'folioCutoff'   => app(\App\Services\Clara\ClaraInvoiceFetcher::class)->windowStart()->toDateString(),
         ];
 
         // Hasta que se elige una empresa (o "Todas") no se consulta ni se actualiza nada.
@@ -116,6 +121,9 @@ class TarjetaClaraController extends Controller
         }
 
         if ($selected->count() === 1) {
+            // Transacciones + folios pendientes (hasta services.clara.invoice_pages llamadas):
+            // puede pasar de los 30 s que PHP da por defecto.
+            @set_time_limit(180);
             $sync->sync($due->first(), $userId);
 
             return [];

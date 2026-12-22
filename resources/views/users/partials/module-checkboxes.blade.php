@@ -16,6 +16,7 @@
 <p class="mt-1 text-xs text-red-600" x-show="{{ $model }}.length === 0">Marca al menos un módulo.</p>
 <p class="mt-1 text-xs text-gray-400">
     Solo verá los módulos marcados. Sin Procesos y Auditorías, ahí solo tendrá Mi espacio (sus procedimientos, aprobaciones y auditorías).
+    Tarjeta Clara va dentro de Flujos: con Flujos sin Tarjeta Clara no la ve; con solo Tarjeta Clara, en Flujos solo ve Tarjeta Clara.
 </p>
 @if(count($options) < count(\App\Support\PortalModules::LABELS))
     <p class="text-xs text-gray-400">Solo puedes dar acceso a los módulos que tú tienes.</p>

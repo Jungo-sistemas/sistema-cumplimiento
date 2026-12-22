@@ -269,6 +269,73 @@ class User extends Authenticatable
         return $this->company_id === $company->id;
     }
 
+    /**
+     * A quién puede elegir este usuario como responsable en Cumplimiento Regulatorio (activos,
+     * requerimientos y tareas) de una empresa.
+     *
+     * Con alcance de grupo o global: quienes tienen la empresa (la suya o una de sus varias empresas)
+     * y pueden entrar a ella y al módulo, con las mismas reglas que se revisan al abrir las pantallas.
+     * Así una empresa nueva, sin usuarios propios, puede tener de responsable a alguien de otra
+     * empresa del grupo a quien se le agregó esa empresa, y no aparece quien después recibiría un
+     * 403 o no podría entrar (solo Procesos, auditor, sin Regulatorio). Los de alcance de grupo sin
+     * esa empresa no salen: verían todas las empresas y llenarían la lista (dic 2026).
+     *
+     * Con alcance de empresa o de varias empresas: los usuarios de esa empresa (la suya o una de sus
+     * varias empresas), sin otro filtro, como siempre; es lo que validan StoreAssetRequest y
+     * Store/UpdateTaskRequest para ellos.
+     *
+     * $keepUserId (el responsable actual de la tarea o del activo) se agrega aunque no pase el
+     * filtro, para que al editar no desaparezca del select.
+     */
+    public function regulatorioResponsiblesFor(Company $company, ?int $keepUserId = null): \Illuminate\Database\Eloquent\Collection
+    {
+        if (! $this->hasGroupScope() && ! $this->isGlobalScope()) {
+            $responsibles = static::query()->inCompany($company->id)->orderBy('name')->get();
+        } else {
+            // Primero en SQL lo que se puede (área y empresa), para no traer a todo el grupo; luego
+            // las reglas exactas de las pantallas (auditor, portal_modules, empresa restringida).
+            $responsibles = static::query()
+                ->where('group_id', $company->group_id)
+                ->where(fn ($q) => $q->whereNull('module_access')->orWhereIn('module_access', ['all', 'cumplimiento']))
+                ->inCompany($company->id)
+                ->with(['role', 'companies'])
+                ->orderBy('name')
+                ->get()
+                ->filter(fn (self $candidate) => $candidate->canAccessCompany($company) && $candidate->canEnterPortalModule('regulatorio'))
+                ->values();
+        }
+
+        if ($keepUserId && ! $responsibles->contains('id', $keepUserId) && ($current = static::find($keepUserId))) {
+            $responsibles = $responsibles->push($current)->sortBy('name')->values();
+        }
+
+        return $responsibles;
+    }
+
+    /** Usuarios de una empresa: la suya (company_id) o una de sus varias empresas (user_companies). */
+    public function scopeInCompany($query, int $companyId)
+    {
+        return static::whereInCompany($query, $companyId);
+    }
+
+    /**
+     * La condición de scopeInCompany para cualquier consulta sobre `users`, también las de
+     * Rule::exists('users', …) en los Form Requests, que no son de Eloquent. $alsoIds: el
+     * responsable actual, que la lista conserva (regulatorioResponsiblesFor) y la validación
+     * debe aceptar aunque ya no sea de la empresa.
+     *
+     * @param  array<int, int|null>  $alsoIds
+     */
+    public static function whereInCompany($query, int $companyId, array $alsoIds = [])
+    {
+        $alsoIds = array_values(array_filter(array_map('intval', $alsoIds)));
+
+        return $query->where(fn ($q) => $q
+            ->where('users.company_id', $companyId)
+            ->orWhereIn('users.id', fn ($sub) => $sub->select('user_id')->from('user_companies')->where('company_id', $companyId))
+            ->when($alsoIds !== [], fn ($w) => $w->orWhereIn('users.id', $alsoIds)));
+    }
+
     public function canAccessGroup(Group $group): bool
     {
         if ($this->isGlobalScope()) {

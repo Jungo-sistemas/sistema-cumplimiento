@@ -36,7 +36,7 @@ class ClaraAccount extends Model
         'last_synced_at',
         'last_sync_status',
         'last_sync_error',
-        'sync_cursor',
+        'sync_cursor', 'invoice_scan',
     ];
 
     // Nunca deben salir en toArray()/JSON (vistas con @json, respuestas de API, logs).
@@ -54,6 +54,7 @@ class ClaraAccount extends Model
             'credentials_expire_at' => 'datetime',
             'last_synced_at'        => 'datetime',
             'sync_cursor'           => 'date',
+            'invoice_scan'          => 'array',
         ];
     }
 

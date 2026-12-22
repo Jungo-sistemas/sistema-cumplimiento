@@ -7,9 +7,11 @@ use App\Models\Group;
 use App\Models\InvestmentApprovalStep;
 use App\Models\InvestmentEntity;
 use App\Models\InvestmentRequest;
+use App\Models\InvestmentRequestFile;
 use App\Models\Role;
 use App\Models\User;
 use App\Notifications\InvestmentApprovalRequestedNotification;
+use App\Services\InvestmentApprovalService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Notification;
@@ -76,13 +78,14 @@ class InvestmentApprovalFlowTest extends TestCase
         }
     }
 
-    private function submit(?InvestmentEntity $entity = null, ?UploadedFile $file = null): \Illuminate\Testing\TestResponse
+    // $file: un archivo o un arreglo de archivos (el formulario manda "files[]"). Sin él, sube "Anexo 8 - Tanque.pdf".
+    private function submit(?InvestmentEntity $entity = null, UploadedFile|array|null $file = null): \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($this->admin)->post(route('investment-requests.store'), [
             'entity_id' => ($entity ?? $this->entity)->id,
             'concept'   => 'Compra de tanque',
             'amount'    => '$150,000',
-            'file'      => $file ?? UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
+            'files'     => is_array($file) ? $file : [$file ?? UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf')],
         ]);
     }
 
@@ -188,19 +191,20 @@ class InvestmentApprovalFlowTest extends TestCase
 
         // Siguen fuera otro formato de Office y un Word sin "Anexo 8" en el nombre.
         $this->submit(file: UploadedFile::fake()->create('Anexo 8 - Tanque.pptx', 100))
-            ->assertSessionHasErrorsIn('createInvestmentRequest', ['file' => 'El archivo debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).']);
+            ->assertSessionHasErrorsIn('createInvestmentRequest', ['files.0' => '"Anexo 8 - Tanque.pptx" debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).']);
         $this->submit(file: UploadedFile::fake()->create('Tanque.docx', 100))
-            ->assertSessionHasErrorsIn('createInvestmentRequest', 'file');
+            ->assertSessionHasErrorsIn('createInvestmentRequest', 'files.0');
 
         $requests = InvestmentRequest::orderBy('id')->get();
-        $this->assertSame(['Anexo 8 - Tanque.docx', 'Anexo 8 - Tanque.doc'], $requests->pluck('original_name')->all());
+        $this->assertSame(['Anexo 8 - Tanque.docx', 'Anexo 8 - Tanque.doc'], $requests->map(fn ($r) => $r->files()->sole()->original_name)->all());
 
         // El navegador no puede mostrar un Word: hay "Descargar", pero no "Ver".
         foreach ($requests as $request) {
+            $file = $request->files()->sole();
             $this->actingAs($this->admin)->get(route('investment-requests.show', $request))
                 ->assertOk()
-                ->assertSee(route('investment-requests.download', $request), false)
-                ->assertDontSee(route('investment-requests.preview', $request), false);
+                ->assertSee(route('investment-requests.download', [$request, $file]), false)
+                ->assertDontSee(route('investment-requests.preview', [$request, $file]), false);
         }
     }
 
@@ -374,5 +378,148 @@ class InvestmentApprovalFlowTest extends TestCase
         $this->artisan('investments:sync-approval-flows')->assertSuccessful();
 
         $this->assertNull(InvestmentEntity::where('name', 'Alcom')->sole()->steps->firstWhere('position', 'CFO')->user_id);
+    }
+
+    public function test_la_migracion_copia_el_archivo_de_las_solicitudes_que_ya_existen(): void
+    {
+        $data = [
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'investment_entity_id' => $this->entity->id,
+            'concept' => 'Compra de tanque', 'amount' => 150000, 'uploaded_by' => $this->admin->id,
+        ];
+        $withFile = InvestmentRequest::create($data + [
+            'file_path' => 'investment-requests/1/1/anexo8.pdf', 'original_name' => 'Anexo 8 - Tanque.pdf',
+            'mime_type' => 'application/pdf', 'file_size' => 2048,
+        ]);
+        $withoutFile = InvestmentRequest::create($data);
+
+        // Vuelve a correr la migración como si estas solicitudes ya existieran antes de ella.
+        $migration = require database_path('migrations/2026_12_09_120000_create_investment_request_files_table.php');
+        $migration->down();
+        $migration->up();
+
+        $file = $withFile->files()->sole();
+        $this->assertSame('investment-requests/1/1/anexo8.pdf', $file->file_path);
+        $this->assertSame('Anexo 8 - Tanque.pdf', $file->original_name);
+        $this->assertSame('application/pdf', $file->mime_type);
+        $this->assertEquals(2048, $file->file_size);
+        $this->assertCount(0, $withoutFile->files);
+    }
+
+    public function test_cada_archivo_del_anexo_8_se_ve_y_se_descarga_desde_su_solicitud(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+        $this->submit(file: [
+            UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
+            UploadedFile::fake()->create('Anexo 8 - Tanque.xlsx', 100),
+        ])->assertSessionHasNoErrors();
+        $request = InvestmentRequest::sole();
+
+        // Cada archivo queda como renglón de investment_request_files, en el orden en que se eligieron.
+        [$pdf, $xlsx] = $request->files->all();
+        $this->assertSame(['Anexo 8 - Tanque.pdf', 'Anexo 8 - Tanque.xlsx'], [$pdf->original_name, $xlsx->original_name]);
+        Storage::disk('private')->assertExists([$pdf->file_path, $xlsx->file_path]);
+
+        // La ficha lista los dos; "Ver" solo para el PDF.
+        $this->actingAs($this->admin)->get(route('investment-requests.show', $request))
+            ->assertOk()
+            ->assertSeeInOrder(['Anexo 8 - Tanque.pdf', 'Anexo 8 - Tanque.xlsx'])
+            ->assertSee(route('investment-requests.preview', [$request, $pdf]), false)
+            ->assertDontSee(route('investment-requests.preview', [$request, $xlsx]), false)
+            ->assertSee(route('investment-requests.download', [$request, $xlsx]), false);
+
+        $this->actingAs($this->admin)->get(route('investment-requests.preview', [$request, $pdf]))
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($this->admin)->get(route('investment-requests.download', [$request, $xlsx]))
+            ->assertOk()->assertDownload('Anexo 8 - Tanque.xlsx');
+
+        // El listado cuenta los archivos y la búsqueda encuentra cualquiera de ellos.
+        $this->actingAs($this->admin)->get(route('investment-requests.index', ['q' => 'tanque.xlsx']))
+            ->assertOk()->assertSee('Compra de tanque')->assertSee('(2 archivos)');
+        $this->actingAs($this->admin)->get(route('investment-requests.index', ['q' => 'tanque.docx']))
+            ->assertOk()->assertDontSee('Compra de tanque');
+
+        // El correo de aprobación nombra todos los archivos.
+        $mail = (string) (new InvestmentApprovalRequestedNotification($request))->toMail($this->dd)->render();
+        $this->assertStringContainsString('Anexo 8 - Tanque.pdf, Anexo 8 - Tanque.xlsx', $mail);
+
+        // Con la dirección de otra solicitud, el archivo no se encuentra.
+        $this->submit();
+        $other = InvestmentRequest::latest('id')->first();
+        $this->actingAs($this->admin)->get(route('investment-requests.download', [$other, $pdf]))->assertNotFound();
+    }
+
+    public function test_se_suben_hasta_5_archivos_y_cada_aviso_nombra_su_archivo(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+        $anexo = fn (string $name) => UploadedFile::fake()->create($name, 100);
+
+        // El formulario manda "files[]" y deja agregar renglones.
+        $this->actingAs($this->admin)->get(route('investment-requests.index'))
+            ->assertOk()->assertSee('name="files[]"', false)->assertSee('+ Agregar otro archivo');
+
+        // Sin archivos, o con más de 5, no se guarda.
+        $this->submit(file: [])
+            ->assertSessionHasErrorsIn('createInvestmentRequest', ['files' => 'Adjunta al menos un archivo del Anexo 8.']);
+        $six = array_map(fn ($i) => $anexo("Anexo 8 - Parte {$i}.pdf"), range(1, 6));
+        $this->submit(file: $six)
+            ->assertSessionHasErrorsIn('createInvestmentRequest', ['files' => 'Puedes adjuntar hasta 5 archivos.']);
+
+        // Si alguno falla, el aviso dice cuál y no se guarda ninguno.
+        $this->submit(file: [$anexo('Anexo 8 - Tanque.docx'), $anexo('Cotización.xlsx'), $anexo('Anexo 8 - Fotos.zip')])
+            ->assertSessionHasErrorsIn('createInvestmentRequest', [
+                'files.1' => 'El nombre de "Cotización.xlsx" debe incluir "Anexo 8" (ej. "Anexo 8 - Compra de equipo.xlsx").',
+                'files.2' => '"Anexo 8 - Fotos.zip" debe ser PDF, JPG, PNG, Excel (XLS, XLSX) o Word (DOC, DOCX).',
+            ]);
+        $this->assertSame(0, InvestmentRequest::count());
+
+        // El formulario se vuelve a abrir con los dos avisos.
+        $this->actingAs($this->admin)->get(route('investment-requests.index'))
+            ->assertSee('El nombre de "Cotización.xlsx" debe incluir "Anexo 8"')
+            ->assertSee('"Anexo 8 - Fotos.zip" debe ser PDF');
+
+        // Con 5 se guardan los 5.
+        $this->submit(file: array_slice($six, 0, 5))->assertSessionHasNoErrors();
+        $this->assertSame(5, InvestmentRequest::sole()->files()->count());
+    }
+
+    public function test_si_algo_falla_al_guardar_no_queda_una_solicitud_a_medias(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+
+        // Simula una falla después de guardar los archivos: al arrancar el flujo de aprobación.
+        $this->partialMock(InvestmentApprovalService::class)
+            ->shouldReceive('start')->andThrow(new \RuntimeException('Falla de prueba'));
+
+        $this->submit(file: [
+            UploadedFile::fake()->create('Anexo 8 - Tanque.pdf', 100, 'application/pdf'),
+            UploadedFile::fake()->create('Anexo 8 - Tanque.xlsx', 100),
+        ])->assertServerError();
+
+        // Ni la solicitud, ni sus renglones de archivos, ni los archivos en el disco.
+        $this->assertSame(0, InvestmentRequest::count());
+        $this->assertSame(0, InvestmentRequestFile::count());
+        $this->assertSame([], Storage::disk('private')->allFiles());
+    }
+
+    public function test_quien_no_tiene_acceso_a_la_solicitud_no_ve_ni_descarga_sus_archivos(): void
+    {
+        $this->flow([['DD', $this->dd]]);
+        $this->submit();
+        $request = InvestmentRequest::sole();
+        $file = $request->files()->sole();
+
+        // Alguien de otra empresa del grupo, con el módulo Flujos, que no está en el flujo.
+        $otra = Company::create(['name' => 'BIOMEX', 'group_id' => $this->group->id]);
+        $ajeno = User::factory()->create([
+            'name' => 'Pedro Ajeno', 'group_id' => $this->group->id, 'company_id' => $otra->id,
+            'scope_level' => 'company', 'status' => 'active', 'role_id' => $this->dd->role_id,
+        ]);
+        $this->assertTrue($ajeno->canEnterPortalModule('flujos'));
+
+        $this->actingAs($ajeno)->get(route('investment-requests.preview', [$request, $file]))->assertForbidden();
+        $this->actingAs($ajeno)->get(route('investment-requests.download', [$request, $file]))->assertForbidden();
+
+        // Quien aprueba en el flujo sí puede.
+        $this->actingAs($this->dd)->get(route('investment-requests.download', [$request, $file]))->assertOk();
     }
 }

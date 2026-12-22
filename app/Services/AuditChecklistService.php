@@ -208,18 +208,17 @@ class AuditChecklistService
     {
         $clean = [];
         foreach ($drafts as $draft) {
-            $title = trim((string) ($draft['titulo'] ?? ''));
             $description = trim((string) ($draft['descripcion'] ?? ''));
             $severity = (string) ($draft['severidad'] ?? '');
             $responsible = (int) ($draft['responsable_id'] ?? 0);
 
-            if ($title === '' || $description === '' || ! array_key_exists($severity, AuditFinding::SEVERITIES)
+            if ($description === '' || ! array_key_exists($severity, AuditFinding::SEVERITIES)
                 || ! in_array($responsible, $auditeeIds, true)) {
                 continue;
             }
 
+            // Sin título: es fijo y se arma al finalizar con el resultado y el texto del criterio.
             $clean[] = [
-                'titulo'         => mb_substr($title, 0, 255),
                 'descripcion'    => mb_substr($description, 0, 5000),
                 'severidad'      => $severity,
                 'responsable_id' => $responsible,
@@ -266,7 +265,7 @@ class AuditChecklistService
             foreach ($item->draft_findings ?? [] as $draft) {
                 $responsible = $responsibles->get($draft['responsable_id']);
                 if ($responsible) {
-                    $this->findings->register($audit, $responsible, $draft['titulo'], $draft['descripcion'], $draft['severidad'], $item->id);
+                    $this->findings->register($audit, $responsible, $item->findingTitle(), $draft['descripcion'], $draft['severidad'], $item->id);
                 }
             }
             $item->update(['draft_findings' => null]);

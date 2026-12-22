@@ -142,6 +142,8 @@
                 </select>
             </div>
 
+            @include('processes.partials.status-filter')
+
             <div class="flex-1 min-w-[220px]">
                 <label class="block text-xs text-gray-500 mb-1">Buscar documento</label>
                 <div class="relative">
@@ -188,6 +190,8 @@
                 </select>
             </div>
 
+            @include('processes.partials.status-filter')
+
             <div class="flex-1 min-w-[180px]">
                 <label class="block text-xs text-gray-500 mb-1">Buscar</label>
                 <div class="relative">
@@ -218,6 +222,21 @@
             Limpiar
         </a>
     </form>
+
+    {{-- Aviso preventivo: lo que vence en los próximos 60 días, del más cercano al más lejano. --}}
+    @if(($statusFilter ?? null) === 'por_vencer')
+        <div class="mt-4 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
+            Procedimientos que vencen en los próximos {{ \App\Models\Regulation::DUE_SOON_DAYS }} días, del más próximo a vencer al más lejano.
+            Conviene revisarlos y enviarlos a actualización antes de que caduquen.
+        </div>
+    @elseif(($dueSoonCount ?? 0) > 0)
+        <div class="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
+            <span class="inline-block h-2 w-2 rounded-full bg-yellow-400"></span>
+            <span><strong>{{ $dueSoonCount }}</strong> {{ $dueSoonCount === 1 ? 'procedimiento vence' : 'procedimientos vencen' }} en los próximos {{ \App\Models\Regulation::DUE_SOON_DAYS }} días.</span>
+            <a href="{{ route('processes.index', array_merge(request()->except(['page', 'estado']), ['estado' => 'por_vencer'])) }}"
+               class="font-semibold underline hover:text-yellow-900">Ver por vencer</a>
+        </div>
+    @endif
 
     {{-- ALERTS --}}
     @if(session('success'))
@@ -715,6 +734,9 @@
                                                 <span class="text-xs {{ $color === 'red' ? 'text-red-600 font-medium' : ($color === 'yellow' ? 'text-yellow-600 font-medium' : 'text-gray-600') }}">
                                                     {{ $color === 'gray' ? 'Desactualizado' : $version->valid_until->format('d/m/Y') }}
                                                 </span>
+                                                @if($color === 'yellow' && $daysLeft !== null && $daysLeft >= 0)
+                                                    <span class="rounded-full bg-yellow-100 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-800">{{ $daysLeft === 0 ? 'hoy' : "en {$daysLeft} d" }}</span>
+                                                @endif
                                             </button>
                                             <div x-show="open"
                                                  x-transition

@@ -211,38 +211,38 @@
                 </div>
             </div>
 
-            <div class="p-5">
-                @if($investmentRequest->hasFile())
+            <div class="p-5 space-y-3">
+                @forelse($investmentRequest->files as $file)
                     <div class="border rounded-xl p-4 flex items-start justify-between gap-4">
                         <div class="min-w-0">
-                            <div class="font-semibold text-gray-900 truncate">
-                                {{ $investmentRequest->original_name ?? basename($investmentRequest->file_path) }}
+                            <div class="font-semibold text-gray-900 break-words">
+                                {{ $file->original_name }}
                             </div>
                             <div class="text-sm text-gray-500 mt-1">
                                 <span class="block">Subido por: {{ $investmentRequest->uploader?->name ?? '—' }}</span>
-                                <span class="block">{{ $investmentRequest->created_at?->format('d/m/Y H:i') }}</span>
+                                <span class="block">{{ $file->created_at?->format('d/m/Y H:i') }}</span>
                             </div>
                         </div>
 
                         <div class="flex items-center gap-2 shrink-0">
-                            @if($investmentRequest->isPreviewable())
-                                <a href="{{ route('investment-requests.preview', $investmentRequest) }}"
+                            @if(\App\Support\FilePreview::canPreview($file->original_name))
+                                <a href="{{ route('investment-requests.preview', [$investmentRequest, $file]) }}"
                                    target="_blank"
                                    class="px-3 py-2 rounded-md border font-semibold text-sm bg-white text-brand border-brand hover:bg-brand-50">
                                     Ver
                                 </a>
                             @endif
-                            <a href="{{ route('investment-requests.download', $investmentRequest) }}"
+                            <a href="{{ route('investment-requests.download', [$investmentRequest, $file]) }}"
                                class="px-3 py-2 rounded-md border font-semibold text-sm bg-white text-brand border-brand hover:bg-brand-50">
                                 Descargar
                             </a>
                         </div>
                     </div>
-                @else
+                @empty
                     <div class="rounded-lg border border-gray-200 bg-gray-50 p-4 text-gray-700 text-sm">
                         No hay archivo cargado para esta solicitud.
                     </div>
-                @endif
+                @endforelse
             </div>
         </div>
 

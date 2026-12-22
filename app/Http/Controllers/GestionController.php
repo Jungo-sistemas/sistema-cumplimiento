@@ -15,9 +15,6 @@ use Illuminate\Http\Request;
  */
 class GestionController extends Controller
 {
-    // Días antes del vencimiento en que un proceso se considera "por vencer".
-    private const DUE_SOON_DAYS = 30;
-
     public function home(Request $request)
     {
         $user = $request->user();
@@ -33,12 +30,11 @@ class GestionController extends Controller
 
         $base = $this->processesFor($user);
 
-        $released = (clone $base)->where('approval_status', 'approved')
-            ->whereHas('currentVersion', fn ($v) => $v->where(fn ($q) => $q->whereNull('valid_until')->orWhereDate('valid_until', '>=', today())))
-            ->count();
+        // Las tarjetas cuentan con los mismos filtros de la lista de procesos (?estado=…), para que
+        // «Ver procedimientos» muestre los mismos procesos que el número.
+        $released = (clone $base)->withStatus('liberado')->count();
 
-        $dueSoon = (clone $base)->where('approval_status', 'approved')
-            ->whereHas('currentVersion', fn ($v) => $v->whereDate('valid_until', '>=', today())->whereDate('valid_until', '<=', today()->addDays(self::DUE_SOON_DAYS)))
+        $dueSoon = (clone $base)->withStatus('por_vencer')
             ->with(['company:id,name,process_name', 'currentVersion'])
             ->get();
 
@@ -55,6 +51,10 @@ class GestionController extends Controller
             ->limit(5)
             ->get();
 
+        // Por vencer también trae rechazados y en revisión: el que ya sale arriba (te toca aprobarlo
+        // o está rechazado) no se repite como «Vence el…». La tarjeta Por vencer sí lo sigue contando.
+        $listed = $myApprovals->pluck('regulation_id')->merge($rejected->pluck('id'));
+
         // Una sola lista, lo más urgente primero: lo que te toca aprobar, lo rechazado por corregir
         // y lo que está por vencer.
         $attention = collect()
@@ -66,7 +66,7 @@ class GestionController extends Controller
                 'area' => 'Procesos', 'name' => $r->name, 'company' => $r->company?->procesos_name,
                 'state' => 'Rechazado, por corregir', 'tone' => 'bad', 'when' => $r->updated_at, 'url' => route('processes.show', $r),
             ]))
-            ->merge($dueSoon->sortBy('currentVersion.valid_until')->map(fn ($r) => [
+            ->merge($dueSoon->whereNotIn('id', $listed)->sortBy('currentVersion.valid_until')->map(fn ($r) => [
                 'area' => 'Procesos', 'name' => $r->name, 'company' => $r->company?->procesos_name,
                 'state' => 'Vence el ' . $r->currentVersion->valid_until->format('d/m/Y'), 'tone' => 'warn',
                 'when' => $r->currentVersion->valid_until, 'url' => route('processes.show', $r),

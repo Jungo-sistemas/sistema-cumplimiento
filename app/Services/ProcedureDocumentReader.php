@@ -19,7 +19,7 @@ class ProcedureDocumentReader
 {
     public function __construct(private OfficeDocumentConverter $converter) {}
 
-    /** @return array<int, array> lo mismo que ProcedureActivityReader::steps */
+    /** @return array<int, array> lo mismo que ProcedureActivityReader::steps (o LegacyProcedureReader::steps) */
     public function steps(RegulationVersion $version): array
     {
         $pdf = $this->pdfOf($version);
@@ -29,13 +29,15 @@ class ProcedureDocumentReader
 
         try {
             $pages = array_map(fn ($page) => $page->getText(), (new Parser())->parseContent($pdf)->getPages());
+
+            // También dentro del try: si un documento raro rompe al lector, queda la pregunta fija y no un error 500.
+            // Sin "Paso N." puede ser un procedimiento heredado (REG-): sus puntos se leen con su propio lector.
+            return ProcedureActivityReader::steps($pages) ?: LegacyProcedureReader::steps($pages);
         } catch (\Throwable $e) {
             Log::warning('ProcedureDocumentReader: no se pudo leer el PDF del proceso', ['version' => $version->id, 'error' => $e->getMessage()]);
 
             return [];
         }
-
-        return ProcedureActivityReader::steps($pages);
     }
 
     /** El contenido del PDF de la versión: el archivo si es PDF; si es Word, su conversión. */

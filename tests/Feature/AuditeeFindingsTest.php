@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Audit;
 use App\Models\AuditFinding;
+use App\Models\AuditFindingFile;
 use App\Models\Company;
 use App\Models\Group;
 use App\Models\ProcessType;
@@ -89,6 +90,7 @@ class AuditeeFindingsTest extends TestCase
         return $this->actingAs($this->ana)->post(route('mi-espacio.findings.root-cause', $finding), $extra + [
             'root_cause' => 'El supervisor no sabía que debía firmar.',
             'actions'    => 'Agregar la firma al formato y capacitar a los supervisores.',
+            'files'      => [UploadedFile::fake()->create('analisis.pdf', 50, 'application/pdf')],
         ]);
     }
 
@@ -97,6 +99,23 @@ class AuditeeFindingsTest extends TestCase
         $files = collect(range(1, $count))->map(fn ($i) => UploadedFile::fake()->create("evidencia{$i}.pdf", 100, 'application/pdf'))->all();
 
         return $this->actingAs($this->ana)->post(route('mi-espacio.findings.evidence', $finding), ['files' => $files] + $extra);
+    }
+
+    // Un .docx de verdad (por dentro es un ZIP) con sus partes en otro orden que el de Word: así el
+    // servidor lo ve como ZIP, como pasa en producción con Word, Excel y PowerPoint.
+    private function docxAsZip(string $name): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'docx');
+        $this->beforeApplicationDestroyed(fn () => @unlink($path));
+
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        foreach (['docProps/app.xml', 'docProps/core.xml', '[Content_Types].xml', '_rels/.rels', 'word/document.xml'] as $part) {
+            $zip->addFromString($part, '<x/>');
+        }
+        $zip->close();
+
+        return new UploadedFile($path, $name, null, null, true);
     }
 
     /** Lleva el hallazgo hasta el seguimiento (causa raíz aprobada). */
@@ -188,6 +207,22 @@ class AuditeeFindingsTest extends TestCase
         $this->assertSame(AuditFinding::STATUS_ROOT_CAUSE_PENDING, $finding->fresh()->status);
 
         $this->sendRootCause($finding, ['root_cause' => ''])->assertSessionHasErrors('root_cause');
+
+        // Los archivos de apoyo también son obligatorios en la causa raíz, no solo en la evidencia.
+        $page = $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))->assertOk()->getContent();
+        $this->assertStringContainsString('Archivos de apoyo (al menos 1, hasta', $page);
+        $this->assertFalse(str_contains($page, 'Vuelve a adjuntar'), 'El aviso de volver a adjuntar es solo al corregir una devuelta');
+        $this->assertSame(1, preg_match('/<form[^>]*hallazgos\/\d+\/causa-raiz"[^>]*>.*?(<input type="file"[^>]*>)/s', $page, $input), 'No encontré el campo de archivos de la causa raíz');
+        $this->assertMatchesRegularExpression('/\srequired[\s>]/', $input[1], 'El campo de archivos de la causa raíz debe ser obligatorio.');
+        // Mientras no haya archivos, el botón está apagado y el texto de al lado dice por qué.
+        $this->assertTrue(str_contains($page, '<p x-show="! files.length" class="text-sm text-gray-500">Adjunta al menos un archivo para enviar.</p>'), 'Falta el texto junto al botón apagado');
+        $this->sendRootCause($finding, ['files' => []])->assertSessionHasErrors(['files' => 'Adjunta al menos un archivo de apoyo.']);
+        $this->assertSame(AuditFinding::STATUS_ROOT_CAUSE_PENDING, $finding->fresh()->status);
+        $this->assertThrows(
+            fn () => $this->service->submitRootCause($finding->fresh(), $this->ana, 'Causa', 'Acciones', []),
+            InvalidArgumentException::class,
+        );
+
         $this->sendRootCause($finding)->assertRedirect(route('mi-espacio.findings.show', $finding));
 
         $finding->refresh();
@@ -217,7 +252,8 @@ class AuditeeFindingsTest extends TestCase
             ->assertSee('Causa raíz devuelta')->assertSee('Describe el problema, no por qué pasó.');
         $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
             ->assertSee('devolvió tu causa raíz')->assertSee('Corregir causa raíz y acciones')
-            ->assertSee('El supervisor no sabía que debía firmar.'); // el texto anterior queda para corregirlo
+            ->assertSee('El supervisor no sabía que debía firmar.') // el texto anterior queda para corregirlo
+            ->assertSee('Vuelve a adjuntar los archivos de apoyo'); // los archivos no se vuelven a mandar solos
 
         $this->sendRootCause($finding, ['root_cause' => 'No había quién revisara la bitácora en el turno de noche.'])->assertSessionHasNoErrors();
         $this->assertSame(AuditFinding::STATUS_ROOT_CAUSE_REVIEW, $finding->fresh()->status);
@@ -232,8 +268,15 @@ class AuditeeFindingsTest extends TestCase
         $this->assertSame('2026-12-01', $finding->due_at->toDateString()); // corregir: 10 días hábiles
         Notification::assertSentTo($this->ana, AuditFindingReviewedNotification::class, fn ($n) => $n->submission->isRootCause() && $n->submission->status === 'aceptada');
 
-        $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
-            ->assertSee('Seguimiento: sube evidencia')->assertSee('Plan aprobado por el auditor')->assertSee('Subir evidencia del seguimiento');
+        $page = $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
+            ->assertSee('Seguimiento: sube evidencia')->assertSee('Plan aprobado por el auditor')->assertSee('Subir evidencia del seguimiento')
+            ->getContent();
+
+        // El campo de archivos va escondido (sr-only = position absolute) dentro del recuadro. Si el <label> no es
+        // relative, el campo queda colgado de <html>: al darle clic, el navegador recorre todo el documento hacia
+        // arriba y abajo queda una franja en blanco que no se quita ni al recargar.
+        $this->assertSame(1, preg_match('/<label class="([^"]*)">(?:(?!<\/label>).)*?<input type="file"[^>]*class="sr-only"/s', $page, $label), 'No encontré el recuadro de la evidencia');
+        $this->assertContains('relative', explode(' ', $label[1]), 'El <label> del campo de archivos escondido debe llevar relative');
 
         $this->upload($finding, 6)->assertSessionHasErrors('files');
         $this->upload($finding, 3, ['comment' => 'Adjunto la bitácora firmada'])->assertSessionHasNoErrors();
@@ -266,6 +309,52 @@ class AuditeeFindingsTest extends TestCase
             ['registrado', 'causa_enviada', 'causa_aprobada', 'evidencia_enviada', 'evidencia_rechazada', 'evidencia_enviada', 'evidencia_aceptada'],
             $finding->events()->pluck('action')->all()
         );
+    }
+
+    public function test_acepta_word_y_excel_aunque_el_servidor_los_vea_como_zip(): void
+    {
+        $finding = $this->toFollowUp($this->finding());
+        $enviar = fn (UploadedFile $file) => $this->actingAs($this->ana)->post(route('mi-espacio.findings.evidence', $finding), ['files' => [$file]]);
+
+        $enviar(UploadedFile::fake()->create('programa.exe', 10))->assertSessionHasErrors('files.0');
+        $enviar($this->docxAsZip('Bitácora firmada.docx'))->assertSessionHasNoErrors();
+
+        $this->assertSame('Bitácora firmada.docx', $finding->fresh()->latestSubmission->files->sole()->original_name);
+    }
+
+    public function test_los_archivos_se_ven_en_el_navegador_sin_descargarlos(): void
+    {
+        $finding = $this->toFollowUp($this->finding());
+        $this->actingAs($this->ana)->post(route('mi-espacio.findings.evidence', $finding), ['files' => [
+            UploadedFile::fake()->create('bitacora.pdf', 10, 'application/pdf'),
+            UploadedFile::fake()->image('foto.jpg'),
+            UploadedFile::fake()->image('imagen-de-edge.jfif'),
+            $this->docxAsZip('Plan.docx'),
+            UploadedFile::fake()->create('foto-iphone.heic', 10),
+        ]])->assertSessionHasNoErrors();
+        [$pdf, $foto, $jfif, $word, $heic] = $finding->fresh()->latestSubmission->files->sortBy('id')->values()->all();
+        $ver = fn (AuditFindingFile $file, ?User $user = null) => $this->actingAs($user ?? $this->ana)->get(route('mi-espacio.findings.file.preview', $file));
+
+        // PDF y fotos se muestran tal cual, con el tipo que pone el sistema (no el del archivo).
+        $respuesta = $ver($pdf)->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->assertStringStartsWith('inline', $respuesta->headers->get('Content-Disposition'));
+        $ver($foto)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->assertStringStartsWith('inline', $ver($jfif)->assertOk()->assertHeader('Content-Type', 'image/jpeg')->headers->get('Content-Disposition'));
+
+        // Word, Excel y PowerPoint no se convierten (LibreOffice con archivos de cualquier usuario es un
+        // riesgo de seguridad), y Chrome y Edge no muestran HEIC: se descargan.
+        $ver($word)->assertDownload('Plan.docx');
+        $ver($heic)->assertDownload('foto-iphone.heic');
+
+        // Lo ve quien puede descargarlo (el auditor); alguien ajeno no.
+        $ver($pdf, $this->auditor)->assertOk();
+        $outsider = User::factory()->create(['group_id' => $this->group->id, 'status' => 'active', 'role_id' => $this->ana->role_id, 'scope_level' => 'group']);
+        $ver($pdf, $outsider)->assertForbidden();
+
+        // La página del auditado: el nombre abre en otra pestaña y al lado va Descargar; el Word y el HEIC solo se descargan.
+        $this->actingAs($this->ana)->get(route('mi-espacio.findings.show', $finding))
+            ->assertSee(route('mi-espacio.findings.file.preview', $pdf))->assertSee('Descargar')
+            ->assertDontSee(route('mi-espacio.findings.file.preview', $word))->assertDontSee(route('mi-espacio.findings.file.preview', $heic));
     }
 
     public function test_solo_el_responsable_envia(): void

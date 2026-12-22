@@ -41,13 +41,15 @@ class ClaraSyncService
 
     public function syncedToday(ClaraAccount $account): bool
     {
-        return $account->syncRuns()->whereDate('synced_on', self::today()->toDateString())->exists();
+        return $account->syncRuns()->where('type', ClaraSyncRun::TYPE_SYNC)
+            ->whereDate('synced_on', self::today()->toDateString())->exists();
     }
 
     /** De estas cuentas, las que ya tuvieron su actualización de hoy (una sola consulta). */
     public function syncedTodayIds(array $accountIds): array
     {
         return ClaraSyncRun::whereIn('clara_account_id', $accountIds)
+            ->where('type', ClaraSyncRun::TYPE_SYNC)
             ->whereDate('synced_on', self::today()->toDateString())
             ->distinct()
             ->pluck('clara_account_id')
@@ -143,7 +145,8 @@ class ClaraSyncService
 
             $run->update([
                 'status' => ClaraSyncRun::STATUS_OK,
-                'api_calls' => $client->calls, 'fetched' => $fetched, 'created_count' => $created, 'updated_count' => $updated,
+                'api_calls' => $client->calls, ...$client->callColumns(),
+                'fetched' => $fetched, 'created_count' => $created, 'updated_count' => $updated,
                 'invoices_found' => $invoices,
                 'finished_at' => now(),
             ]);
@@ -161,7 +164,8 @@ class ClaraSyncService
 
             $run->update([
                 'status' => ClaraSyncRun::STATUS_ERROR, 'error' => $message,
-                'api_calls' => $client->calls, 'fetched' => $fetched, 'created_count' => $created, 'updated_count' => $updated,
+                'api_calls' => $client->calls, ...$client->callColumns(),
+                'fetched' => $fetched, 'created_count' => $created, 'updated_count' => $updated,
                 'finished_at' => now(),
             ]);
             $account->update(['last_sync_status' => ClaraAccount::SYNC_ERROR, 'last_sync_error' => $message]);

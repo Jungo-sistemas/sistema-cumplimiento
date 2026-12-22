@@ -10,9 +10,6 @@ class InvestmentRequest extends Model
 {
     use HasFactory;
 
-    // Los Excel y los Word no se pueden mostrar en el navegador; solo se descargan.
-    public const PREVIEWABLE_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png'];
-
     protected $fillable = [
         'group_id',
         'company_id',
@@ -22,6 +19,7 @@ class InvestmentRequest extends Model
         'deadline_at',
         'requested_by',
         'status',
+        // Ya no se llenan: los archivos están en investment_request_files. Quedan por las solicitudes viejas.
         'file_path',
         'original_name',
         'mime_type',
@@ -84,19 +82,9 @@ class InvestmentRequest extends Model
         return $this->hasOne(InvestmentRequestApproval::class)->where('status', 'pending');
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Helpers
-    |--------------------------------------------------------------------------
-    */
-
-    public function hasFile(): bool
+    // Los archivos del Anexo 8 (puede haber varios), en el orden en que se subieron.
+    public function files()
     {
-        return ! empty($this->file_path);
-    }
-
-    public function isPreviewable(): bool
-    {
-        return in_array($this->mime_type, self::PREVIEWABLE_MIME_TYPES, true);
+        return $this->hasMany(InvestmentRequestFile::class)->orderBy('id');
     }
 }

@@ -42,6 +42,9 @@
                 <p class="mt-3 whitespace-pre-line text-[15px] text-gray-700">{{ $finding->description }}</p>
 
                 <dl class="mt-4 grid grid-cols-1 gap-x-8 gap-y-1 text-sm text-gray-600 sm:grid-cols-2">
+                    @if($finding->checklistItem)
+                        <div class="sm:col-span-2"><dt class="inline text-gray-400">Criterio del checklist:</dt> <dd class="inline">{{ $finding->checklistItem->label() }}</dd></div>
+                    @endif
                     <div><dt class="inline text-gray-400">Proceso:</dt> <dd class="inline">{{ $regulation?->name ?? '—' }}</dd></div>
                     <div><dt class="inline text-gray-400">Empresa:</dt> <dd class="inline">{{ $audit->company?->procesos_name ?? $audit->company?->name ?? '—' }}</dd></div>
                     <div><dt class="inline text-gray-400">Auditoría:</dt> <dd class="inline">{{ $audit->scheduledLabel() ?? ucfirst($audit->plannedMonthLabel()) }}</dd></div>
@@ -145,7 +148,7 @@
             </p>
 
             <form method="POST" action="{{ route('mi-espacio.findings.root-cause', $finding) }}" enctype="multipart/form-data"
-                  class="mt-4 space-y-4" @submit="if (tooMany) { $event.preventDefault(); return; } $el.querySelector('[type=submit]').disabled = true">
+                  class="mt-4 space-y-4" @submit="if (tooMany || ! files.length) { $event.preventDefault(); return; } $el.querySelector('[type=submit]').disabled = true">
                 @csrf
                 <div>
                     <label for="root_cause" class="block text-sm font-medium text-gray-700">Causa raíz</label>
@@ -160,17 +163,25 @@
                               placeholder="Qué se va a hacer, quién y para cuándo.">{{ old('actions', $previous?->actions) }}</textarea>
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-700">Archivos de apoyo (opcional, hasta {{ $maxFiles }})</label>
-                    <input type="file" name="files[]" multiple @change="pick" accept="{{ $fileAccept }}"
+                    <label class="block text-sm font-medium text-gray-700">Archivos de apoyo (al menos 1, hasta {{ $maxFiles }})</label>
+                    @if($previous)
+                        {{-- Cada envío es una entrega nueva: los archivos de la devuelta no se vuelven a mandar solos. --}}
+                        <p class="mt-1 text-sm text-gray-500">Vuelve a adjuntar los archivos de apoyo; los que enviaste antes siguen en Entregas.</p>
+                    @endif
+                    <input type="file" name="files[]" multiple required @change="pick" accept="{{ $fileAccept }}"
                            class="mt-1 block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:font-semibold file:text-brand hover:file:bg-brand-100">
                     <p x-show="tooMany" x-cloak class="mt-1 text-sm font-semibold text-red-600">
                         Elegiste <span x-text="files.length"></span> archivos; el máximo es {{ $maxFiles }}.
                     </p>
                 </div>
-                <button type="submit" :disabled="tooMany"
-                        class="inline-flex rounded-lg bg-brand px-5 py-3 text-[15px] font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50">
-                    Enviar al auditor
-                </button>
+                {{-- Un botón apagado no muestra por qué: el texto de al lado lo dice mientras no haya archivos. --}}
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <button type="submit" :disabled="tooMany || ! files.length"
+                            class="inline-flex rounded-lg bg-brand px-5 py-3 text-[15px] font-semibold text-white hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50">
+                        Enviar al auditor
+                    </button>
+                    <p x-show="! files.length" class="text-sm text-gray-500">Adjunta al menos un archivo para enviar.</p>
+                </div>
             </form>
         </div>
     @endif
@@ -196,7 +207,7 @@
             <form method="POST" action="{{ route('mi-espacio.findings.evidence', $finding) }}" enctype="multipart/form-data"
                   class="mt-4 space-y-4" @submit="if (tooMany || ! files.length) { $event.preventDefault(); return; } $el.querySelector('[type=submit]').disabled = true">
                 @csrf
-                <label class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 px-6 py-8 text-center hover:border-brand hover:bg-brand-50/40">
+                <label class="relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 px-6 py-8 text-center hover:border-brand hover:bg-brand-50/40">
                     <x-icon name="document" class="h-6 w-6 text-brand" />
                     <span class="mt-2 text-[15px] font-semibold text-brand">Elegir archivos o tomar foto</span>
                     <span class="text-xs text-gray-500">Puedes elegir varios a la vez</span>
@@ -271,11 +282,9 @@
                 @if($submission->files->isNotEmpty())
                     <ul class="mt-3 flex flex-wrap gap-2">
                         @foreach($submission->files as $file)
-                            <li>
-                                <a href="{{ route('mi-espacio.findings.file', $file) }}"
-                                   class="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:border-brand hover:text-brand">
-                                    <x-icon name="document" class="h-4 w-4" />{{ $file->original_name }}
-                                </a>
+                            <li class="max-w-full">
+                                <x-attachment :nombre="$file->original_name" :ver="route('mi-espacio.findings.file.preview', $file)"
+                                              :descargar="route('mi-espacio.findings.file', $file)" />
                             </li>
                         @endforeach
                     </ul>

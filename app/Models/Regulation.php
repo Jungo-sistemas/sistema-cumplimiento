@@ -338,6 +338,68 @@ class Regulation extends Model
     |--------------------------------------------------------------------------
     */
 
+    /** Días antes del vencimiento en que un proceso pasa a "Por vencer" (amarillo). */
+    public const DUE_SOON_DAYS = 60;
+
+    /**
+     * Filtro "Estado" de la lista de procedimientos: por vigencia (semáforo) o por aprobación.
+     * Mismo criterio que statusColor(): vencido desde el día de su fecha, por vencer a 60 días o menos.
+     */
+    public const STATUS_FILTERS = [
+        'Vigencia' => [
+            'por_vencer' => 'Por vencer (60 días o menos)',
+            'vencido'    => 'Vencido',
+            'vigente'    => 'Vigente',
+        ],
+        'Aprobación' => [
+            'aprobado'       => 'Aprobado',
+            'liberado'       => 'Liberado (aprobado y vigente)',
+            'en_revision'    => 'En revisión / autorización',
+            'rechazado'      => 'Rechazado',
+            'sin_flujo'      => 'Sin flujo',
+            'desactualizado' => 'Desactualizado',
+        ],
+    ];
+
+    public function scopeWithStatus(\Illuminate\Database\Eloquent\Builder $query, string $status): \Illuminate\Database\Eloquent\Builder
+    {
+        $validUntil = fn (callable $where) => $query
+            ->where(fn ($q) => $q->whereNull('approval_status')->orWhere('approval_status', '!=', 'outdated'))
+            ->whereHas('currentVersion', fn ($v) => $where($v->whereNotNull('valid_until')));
+
+        return match ($status) {
+            'por_vencer' => $validUntil(fn ($v) => $v->where('valid_until', '>', now())->where('valid_until', '<=', now()->addDays(self::DUE_SOON_DAYS))),
+            'vencido'    => $validUntil(fn ($v) => $v->where('valid_until', '<=', now())),
+            'vigente'    => $validUntil(fn ($v) => $v->where('valid_until', '>', now()->addDays(self::DUE_SOON_DAYS))),
+            'aprobado'       => $query->where('approval_status', 'approved'),
+            // Lo que cuenta la tarjeta «Liberados» del inicio de Gestión: aprobado y sin vencer (o sin
+            // fecha de vigencia). Vence el día de su fecha, igual que 'vencido'.
+            'liberado'       => $query->where('approval_status', 'approved')
+                ->whereHas('currentVersion', fn ($v) => $v->where(fn ($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>', now()))),
+            // "En revisión" sin nivel de flujo no tiene aprobadores: en la lista sale como sin flujo
+            // ("Asignar flujo"), así que el filtro lo cuenta igual. Son restos de la regla vieja que
+            // dejaba en revisión un aprobado sin flujo al editarlo (antes de dic 2026).
+            'en_revision'    => $query->whereIn('approval_status', ['pending_review', 'pending_authorization'])->whereNotNull('impact_level'),
+            'rechazado'      => $query->where('approval_status', 'rejected'),
+            'sin_flujo'      => $query->where(fn ($q) => $q->whereNull('approval_status')
+                ->orWhere(fn ($q) => $q->whereIn('approval_status', ['pending_review', 'pending_authorization'])->whereNull('impact_level'))),
+            'desactualizado' => $query->where('approval_status', 'outdated'),
+            default          => $query,
+        };
+    }
+
+    /** Ordena por fecha de vencimiento de la versión vigente: el más cercano a vencer primero. */
+    public function scopeOrderByExpiry(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->orderBy(
+            RegulationVersion::select('valid_until')
+                ->whereColumn('regulation_versions.regulation_id', 'regulations.id')
+                ->where('is_current', true)
+                ->orderByDesc('id')
+                ->limit(1)
+        );
+    }
+
     /**
      * Green = active and valid
      * Yellow = near expiry (≤ 60 days) or no version yet
@@ -362,7 +424,7 @@ class Regulation extends Model
             return 'red';
         }
 
-        if ($version->valid_until->lte(now()->addDays(60))) {
+        if ($version->valid_until->lte(now()->addDays(self::DUE_SOON_DAYS))) {
             return 'yellow';
         }
 

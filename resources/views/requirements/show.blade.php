@@ -480,7 +480,7 @@
                     @foreach($responsibles as $responsible)
                         <option value="{{ $responsible->id }}"
                             {{ (int) old('responsible_user_id', $asset->responsible_user_id) === (int) $responsible->id ? 'selected' : '' }}>
-                            {{ $responsible->name }}
+                            {{ $responsible->name }} — {{ $responsible->email }}
                         </option>
                     @endforeach
                 </select>

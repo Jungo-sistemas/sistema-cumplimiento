@@ -18,7 +18,7 @@ class EmailPreviewTest extends TestCase
     {
         Mail::fake();
         Notification::fake();
-        $tables = ['users', 'regulations', 'regulation_approvals', 'audits', 'audit_findings', 'investment_requests', 'licenses', 'asset_requirements', 'regulation_shares'];
+        $tables = ['users', 'regulations', 'regulation_approvals', 'audits', 'audit_findings', 'investment_requests', 'investment_request_files', 'licenses', 'asset_requirements', 'regulation_shares'];
         $before = collect($tables)->mapWithKeys(fn ($t) => [$t => DB::table($t)->count()]);
 
         $previews = app(EmailPreviews::class);
