@@ -33,6 +33,7 @@ class ClaraAccount extends Model
         'client_id',
         'client_secret',
         'credentials_expire_at',
+        'monthly_call_limit',
         'last_synced_at',
         'last_sync_status',
         'last_sync_error',
@@ -52,10 +53,20 @@ class ClaraAccount extends Model
             'excel_aliases'         => 'array',
             'client_secret'         => 'encrypted',
             'credentials_expire_at' => 'datetime',
+            'monthly_call_limit'    => 'integer',
             'last_synced_at'        => 'datetime',
             'sync_cursor'           => 'date',
             'invoice_scan'          => 'array',
         ];
+    }
+
+    /**
+     * Llamadas a la API al mes que le tocan a este sistema para la empresa (la mitad del acuerdo
+     * con Clara; la otra mitad es de otro desarrollo). Solo para avisos.
+     */
+    public function monthlyCallLimit(): int
+    {
+        return max(1, (int) ($this->monthly_call_limit ?? config('services.clara.monthly_call_limit', 400)));
     }
 
     public function company(): BelongsTo
