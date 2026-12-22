@@ -88,6 +88,23 @@ trait HasCascadeo
             && \App\Cascadeo\Models\GroupUnit::anyActive();
     }
 
+    /**
+     * Leyenda de la unidad de negocio (qué incluyen sus objetivos) en la boleta y el resumen: perfiles
+     * tipo admin (admin, superadmin, director de grupo) y dirección (rol kpi con el nodo de dirección).
+     * Regionales, gerentes de zona y supervisores no la ven (pedido del 18 dic 2026).
+     */
+    public function cascadeoSeesUnitLegend(): bool
+    {
+        if (! $this->canAccessCascadeo()) {
+            return false;
+        }
+        if (! $this->isKpi() || $this->isCascadeoGroupDirector()) {
+            return true;
+        }
+
+        return $this->orgNodes()->where('kind', OrgNode::KIND_DIRECCION)->where('is_active', true)->exists();
+    }
+
     /** Empresas con el Cascadeo habilitado (config/cascadeo.php) a las que el usuario tiene acceso. */
     public function cascadeoCompanies(): Collection
     {

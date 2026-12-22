@@ -2,6 +2,7 @@
 
 namespace App\Cascadeo\Http\Controllers;
 
+use App\Cascadeo\Models\GroupUnit;
 use App\Cascadeo\Services\Period;
 use App\Cascadeo\Services\Summary;
 use App\Http\Controllers\Controller;
@@ -43,6 +44,8 @@ class CascadeoSummaryController extends Controller
             'period'      => $period->key(),
             'periodLabel' => $period->label(),
             'monthLabel'  => $period->monthLabel(),
+            // Dirección y perfiles tipo admin: qué incluyen los objetivos de su unidad de negocio
+            'unitLegend'  => $user->cascadeoSeesUnitLegend() ? GroupUnit::legendForCompany($user->cascadeoRootNodes()->first()?->company_id) : null,
         ]);
     }
 }

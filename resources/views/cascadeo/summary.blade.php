@@ -210,6 +210,9 @@
             </div>
         </div>
 
+        {{-- Dirección y perfiles tipo admin: qué incluyen los objetivos de la unidad de negocio --}}
+        @include('cascadeo.partials.unit-legend')
+
         @if($zoneIds)
             <div class="cs-notice mb-4">
                 <x-cascadeo.icon name="info" class="mt-0.5 h-4 w-4 shrink-0" />

@@ -2,6 +2,7 @@
 
 namespace App\Cascadeo\Http\Controllers;
 
+use App\Cascadeo\Models\GroupUnit;
 use App\Cascadeo\Models\OrgNode;
 use App\Cascadeo\Services\Levers;
 use App\Cascadeo\Services\Period;
@@ -72,6 +73,8 @@ class CascadeoController extends Controller
             'isRoot'      => $node->id === $request->user()->cascadeoRootNodes()->first()?->id,
             // Arriba de la ruta: la vista de grupo, para quien la ve
             'groupName'   => $request->user()->seesCascadeoGroup() ? config('cascadeo.grupo.nombre') : null,
+            // Dirección y perfiles tipo admin: qué incluyen los objetivos de su unidad de negocio
+            'unitLegend'  => $request->user()->cascadeoSeesUnitLegend() ? GroupUnit::legendForCompany($node->company_id) : null,
             // Perfiles de arriba: los supervisores también contra el plan (el supervisor no ve el suyo)
             'planFirst'   => $request->user()->cascadeoSeesSupervisorPlan(),
             // Dirección y regionales: saltar directo a la boleta de una zona

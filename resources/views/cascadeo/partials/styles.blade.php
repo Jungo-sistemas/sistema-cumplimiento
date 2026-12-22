@@ -81,4 +81,11 @@
     .cs .cs-lever-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
     .cs .cs-lever-sum{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--cs-muted);margin-top:2px;}
     .cs .cs-lever-sum strong{color:var(--cs-purple-2);}
+    /* Leyenda de la unidad de negocio: qué incluyen sus objetivos (vista de grupo, boleta y resumen) */
+    .cs .cs-g-cov{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;font-size:11.5px;font-weight:600;line-height:1.3;padding:2px 8px;border:1px solid;border-radius:100px;}
+    .cs .cs-g-legend{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding:10px 14px;border:1px solid;border-radius:12px;margin-bottom:16px;}
+    .cs .cs-g-cov-completo{background:#EAF3EC;border-color:#BFD9C6;color:#244632;}
+    .cs .cs-g-cov-propuesto{background:#FDF4DA;border-color:#F0D98A;color:#6B4F00;}
+    .cs .cs-g-cov-estrategico{background:#F1EEF8;border-color:#D8D0EA;color:#4B3A75;}
+    .cs .cs-g-cov-pendiente{background:#F4F4F5;border-color:#D4D4D8;border-style:dashed;color:#52525B;}
 </style>

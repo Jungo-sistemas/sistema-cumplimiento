@@ -279,6 +279,34 @@ class CascadeoGroupTest extends TestCase
         $this->assertFalse($super->fresh()->seesCascadeoGroup());
     }
 
+    public function test_direction_and_admins_see_the_unit_legend_in_the_scorecard_and_summary(): void
+    {
+        $legend = 'Incluye: estratégico + operativo';
+
+        // Sin la vista de grupo cargada no hay leyenda
+        $admin = $this->user('admin', $this->mdi, 'company', 'admin@example.com');
+        $this->actingAs($admin)->get(route('cascadeo.index'))->assertOk()->assertDontSee($legend);
+
+        $this->artisan('cascadeo:objetivos-grupo', ['archivo' => $this->sample(), '--anio' => 2027])->assertSuccessful();
+
+        $direccion = $this->user('kpi', $this->mdi);
+        $direccion->orgNodes()->attach($this->dir);
+        $gerente = $this->user('kpi', $this->mdi);
+        $gerente->orgNodes()->attach($this->zone);
+
+        foreach (['admin' => $admin, 'dirección' => $direccion] as $who => $user) {
+            $this->assertTrue($user->cascadeoSeesUnitLegend(), $who);
+            $this->actingAs($user)->get(route('cascadeo.index'))->assertOk()->assertSee($legend)->assertSee('MDI');
+            $this->actingAs($user)->get(route('cascadeo.show', $this->zone))->assertOk()->assertSee($legend);
+            $this->actingAs($user)->get(route('cascadeo.summary'))->assertOk()->assertSee($legend);
+        }
+
+        // Gerente de zona (y regionales, supervisores): no
+        $this->assertFalse($gerente->cascadeoSeesUnitLegend());
+        $this->actingAs($gerente)->get(route('cascadeo.index'))->assertOk()->assertDontSee($legend);
+        $this->actingAs($gerente)->get(route('cascadeo.summary'))->assertOk()->assertDontSee($legend);
+    }
+
     public function test_the_access_command_explains_the_director(): void
     {
         $this->user('admin', $this->outside, 'company', 'director@example.com');

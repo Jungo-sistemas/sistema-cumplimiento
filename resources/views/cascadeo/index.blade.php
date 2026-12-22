@@ -67,6 +67,9 @@
             </div>
         </div>
 
+        {{-- Dirección y perfiles tipo admin: qué incluyen los objetivos de la unidad de negocio --}}
+        @include('cascadeo.partials.unit-legend')
+
         {{-- Resumen --}}
         <div class="cs-metrics">
             <div class="cs-metric">

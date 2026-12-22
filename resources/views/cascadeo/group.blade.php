@@ -1,10 +1,21 @@
 @use('App\Cascadeo\Services\Summary')
 @use('App\Cascadeo\Services\Scorecard')
 
-{{-- Vista de grupo (solo consulta): el grupo, sus unidades de negocio y los objetivos de cada una con la meta
-     del año. La unidad con el Cascadeo (MDI) trae su cumplimiento del periodo; el grupo, el promedio de las que lo tienen. --}}
+{{-- Vista de grupo (solo consulta): el grupo y sus unidades de negocio, cada una con la leyenda de qué incluye,
+     sus KPIs con la meta de cada mes y sus objetivos del Hoshin. La unidad con el Cascadeo (MDI) trae su cumplimiento
+     del periodo; el grupo, el promedio de las que lo tienen. --}}
 @php
     $totalObjectives = $units->sum(fn ($unit) => $unit->objectives->count());
+    $totalKpis = $units->sum(fn ($unit) => $unit->kpis->count());
+    $monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    // Celda de meta: número con su formato, el texto que trae o "Por definir"
+    $kpiCell = fn ($kpi, ?float $value, ?string $text, bool $pending) => $value !== null
+        ? e($kpi->display($value))
+        : ($text !== null
+            ? '<span class="cs-g-txt">' . e($text) . '</span>'
+            : ($pending ? '<span class="cs-g-txt">Por definir</span>' : '<span class="cs-g-dash">—</span>'));
+    $pendingTitle = 'Meta por definir o por confirmar con la unidad de negocio';
+    $unitFoot = fn ($unit) => $unit->kpis->isNotEmpty() ? $unit->kpis->count() . ' KPIs' : $unit->objectives->count() . ' objetivos';
     $first = $selected ?? $units->first()?->id;
     $q = array_filter(['periodo' => $period, 'vista' => $vista]);
     $pctText = fn (?float $pct) => $pct !== null ? number_format($pct, 1) . '%' : 'Sin datos';
@@ -80,6 +91,18 @@
         .cs .cs-it-node .cs-src-tag{align-self:flex-start;}
         .cs .cs-it-toggle{margin-top:6px;font-size:12px;font-weight:600;color:var(--cs-purple-2);background:#fff;border:1px solid var(--cs-line);border-radius:100px;padding:1px 10px;position:relative;z-index:1;}
         .cs .cs-g-result{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid var(--cs-line);border-top-width:4px;border-radius:14px;padding:12px 16px;margin-bottom:16px;}
+        /* Pestañas del panel y tabla de KPIs con su meta de cada mes */
+        .cs .cs-g-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;}
+        .cs .cs-g-tabs button{font-size:13px;font-weight:600;padding:6px 12px;border-radius:8px;border:1px solid var(--cs-line);color:var(--cs-muted);background:#fff;}
+        .cs .cs-g-tabs button.is-active{background:var(--cs-purple-2);border-color:var(--cs-purple-2);color:#fff;}
+        .cs .cs-g-kt th,.cs .cs-g-kt td{white-space:nowrap;font-size:12.5px;}
+        .cs .cs-g-kt .cs-g-kname{white-space:normal;min-width:220px;max-width:340px;}
+        .cs .cs-g-kt .cs-g-kmeta{font-size:11px;color:var(--cs-muted);}
+        .cs .cs-g-kt .cs-g-hl{background:#F3EDFA;}
+        .cs .cs-g-kt td.cs-g-pend{background:#FFF2CC;}
+        .cs .cs-g-txt{display:inline-block;max-width:120px;white-space:normal;font-size:11px;line-height:1.25;color:var(--cs-muted);}
+        .cs .cs-g-dash{color:var(--cs-muted-2);}
+        .cs .cs-g-swatch{display:inline-block;width:12px;height:12px;border-radius:3px;background:#FFF2CC;border:1px solid #F0D98A;vertical-align:-1px;margin-right:4px;}
     </style>
 
     <div class="cs mx-auto max-w-[1200px] py-6"
@@ -91,7 +114,9 @@
             <div class="min-w-[220px] flex-1">
                 <h1 class="cs-title">{{ $groupName }}</h1>
                 <p class="cs-subtitle">
-                    Objetivos estratégicos {{ $year }} · {{ $units->count() }} unidades de negocio · {{ $totalObjectives }} objetivos ·
+                    Objetivos estratégicos {{ $year }} · {{ $units->count() }} unidades de negocio ·
+                    @if($totalKpis) {{ $totalKpis }} KPIs con meta mensual · @endif
+                    @if($totalObjectives) {{ $totalObjectives }} objetivos del Hoshin · @endif
                     Resultados: {{ $annual ? 'acumulado a ' . $periodLabel : $periodLabel }}
                 </p>
             </div>
@@ -147,7 +172,7 @@
                                             @else
                                                 <span class="cs-src-tag">Sin medir</span>
                                             @endif
-                                            <span class="cs-it-foot">{{ $unit->objectives->count() }} objetivos</span>
+                                            <span class="cs-it-foot">{{ $unitFoot($unit) }}</span>
                                         </button>
                                         @if($result)
                                             {{-- MDI: primero su director (el % de MDI es el suyo), luego regiones y gerentes de zona --}}
@@ -208,12 +233,15 @@
             <div class="cs-g-stem"></div>
             <div class="cs-g-units">
                 @foreach($units as $unit)
-                    @php $result = $results[$unit->id]; @endphp
+                    @php $result = $results[$unit->id]; $coverage = $unit->coverage(); @endphp
                     <button type="button" class="cs-g-unit cs-heat-{{ Summary::heat($result['total'] ?? null) }}"
                             :class="{ 'is-selected': selected === {{ $unit->id }} }"
                             @click="selected = {{ $unit->id }}; history.replaceState(null, '', '?' + new URLSearchParams({{ json_encode(['anio' => $year] + $q) }}).toString() + '&unidad={{ $unit->id }}')">
                         <span class="cs-g-unit-name">{{ $unit->name }}</span>
                         <span class="cs-g-unit-company">{{ $unit->company?->name ?? '' }}</span>
+                        @if($coverage)
+                            <span class="cs-g-cov cs-g-cov-{{ $coverage['key'] }}" title="{{ $coverage['label'] }}">{{ $coverage['short'] }}</span>
+                        @endif
                         @if($result)
                             <span @class(['cs-g-pct', 'is-none' => $result['total'] === null])>{{ $pctText($result['total']) }}</span>
                             <span class="cs-bar"><span style="width: {{ Summary::barWidth($result['total']) }}%"></span></span>
@@ -221,7 +249,7 @@
                             <span class="cs-g-pct is-none" title="Esta unidad todavía no tiene Cascadeo: solo sus objetivos y metas">Sin medir</span>
                         @endif
                         <span class="cs-g-unit-foot">
-                            <span>{{ $unit->objectives->count() }} objetivos</span>
+                            <span>{{ $unitFoot($unit) }}</span>
                             @if($result)
                                 <span class="cs-src-tag" title="Tiene su Cascadeo completo: se puede bajar por su organigrama">Cascadeo</span>
                             @endif
@@ -232,8 +260,14 @@
 
             {{-- Objetivos de la unidad elegida --}}
             @foreach($units as $unit)
-                @php $result = $results[$unit->id]; @endphp
-                <div class="cs-card" id="cs-g-panel-{{ $unit->id }}" x-show="selected === {{ $unit->id }}" @if($unit->id !== $first) style="display:none" @endif>
+                @php
+                    $result   = $results[$unit->id];
+                    $coverage = $unit->coverage();
+                    $hasKpis  = $unit->kpis->isNotEmpty();
+                    $hasObjs  = $unit->objectives->isNotEmpty();
+                @endphp
+                <div class="cs-card" id="cs-g-panel-{{ $unit->id }}" x-show="selected === {{ $unit->id }}" @if($unit->id !== $first) style="display:none" @endif
+                     x-data="{ tab: '{{ $hasKpis ? 'kpis' : 'hoshin' }}' }">
                     <div class="cs-section">
                         <div>
                             <span class="cs-section-title">{{ $unit->name }}</span>
@@ -253,6 +287,9 @@
                         @endif
                     </div>
 
+                    {{-- Leyenda: qué incluye la unidad (dónde falta el Tablero de Indicadores) --}}
+                    @include('cascadeo.partials.unit-legend', ['unitLegend' => $coverage])
+
                     @if($result)
                         <div class="cs-g-result cs-heat-{{ Summary::heat($result['total']) }}">
                             <span @class(['cs-g-pct', 'is-none' => $result['total'] === null])>{{ $pctText($result['total']) }}</span>
@@ -262,12 +299,88 @@
                                 </div>
                                 <div class="text-xs" style="color:var(--cs-muted)">
                                     {{ $result['status']['label'] }} · calificación de la boleta completa de {{ $result['root']->name }}
-                                    ({{ $result['measured'] }}% de su ponderación con dato). Abajo, solo los KPI del Hoshin.
+                                    ({{ $result['measured'] }}% de su ponderación con dato).
+                                    {{ $hasKpis ? 'En "Objetivos del Hoshin", los KPI del Hoshin con su indicador de la boleta.' : 'Abajo, solo los KPI del Hoshin.' }}
                                 </div>
                             </div>
                         </div>
                     @endif
 
+                    @if($hasKpis && $hasObjs)
+                        <div class="cs-g-tabs" role="tablist">
+                            <button type="button" role="tab" :class="{ 'is-active': tab === 'kpis' }" @click="tab = 'kpis'">KPIs y metas mensuales {{ $year }} ({{ $unit->kpis->count() }})</button>
+                            <button type="button" role="tab" :class="{ 'is-active': tab === 'hoshin' }" @click="tab = 'hoshin'">Objetivos del Hoshin ({{ $unit->objectives->count() }})</button>
+                        </div>
+                    @endif
+
+                    {{-- KPIs del Gerente / Director de la unidad con la meta de cada mes --}}
+                    @if($hasKpis)
+                        <div x-show="tab === 'kpis'">
+                            <div class="cs-table-wrap"><div class="cs-table-scroll">
+                                <table class="cs-table cs-g-kt">
+                                    <thead>
+                                        <tr>
+                                            <th class="cs-g-num">#</th>
+                                            <th>KPI</th>
+                                            <th>Unidad</th>
+                                            <th>Sentido</th>
+                                            <th class="num">Base {{ $year - 1 }}</th>
+                                            @foreach($monthNames as $i => $m)
+                                                <th @class(['num', 'cs-g-hl' => $kpiMonth === $i + 1])>{{ $m }}</th>
+                                            @endforeach
+                                            <th class="num">Meta {{ $year }}</th>
+                                        </tr>
+                                    </thead>
+                                    @foreach($unit->kpis->groupBy(fn ($k) => $k->objective ?? '') as $objective => $rows)
+                                        <tbody>
+                                            @if($objective !== '')
+                                                <tr class="cs-obj-row">
+                                                    <td colspan="18">
+                                                        <div class="cs-obj-head">
+                                                            <span class="cs-obj-tag">Objetivo {{ $loop->iteration }}</span>
+                                                            <span class="cs-obj-text">{{ $objective }}</span>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            @endif
+                                            @foreach($rows as $kpi)
+                                                @php $byMonth = $kpi->targets->keyBy('month'); @endphp
+                                                <tr>
+                                                    <td class="cs-g-num">{{ $kpi->number }}</td>
+                                                    <td class="cs-g-kname">
+                                                        {{ $kpi->name }}
+                                                        @if($kpi->origin || $kpi->strategic)
+                                                            <div class="cs-g-kmeta">{{ collect([$kpi->origin, $kpi->strategic])->filter()->implode(' · ') }}</div>
+                                                        @endif
+                                                    </td>
+                                                    <td>{{ $kpi->unit }}</td>
+                                                    <td title="{{ $kpi->isDown() ? 'Menos es mejor' : 'Más es mejor' }}">{{ $kpi->isDown() ? '↓ Menos' : '↑ Más' }}</td>
+                                                    <td class="num">{!! $kpiCell($kpi, $kpi->base_value, $kpi->base_text, false) !!}</td>
+                                                    @foreach(range(1, 12) as $m)
+                                                        @php $t = $byMonth->get($m); $pending = (bool) $t?->is_pending; @endphp
+                                                        <td @class(['num', 'cs-g-pend' => $pending, 'cs-g-hl' => ! $pending && $kpiMonth === $m]) @if($pending) title="{{ $pendingTitle }}" @endif>
+                                                            {!! $kpiCell($kpi, $t?->value, $t?->text, $pending) !!}
+                                                        </td>
+                                                    @endforeach
+                                                    <td @class(['num', 'font-semibold', 'cs-g-pend' => $kpi->annual_pending])
+                                                        title="{{ collect([$kpi->annual_pending ? $pendingTitle : null, $kpi->source ? 'Fuente: ' . $kpi->source : null])->filter()->implode(' · ') }}">
+                                                        {!! $kpiCell($kpi, $kpi->annual_value, $kpi->annual_text, $kpi->annual_pending) !!}
+                                                    </td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    @endforeach
+                                </table>
+                            </div></div>
+                            <p class="mt-2 text-xs" style="color:var(--cs-muted)">
+                                <span class="cs-g-swatch"></span>Amarillo: meta por definir o por confirmar con la unidad de negocio.
+                                La fuente de cada meta aparece al pasar el cursor sobre la meta anual. Real y cumplimiento: pendientes de captura.
+                            </p>
+                        </div>
+                    @endif
+
+                    @if($hasObjs)
+                    <div x-show="tab === 'hoshin'" @if($hasKpis) style="display:none" @endif>
                     @php
                         $cols   = $result ? 6 : 2;
                         $links  = $result['links'] ?? [];
@@ -351,6 +464,8 @@
                             @endforeach
                         </table>
                     </div></div>
+                    </div>
+                    @endif
                 </div>
             @endforeach
         @endif
