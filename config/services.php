@@ -62,7 +62,8 @@ return [
         'invoice_window_days' => (int) env('CLARA_INVOICE_WINDOW_DAYS', 120),
         // Avisos del tablero: llamadas del plan al mes, las que se apartan para pruebas hechas
         // fuera del sistema (no quedan en clara_sync_runs) y desde qué % de uso se avisa.
-        'monthly_call_limit' => (int) env('CLARA_MONTHLY_CALL_LIMIT', 2000),
+        // Límite por empresa si la cuenta no tiene uno propio (clara_accounts.monthly_call_limit).
+        'monthly_call_limit' => (int) env('CLARA_MONTHLY_CALL_LIMIT', 400),
         'reserved_calls' => (int) env('CLARA_RESERVED_CALLS', 15),
         'calls_warning_pct' => (int) env('CLARA_CALLS_WARNING_PCT', 80),
         'timeout' => (int) env('CLARA_TIMEOUT', 30),

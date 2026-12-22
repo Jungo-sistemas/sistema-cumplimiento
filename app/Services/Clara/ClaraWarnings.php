@@ -27,7 +27,8 @@ class ClaraWarnings
             'expired'  => $expired,
             'expiring' => $expiring,
             'calls'    => $calls,
-            'count'    => $expired->count() + $expiring->count() + ($calls['isWarning'] ? 1 : 0),
+            // Un aviso por cada empresa que pasó el % de su límite (o el total, si nadie en particular).
+            'count'    => $expired->count() + $expiring->count() + max($calls['warningAccounts'], $calls['isWarning'] ? 1 : 0),
         ];
     }
 
@@ -46,6 +47,14 @@ class ClaraWarnings
 
     private function calls(Collection $accounts): array
     {
+        $result = $this->callTotals($accounts);
+        $result['warningAccounts'] = count(array_filter($result['byAccount'], fn ($row) => $row['isWarning']));
+
+        return $result;
+    }
+
+    private function callTotals(Collection $accounts): array
+    {
         $today = ClaraSyncService::today();
         $byAccount = ClaraSyncRun::whereIn('clara_account_id', $accounts->modelKeys())
             ->whereBetween('synced_on', [$today->startOfMonth()->toDateString(), $today->endOfMonth()->toDateString()])
@@ -57,9 +66,11 @@ class ClaraWarnings
             ->get()
             ->keyBy('clara_account_id');
 
+        // Cada empresa tiene su límite (ClaraAccount::monthlyCallLimit); el total es la suma.
+        $warnPct = (int) config('services.clara.calls_warning_pct', 80);
         $synced = (int) $byAccount->sum('calls');
         $reserved = max(0, (int) config('services.clara.reserved_calls', 15));
-        $limit = max(1, (int) config('services.clara.monthly_call_limit', 2000));
+        $limit = max(1, (int) $accounts->sum(fn ($a) => $a->monthlyCallLimit()));
         $used = $synced + $reserved;
         $pct = min(100, $used * 100 / $limit);
 
@@ -71,12 +82,13 @@ class ClaraWarnings
             'limit'     => $limit,
             'remaining' => max(0, $limit - $used),
             'pct'       => $pct,
-            'isWarning' => $pct >= (int) config('services.clara.calls_warning_pct', 80),
+            'isWarning' => $pct >= $warnPct,
+            'warnPct'   => $warnPct,
             // Desglose por tipo de llamada (ClaraClient::KINDS). "other" = llamadas de corridas
             // anteriores al desglose (11-dic-2026), que solo guardaron el total.
             'byKind'    => $this->kindTotals($byAccount),
             'byAccount' => $accounts
-                ->map(function ($a) use ($byAccount) {
+                ->map(function ($a) use ($byAccount, $warnPct) {
                     $row = $byAccount[$a->id] ?? null;
                     $kinds = [
                         'token'          => (int) ($row->token ?? 0),
@@ -85,19 +97,24 @@ class ClaraWarnings
                         'invoice_single' => (int) ($row->invoice_single ?? 0),
                     ];
                     $calls = (int) ($row->calls ?? 0);
+                    $accountLimit = $a->monthlyCallLimit();
+                    $accountPct = $calls * 100 / $accountLimit;
 
                     return [
                         'name'        => $a->name,
                         'calls'       => $calls,
+                        'limit'       => $accountLimit,
+                        'pct'         => $accountPct,
+                        'isWarning'   => $accountPct >= $warnPct,
                         'runs'        => (int) ($row->runs ?? 0),
                         'manual_runs' => (int) ($row->manual_runs ?? 0),
                         'other'       => max(0, $calls - array_sum($kinds)),
                     ] + $kinds;
                 })
-                ->filter(fn ($row) => $row['calls'] > 0)
-                ->sortByDesc('calls')
+                // Todas las empresas, la más cerca de su límite primero.
+                ->sortByDesc('pct')
                 ->values()
                 ->all(),
-        ];
+        ] + ['warningAccounts' => 0];
     }
 }
