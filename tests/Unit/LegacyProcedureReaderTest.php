@@ -252,6 +252,29 @@ class LegacyProcedureReaderTest extends TestCase
         $this->assertSame('El Jefe revisará el diagrama de actividades y lo firmará.', $steps[0]['titulo']);
     }
 
+    public function test_la_seccion_termina_en_la_lista_de_anexos_aunque_antes_venga_una_firma(): void
+    {
+        $steps = LegacyProcedureReader::steps(["a) Resumen mensual\n1. El coordinador hará el resumen mensual.\n"
+            . "C. Juan Pérez Gerente de Operación\nAnexo 1: Reporte administrativo\nAnexo 2: Pronóstico semanal\n"
+            . "Para ingresar, respeta las indicaciones:\n1.- Llevar zapato cerrado.\n2.- Dejar los objetos personales con un familiar.",
+        ]);
+
+        // Sin punto final antes de "Anexo 1:" parecería un anexo citado; el "Anexo 2:" que sigue lo confirma como lista.
+        $this->assertSame(['a.1'], array_column($steps, 'numero'));
+        $this->assertStringNotContainsString('Anexo', $steps[0]['titulo']);
+    }
+
+    public function test_las_cajas_de_un_diagrama_entre_dos_temas_no_cortan_la_seccion(): void
+    {
+        // LibreOffice saca como texto las cajas del diagrama del tema a): muchos renglones cortos.
+        $diagrama = "Inicio\nEncender\nServidores\nVerificar\nTaquillas, Puntos\nde Venta,\nEncender\nConmutador\nRevisar\nFuncionan?\nFin";
+        $steps = LegacyProcedureReader::steps(["Actividades:\na) Diagrama de actividades\n{$diagrama}\n"
+            . "b) Inicio de operación\n1. El Responsable encenderá los servidores.\n2. El Responsable avisará al Gerente.",
+        ]);
+
+        $this->assertSame(['b.1', 'b.2'], array_column($steps, 'numero'));
+    }
+
     public function test_un_renglon_con_numero_sin_punto_no_le_gana_al_punto_1(): void
     {
         $steps = LegacyProcedureReader::steps(["I. Actividades:\n"
