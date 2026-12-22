@@ -250,7 +250,12 @@
                                             <span class="block text-xs text-gray-500">Cumplido · vence el documento</span>
                                         @endif
                                     </td>
-                                    <td class="px-3 py-2 text-gray-700">{{ $r->asset_name }}</td>
+                                    <td class="px-3 py-2 text-gray-700">
+                                        {{ $r->asset_name }}
+                                        @if($r->asset_code)
+                                            <span class="block text-xs text-gray-500">{{ $r->asset_code }}</span>
+                                        @endif
+                                    </td>
                                     <td class="px-3 py-2 text-gray-600 hidden md:table-cell">{{ $r->company_name }}</td>
                                     <td class="px-3 py-2 text-gray-600 hidden lg:table-cell">{{ $r->asset_type_name ?? '—' }}</td>
                                     <td class="px-3 py-2 text-gray-600 hidden lg:table-cell">{{ $r->authority !== '' ? $r->authority : '—' }}</td>
