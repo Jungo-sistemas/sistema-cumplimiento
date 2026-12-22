@@ -36,8 +36,11 @@ class LegacyProcedureReader
     /** Subpunto: "1.1Para dar…", "1.1 Para dar…" o "1.1. Para dar…". */
     private const SUB_POINT = '/^(\d{1,2})\.(\d{1,2})\.?\s*(?=[\p{Lu}“"¿¡])(.*)$/u';
 
-    /** Fin de la sección: el primer anexo ("Anexo 1: “Método de selección”"). */
-    private const END = '/^Anexo\s+\d+\s*:/iu';
+    /** Fin de la sección: el primer anexo ("Anexo 1: “Método de selección”", también "Anexo1:"). */
+    private const END = '/^Anexo\s*\d+\s*:/iu';
+
+    /** Un renglón de la lista de anexos, con o sin dos puntos: "Anexo 2: Alertas" o "Anexo 2  Evidencia…". */
+    private const ANNEX = '/^Anexo\s*\d+\b/iu';
 
     /** Encabezado de otra sección del documento: "II.Tópicos:", "III.Indicadores:", "V. Glosario". */
     private const OTHER_SECTION = '/^(II|III|IV|V|VI|VII|VIII|IX|X)\s*\.\s*\p{Lu}/u';
@@ -147,10 +150,12 @@ class LegacyProcedureReader
                 // vuelve a mirar en steps().
                 $from = $i > 0 && preg_match(self::SECTION, $lines[$i - 1]) ? $i - 1 : $i;
                 foreach (array_slice($lines, $from, null, true) as $k => $rest) {
-                    // Dos "Anexo N:" seguidos son la lista de anexos, aunque el renglón anterior sea una firma.
-                    $annexes = preg_match(self::END, $lines[$k + 1] ?? '');
-                    if ((preg_match(self::OTHER_SECTION, $rest) && ! preg_match(self::SECTION, $rest))
-                        || (preg_match(self::END, $rest) && ($annexes || preg_match('/([.)”"]|NCM)$/u', $previous)))) {
+                    // Dos renglones "Anexo N" seguidos son la lista de anexos (con o sin dos puntos), aunque el
+                    // renglón anterior sea una firma.
+                    $annexes = preg_match(self::ANNEX, $rest) && preg_match(self::ANNEX, $lines[$k + 1] ?? '');
+                    if ($annexes
+                        || (preg_match(self::OTHER_SECTION, $rest) && ! preg_match(self::SECTION, $rest))
+                        || (preg_match(self::END, $rest) && preg_match('/([.)”"]|NCM)$/u', $previous))) {
                         break;
                     }
                     $section[] = $rest;

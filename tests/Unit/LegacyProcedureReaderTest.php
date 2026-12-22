@@ -264,6 +264,28 @@ class LegacyProcedureReaderTest extends TestCase
         $this->assertStringNotContainsString('Anexo', $steps[0]['titulo']);
     }
 
+    public function test_un_anexo_sin_espacio_antes_del_numero_tambien_termina_la_seccion(): void
+    {
+        $steps = LegacyProcedureReader::steps(["a) Ratificación de la ruta\n1. El Jefe de Logística confirmará la ruta.\n"
+            . "2. El Jefe de Logística notificará los cambios al cliente.\nAnexo1: Pasos para calcular la ruta",
+        ]);
+
+        $this->assertSame(['a.1', 'a.2'], array_column($steps, 'numero'));
+        $this->assertSame('El Jefe de Logística notificará los cambios al cliente.', $steps[1]['titulo']);
+    }
+
+    public function test_dos_anexos_seguidos_sin_dos_puntos_terminan_la_seccion(): void
+    {
+        // Después de los anexos viene su contenido: un título y una carta con "1." no deben abrir un tema b).
+        $steps = LegacyProcedureReader::steps(["a) Actividades mensuales\n1. El Gerente de Cobranza conciliará los saldos.\n"
+            . "Anexo 2  Evidencia de solución a NCM\nAnexo 1 Escalaciones del personal\nb)Suspensión de clientes\n"
+            . "Estimado cliente: le invitamos a realizar sus pagos.\n1. Pagar antes del día 5 del mes.",
+        ]);
+
+        $this->assertSame(['a.1'], array_column($steps, 'numero'));
+        $this->assertStringNotContainsString('Anexo', $steps[0]['titulo']);
+    }
+
     public function test_las_cajas_de_un_diagrama_entre_dos_temas_no_cortan_la_seccion(): void
     {
         // LibreOffice saca como texto las cajas del diagrama del tema a): muchos renglones cortos.
