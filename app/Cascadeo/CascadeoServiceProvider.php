@@ -87,6 +87,7 @@ class CascadeoServiceProvider extends ServiceProvider
                 Console\Commands\CascadeoMetasMesAnterior::class,
                 Console\Commands\CascadeoMetasNuevos::class,
                 Console\Commands\CascadeoObjetivosGrupo::class,
+                Console\Commands\CascadeoKpisGrupo::class,
                 Console\Commands\CascadeoOrganigrama::class,
                 Console\Commands\CascadeoPermisos::class,
                 Console\Commands\CascadeoLigar::class,

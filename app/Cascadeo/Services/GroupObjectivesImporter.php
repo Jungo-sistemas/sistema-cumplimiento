@@ -4,9 +4,7 @@ namespace App\Cascadeo\Services;
 
 use App\Cascadeo\Models\GroupObjective;
 use App\Cascadeo\Models\GroupUnit;
-use App\Models\Company;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use RuntimeException;
 use Throwable;
@@ -229,34 +227,17 @@ class GroupObjectivesImporter
     /** @return array{0: ?int, 1: ?string, 2: ?string} id y nombre de la empresa, y aviso si no se ligó */
     private function company(string $unit): array
     {
-        $map = collect(config('cascadeo.grupo.unidades', []));
-        $key = $map->keys()->first(fn ($k) => self::normalize($k) === self::normalize($unit));
-
-        if ($key === null) {
-            return [null, null, "{$unit}: no está en cascadeo.grupo.unidades, queda sin empresa."];
-        }
-        if ($map[$key] === null) {
-            return [null, null, null];
-        }
-
-        $company = Company::whereRaw('UPPER(name) = ?', [mb_strtoupper($map[$key])])->first();
-
-        return $company
-            ? [$company->id, $company->name, null]
-            : [null, null, "{$unit}: no existe la empresa \"{$map[$key]}\", queda sin empresa."];
+        return GroupUnit::companyFor($unit);
     }
 
     /** Orden de cascadeo.grupo.unidades; las que no están ahí, al final en el orden del Excel. */
     private function sortOrder(string $unit, int|false $appearance): int
     {
-        $keys  = array_keys(config('cascadeo.grupo.unidades', []));
-        $index = collect($keys)->search(fn ($k) => self::normalize($k) === self::normalize($unit));
-
-        return $index !== false ? $index + 1 : 100 + (int) $appearance;
+        return GroupUnit::sortOrderFor($unit, $appearance);
     }
 
     private static function normalize(mixed $value): string
     {
-        return preg_replace('/\s+/u', ' ', trim(Str::ascii(mb_strtolower((string) $value))));
+        return GroupUnit::normalize($value);
     }
 }

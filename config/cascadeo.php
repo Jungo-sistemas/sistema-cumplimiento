@@ -104,6 +104,36 @@ return [
         ],
 
         /*
+        | Leyenda arriba de cada unidad de negocio: qué incluyen sus objetivos, para que quede claro
+        | en cuáles todavía hay que trabajar el Tablero de Indicadores (pedido del 18 dic 2026).
+        | Por ahora los objetivos de cada empresa son los del Gerente / Director de la unidad.
+        */
+        'cobertura' => [
+            'tipos' => [
+                'completo'    => ['label' => 'Incluye: estratégico + operativo', 'short' => 'Estratégico + operativo'],
+                'propuesto'   => ['label' => 'Incluye: estratégico + operativo (operativo propuesto con base en el tablero de MDI)', 'short' => 'Operativo propuesto'],
+                'estrategico' => ['label' => 'Incluye: solo estratégico (pendiente Tablero de Indicadores)', 'short' => 'Solo estratégico'],
+                'pendiente'   => ['label' => 'Pendiente de definir', 'short' => 'Pendiente de definir'],
+            ],
+            'unidades' => [
+                'MDI'            => 'completo',
+                'ALCOM'          => 'completo',
+                'Migar'          => 'completo',
+                'Daval'          => 'completo',
+                'Soltrack'       => 'completo',
+                'Kiwigas'        => 'propuesto',
+                'GVR'            => 'propuesto',
+                'Gasolinas'      => 'estrategico',
+                'Propane'        => 'estrategico',
+                'Jungo'          => 'estrategico',
+                'Terrenos Vigia' => 'estrategico',
+                'Biomex'         => 'estrategico',
+                'Pacto'          => 'estrategico',
+                'SAVSA'          => 'pendiente',
+            ],
+        ],
+
+        /*
         | Objetivos del Hoshin ligados a KPIs de la boleta de la raíz del Cascadeo de su unidad
         | (Dirección MDI): unidad => [No. del Excel => claves de KPI]. Con la liga, la vista de
         | grupo muestra la meta y el real del periodo elegido y el cumplimiento, como la boleta.

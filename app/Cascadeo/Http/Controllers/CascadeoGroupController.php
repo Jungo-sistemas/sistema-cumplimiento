@@ -2,6 +2,7 @@
 
 namespace App\Cascadeo\Http\Controllers;
 
+use App\Cascadeo\Models\GroupKpi;
 use App\Cascadeo\Models\GroupObjective;
 use App\Cascadeo\Models\GroupUnit;
 use App\Cascadeo\Services\Period;
@@ -11,8 +12,9 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 
 /**
- * Vista de grupo (solo consulta): el grupo y sus unidades de negocio con sus objetivos y la meta
- * del año. La unidad con el Cascadeo (MDI) muestra su cumplimiento del periodo y liga a su boleta
+ * Vista de grupo (solo consulta): el grupo y sus unidades de negocio, cada una con la leyenda de qué
+ * incluye, sus KPIs con la meta de cada mes (archivos de KPIs y metas mensuales) y sus objetivos del
+ * Hoshin. La unidad con el Cascadeo (MDI) muestra su cumplimiento del periodo y liga a su boleta
  * para seguir bajando por el árbol; el resultado del grupo es el promedio de las unidades que
  * tienen resultado (provisional: hoy solo MDI).
  */
@@ -26,12 +28,20 @@ class CascadeoGroupController extends Controller
 
         abort_unless($user->seesCascadeoGroup(), 403);
 
-        $years = GroupObjective::query()->distinct()->orderBy('year')->pluck('year')->map(fn ($y) => (int) $y);
+        // Años con objetivos del Hoshin o con KPIs y metas mensuales
+        $years = GroupObjective::query()->distinct()->pluck('year')
+            ->merge(GroupKpi::query()->distinct()->pluck('year'))
+            ->map(fn ($y) => (int) $y)->unique()->sort()->values();
         $year  = $years->contains((int) $request->input('anio')) ? (int) $request->input('anio') : (int) $years->last();
 
         $units = GroupUnit::where('is_active', true)
-            ->whereHas('objectives', fn ($q) => $q->where('year', $year))
-            ->with(['company:id,name', 'objectives' => fn ($q) => $q->where('year', $year)])
+            ->where(fn ($q) => $q->whereHas('objectives', fn ($q) => $q->where('year', $year))
+                ->orWhereHas('kpis', fn ($q) => $q->where('year', $year)))
+            ->with([
+                'company:id,name',
+                'objectives' => fn ($q) => $q->where('year', $year),
+                'kpis'       => fn ($q) => $q->where('year', $year)->with('targets'),
+            ])
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
@@ -85,6 +95,8 @@ class CascadeoGroupController extends Controller
             'period'      => $period->key(),
             'periodLabel' => $period->label(),
             'monthLabel'  => $period->monthLabel(),
+            // Mes que se resalta en la tabla de metas mensuales (si el periodo es del mismo año)
+            'kpiMonth'    => $period->year === $year ? $period->month : null,
         ]);
     }
 
