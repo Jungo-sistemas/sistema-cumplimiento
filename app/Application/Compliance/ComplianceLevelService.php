@@ -187,6 +187,9 @@ final class ComplianceLevelService
                 'asset_requirements.status',
                 'asset_requirements.type',
                 'assets.name as asset_name',
+                // El código (número de permiso, ID CNE…) distingue en la tabla a los activos de
+                // una misma empresa que comparten checklist, p. ej. dos permisos de Comercialización.
+                'assets.code as asset_code',
                 'companies.name as company_name',
                 'asset_types.name as asset_type_name',
                 'requirement_templates.name as template_name',
