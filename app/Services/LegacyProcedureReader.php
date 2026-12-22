@@ -146,9 +146,11 @@ class LegacyProcedureReader
                 // Si el tema a) viene justo después de "I. Actividades:", el encabezado se queda: topicAt lo
                 // vuelve a mirar en steps().
                 $from = $i > 0 && preg_match(self::SECTION, $lines[$i - 1]) ? $i - 1 : $i;
-                foreach (array_slice($lines, $from) as $rest) {
+                foreach (array_slice($lines, $from, null, true) as $k => $rest) {
+                    // Dos "Anexo N:" seguidos son la lista de anexos, aunque el renglón anterior sea una firma.
+                    $annexes = preg_match(self::END, $lines[$k + 1] ?? '');
                     if ((preg_match(self::OTHER_SECTION, $rest) && ! preg_match(self::SECTION, $rest))
-                        || (preg_match(self::END, $rest) && preg_match('/([.)”"]|NCM)$/u', $previous))) {
+                        || (preg_match(self::END, $rest) && ($annexes || preg_match('/([.)”"]|NCM)$/u', $previous)))) {
                         break;
                     }
                     $section[] = $rest;
@@ -190,10 +192,15 @@ class LegacyProcedureReader
             return null;
         }
 
-        // Entre el tema y su punto "1." puede haber un párrafo de introducción. Un renglón con número sin
-        // punto ("1 Uniforme…") solo cuenta si es el "1" y si no le sigue un "1." o "1)".
+        // Entre el tema y su punto "1." puede haber un párrafo de introducción (hasta 8 renglones largos;
+        // los cortos, como las cajas de un diagrama que LibreOffice saca como texto, no cuentan). Un
+        // renglón con número sin punto ("1 Uniforme…") solo cuenta si es el "1" y si no le sigue un "1." o "1)".
         $bare = null;
-        foreach (array_slice($lines, $i + 1, 8, true) as $j => $next) {
+        $long = 0;
+        foreach (array_slice($lines, $i + 1, 60, true) as $j => $next) {
+            if (mb_strlen($next) > 40 && ++$long > 8) {
+                break;
+            }
             if ($point = self::point($next)) {
                 if ($point['estilo'] === ' ') {
                     $bare ??= $point['numero'] === 1 ? $point : null;
