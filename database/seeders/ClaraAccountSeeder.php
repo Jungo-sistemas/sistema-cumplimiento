@@ -63,6 +63,15 @@ class ClaraAccountSeeder extends Seeder
         'Transportes Migar'       => ['MIGAR'],
     ];
 
+    /**
+     * Llamadas al mes para este sistema (mitad del acuerdo con Clara, dic 2026); las demás, 400.
+     * Solo se ponen si la cuenta no tiene límite (uno cambiado a mano se respeta).
+     */
+    private const MONTHLY_LIMITS = [
+        'Mercantil Distribuidora' => 2600,
+        'Transportes Migar'       => 1000,
+    ];
+
     public function run(ClaraCredentialImporter $importer): void
     {
         // Primero las empresas que faltaban (no toca las que ya existen).
@@ -100,6 +109,7 @@ class ClaraAccountSeeder extends Seeder
             if (empty($account->excel_aliases) && isset(self::EXCEL_ALIASES[$name])) {
                 $account->excel_aliases = self::EXCEL_ALIASES[$name];
             }
+            $account->monthly_call_limit ??= self::MONTHLY_LIMITS[$name] ?? 400;
             $account->save();
             $account->fill(['company_id' => $company->id, 'is_active' => true])->save();
             $created++;

@@ -103,13 +103,17 @@
                 <section>
                     <div class="flex items-center justify-between">
                         <h3 class="font-semibold text-gray-900">Llamadas a la API · {{ $calls['month'] }}</h3>
-                        @if($calls['isWarning'])
+                        @if($calls['warningAccounts'])
+                            <span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                                {{ $calls['warningAccounts'] }} {{ $calls['warningAccounts'] === 1 ? 'empresa' : 'empresas' }} sobre el {{ $calls['warnPct'] }}%
+                            </span>
+                        @elseif($calls['isWarning'])
                             <span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Consumo alto</span>
                         @endif
                     </div>
                     <div class="mt-3 flex items-baseline justify-between">
                         <span class="text-2xl font-extrabold text-brand-ink">{{ number_format($calls['remaining']) }}</span>
-                        <span class="text-gray-500">de {{ number_format($calls['limit']) }} disponibles</span>
+                        <span class="text-gray-500">de {{ number_format($calls['limit']) }} disponibles (suma de los límites por empresa)</span>
                     </div>
                     <div class="mt-2 h-2 w-full rounded-full bg-gray-100">
                         <div class="h-2 rounded-full {{ $barColor }}" style="width: {{ round($calls['pct'], 1) }}%"></div>
@@ -117,7 +121,8 @@
                     <p class="mt-2 text-xs text-gray-500">
                         Usadas: {{ number_format($calls['used']) }}
                         ({{ number_format($calls['synced']) }} del sistema + {{ number_format($calls['reserved']) }} apartadas para pruebas).
-                        El dato oficial está en el portal de Clara › Insights.
+                        El límite de cada empresa es la mitad del acuerdo con Clara (la otra mitad es de otro desarrollo,
+                        cuyas llamadas no se ven aquí). El dato oficial está en el portal de Clara › Insights.
                     </p>
 
                     @if($calls['byAccount'])
@@ -136,7 +141,9 @@
                                         @if($hasOther)
                                             <th class="px-2 py-1.5 text-right" title="Llamadas de antes del desglose: solo se guardó el total">Sin desglose</th>
                                         @endif
-                                        <th class="py-1.5 pl-2 text-right">Total</th>
+                                        <th class="px-2 py-1.5 text-right">Usadas</th>
+                                        <th class="px-2 py-1.5 text-right" title="Límite mensual de esta empresa para este sistema">Límite</th>
+                                        <th class="py-1.5 pl-2 text-right">%</th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-gray-100 text-sm">
@@ -156,7 +163,16 @@
                                             @if($hasOther)
                                                 <td class="px-2 py-1.5 text-right text-gray-400">{{ number_format($row['other']) }}</td>
                                             @endif
-                                            <td class="py-1.5 pl-2 text-right font-semibold text-gray-900">{{ number_format($row['calls']) }}</td>
+                                            <td class="px-2 py-1.5 text-right font-semibold text-gray-900">{{ number_format($row['calls']) }}</td>
+                                            <td class="px-2 py-1.5 text-right text-gray-500">{{ number_format($row['limit']) }}</td>
+                                            <td class="py-1.5 pl-2 text-right">
+                                                <span @class([
+                                                    'rounded-full px-2 py-0.5 text-xs font-semibold',
+                                                    'bg-red-50 text-red-700'     => $row['pct'] >= 100,
+                                                    'bg-amber-50 text-amber-800' => $row['isWarning'] && $row['pct'] < 100,
+                                                    'text-gray-500'              => ! $row['isWarning'],
+                                                ])>{{ number_format($row['pct'], $row['pct'] > 0 && $row['pct'] < 1 ? 1 : 0) }}%</span>
+                                            </td>
                                         </tr>
                                     @endforeach
                                 </tbody>
@@ -171,7 +187,9 @@
                                         @if($hasOther)
                                             <td class="px-2 py-1.5 text-right text-gray-400">{{ number_format($calls['byKind']['other']) }}</td>
                                         @endif
-                                        <td class="py-1.5 pl-2 text-right">{{ number_format($calls['synced']) }}</td>
+                                        <td class="px-2 py-1.5 text-right">{{ number_format($calls['synced']) }}</td>
+                                        <td class="px-2 py-1.5 text-right text-gray-500">{{ number_format($calls['limit']) }}</td>
+                                        <td class="py-1.5 pl-2 text-right">{{ number_format($calls['synced'] * 100 / max(1, $calls['limit']), 0) }}%</td>
                                     </tr>
                                 </tfoot>
                             </table>
