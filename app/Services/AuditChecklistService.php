@@ -44,8 +44,15 @@ class AuditChecklistService
             return;
         }
 
-        DB::transaction(function () use ($audit) {
-            foreach ($this->initialItems($audit) as $attributes) {
+        // Se arman antes de la transacción: en un REG largo la IA puede tardar y la base no debe quedar
+        // esperando. Dentro, una visita a la vez por auditoría; si otra ya los copió, no se repiten.
+        $items = $this->initialItems($audit);
+        DB::transaction(function () use ($audit, $items) {
+            Audit::whereKey($audit->id)->lockForUpdate()->first();
+            if ($audit->checklistItems()->exists()) {
+                return;
+            }
+            foreach ($items as $attributes) {
                 $audit->checklistItems()->create($attributes);
             }
         });

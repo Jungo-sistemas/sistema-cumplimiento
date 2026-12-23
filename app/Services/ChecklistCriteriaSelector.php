@@ -7,6 +7,7 @@ use Anthropic\Messages\JSONOutputFormat;
 use Anthropic\Messages\OutputConfig;
 use App\Models\ChecklistSelection;
 use App\Models\RegulationVersion;
+use GuzzleHttp\Client as HttpClient;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
@@ -59,7 +60,7 @@ class ChecklistCriteriaSelector
         $missing = self::MAX - count($ncm);
 
         try {
-            $picked = $missing > 0 ? self::valid($this->ask($version, $rest, $missing), $rest) : [];
+            $picked = $missing > 0 ? self::valid($this->ask($version, $rest, $missing), $rest, $missing) : [];
         } catch (\Throwable $e) {
             Log::warning('ChecklistCriteriaSelector: la IA no eligió los criterios', ['version' => $version->id, 'error' => $e->getMessage()]);
 
@@ -75,10 +76,10 @@ class ChecklistCriteriaSelector
         return self::keep($steps, $numeros);
     }
 
-    /** Huella de la lista completa (y del tope): si cambia, la elección guardada ya no sirve. */
+    /** Huella de la lista completa (con el tope y las marcas NCM): si cambia, la elección guardada ya no sirve. */
     public static function hash(array $steps): string
     {
-        return hash('sha256', json_encode([self::MAX, array_map(fn ($step) => [(string) $step['numero'], $step['titulo']], $steps)]));
+        return hash('sha256', json_encode([self::MAX, array_map(fn ($step) => [(string) $step['numero'], $step['titulo'], ! empty($step['ncm'])], $steps)]));
     }
 
     /**
@@ -94,7 +95,13 @@ class ChecklistCriteriaSelector
         $regulation = $version->regulation;
         $lines = array_map(fn ($step) => "{$step['numero']} | " . ($step['parte_de'] ?? '') . " | {$step['titulo']}", $steps);
 
-        $message = (new Client(apiKey: (string) config('services.anthropic.key')))->messages->create(
+        // El SDK no pone tiempo límite: sin el de Guzzle, una API colgada agota el de PHP y la página
+        // truena sin respaldo. Sin reintentos (un 429 o 529 se reintenta y pasaría de los 180 s).
+        $client = new Client(
+            apiKey: (string) config('services.anthropic.key'),
+            requestOptions: ['transporter' => new HttpClient(['timeout' => 120]), 'maxRetries' => 0],
+        );
+        $message = $client->messages->create(
             model: config('services.anthropic.model'),
             maxTokens: 4000,
             system: self::INSTRUCTIONS,
@@ -127,16 +134,16 @@ class ChecklistCriteriaSelector
     }
 
     /**
-     * Solo los números de la respuesta que están en la lista, sin repetir. Si no queda ninguno, la
-     * respuesta no sirve y se trata como falla de la IA.
+     * Solo los números de la respuesta que están en la lista, sin repetir. Si sirven menos de la mitad
+     * de los $count pedidos, la respuesta no sirve y se trata como falla de la IA (no se guarda).
      *
      * @return string[]
      */
-    private static function valid(array $answer, array $steps): array
+    private static function valid(array $answer, array $steps, int $count): array
     {
         $valid = array_values(array_unique(array_intersect(array_map('strval', array_filter($answer, 'is_scalar')), self::numeros($steps))));
-        if (! $valid) {
-            throw new RuntimeException('Ninguno de los números de la respuesta está en la lista.');
+        if (count($valid) * 2 < $count) {
+            throw new RuntimeException('Solo ' . count($valid) . " de los {$count} números de la respuesta están en la lista.");
         }
 
         return $valid;

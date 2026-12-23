@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\ChecklistCriteriaSelector;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
@@ -71,15 +72,19 @@ class ChecklistCriteriaSelectorTest extends TestCase
         return array_column($steps, 'numero');
     }
 
-    /** Reemplaza la llamada a la IA: $answer es lo que "contesta" (o una excepción si falla). */
-    private function fakeAi(array|\Throwable $answer, int $times = 1, ?\Closure $check = null): void
+    /** Reemplaza la llamada a la IA: $answer es lo que "contesta", una excepción si falla o una función que contesta. */
+    private function fakeAi(array|\Throwable|\Closure $answer, int $times = 1, ?\Closure $check = null): void
     {
         $this->partialMock(ChecklistCriteriaSelector::class, function (MockInterface $mock) use ($answer, $times, $check) {
             $expectation = $mock->shouldAllowMockingProtectedMethods()->shouldReceive('ask')->times($times);
             if ($check) {
                 $expectation->withArgs($check);
             }
-            $answer instanceof \Throwable ? $expectation->andThrow($answer) : $expectation->andReturn($answer);
+            match (true) {
+                $answer instanceof \Throwable => $expectation->andThrow($answer),
+                $answer instanceof \Closure => $expectation->andReturnUsing($answer),
+                default => $expectation->andReturn($answer),
+            };
         });
     }
 
@@ -115,7 +120,7 @@ class ChecklistCriteriaSelectorTest extends TestCase
 
     public function test_la_eleccion_se_guarda_por_version_y_se_repite_si_cambia_la_lista(): void
     {
-        $this->fakeAi(array_map(fn ($n) => "a.{$n}", range(1, 50)), times: 2);
+        $this->fakeAi(array_map(fn ($n) => "a.{$n}", range(1, 50)), times: 3);
         $version = $this->version();
         $selector = app(ChecklistCriteriaSelector::class);
 
@@ -126,18 +131,22 @@ class ChecklistCriteriaSelectorTest extends TestCase
         $selector->select($version, self::steps(70, title: 'Punto corregido'));
         $this->assertSame(1, ChecklistSelection::count());
         $this->assertSame(ChecklistCriteriaSelector::hash(self::steps(70, title: 'Punto corregido')), ChecklistSelection::sole()->steps_hash);
+
+        // Mismos títulos, pero el lector ahora marca un NCM más: también se vuelve a elegir (tercera llamada).
+        $selector->select($version, self::steps(70, ncm: [5], title: 'Punto corregido'));
+        $this->assertSame(ChecklistCriteriaSelector::hash(self::steps(70, ncm: [5], title: 'Punto corregido')), ChecklistSelection::sole()->steps_hash);
     }
 
     public function test_solo_cuentan_numeros_de_la_lista_y_si_faltan_se_completa_en_orden(): void
     {
-        // Contesta un número que no existe, uno NCM, uno repetido y uno que no es texto; solo valen a.55 y a.58.
-        $this->fakeAi(['a.99', 'a.1', 'a.55', 'a.55', ['x'], 'a.58']);
+        // De 49 pedidos, 30 sirven (a.31 a a.60); también contesta uno que no existe, uno NCM, uno repetido y uno que no es texto.
+        $this->fakeAi(array_merge(['a.99', 'a.1', 'a.31', ['x']], array_map(fn ($n) => "a.{$n}", range(31, 60))));
         $steps = self::steps(60, ncm: [1]);
 
         $kept = app(ChecklistCriteriaSelector::class)->select($this->version(), $steps);
 
-        // a.1 (NCM), a.55 y a.58 (IA) y los primeros del documento hasta completar 50.
-        $expected = array_merge(array_map(fn ($n) => "a.{$n}", range(1, 48)), ['a.55', 'a.58']);
+        // a.1 (NCM), los 30 de la IA y los primeros del documento hasta completar 50 (a.2 a a.20).
+        $expected = array_merge(array_map(fn ($n) => "a.{$n}", range(1, 20)), array_map(fn ($n) => "a.{$n}", range(31, 60)));
         $this->assertSame($expected, self::numeros($kept));
         $this->assertEqualsCanonicalizing($expected, ChecklistSelection::sole()->numeros);
     }
@@ -158,9 +167,10 @@ class ChecklistCriteriaSelectorTest extends TestCase
         $selector->select($version, $steps);
     }
 
-    public function test_una_respuesta_sin_numeros_validos_cuenta_como_falla(): void
+    public function test_una_respuesta_con_menos_de_la_mitad_de_numeros_validos_cuenta_como_falla(): void
     {
-        $this->fakeAi(['b.1', 'no existe']);
+        // Pide 50 y solo 24 están escritos como en la lista (el resto en mayúsculas o inventados): no se guarda.
+        $this->fakeAi(array_merge(array_map(fn ($n) => "a.{$n}", range(27, 50)), array_map(fn ($n) => "A.{$n}", range(1, 26)), ['b.1']));
         $steps = self::steps(55);
 
         $kept = app(ChecklistCriteriaSelector::class)->select($this->version(), $steps);
@@ -196,5 +206,31 @@ class ChecklistCriteriaSelectorTest extends TestCase
         $this->assertCount(51, $items);
         $this->assertSame('Actividad 11', $items[1]->text);
         $this->assertSame('Actividad 60', $items[50]->text);
+    }
+
+    public function test_la_ia_se_llama_fuera_de_la_transaccion_y_no_se_duplican_los_criterios(): void
+    {
+        $this->version(60);
+        $auditor = User::factory()->create([
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'scope_level' => 'group', 'status' => 'active',
+            'role_id' => Role::firstOrCreate(['slug' => 'auditor'], ['name' => 'Auditor'])->id,
+        ]);
+        $audit = Audit::create([
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'regulation_id' => $this->regulation->id,
+            'auditor_id' => $auditor->id, 'planned_for' => '2026-12-01', 'scheduled_at' => '2026-12-22 09:00:00', 'started_at' => '2026-12-22 09:05:00',
+        ]);
+        $outside = DB::transactionLevel(); // RefreshDatabase ya abrió una
+
+        // Mientras la IA "piensa", otra visita copia los criterios (aquí, uno solo).
+        $this->fakeAi(function () use ($audit, $outside) {
+            $this->assertSame($outside, DB::transactionLevel(), 'La IA no debe llamarse dentro de la transacción');
+            $audit->checklistItems()->create(['position' => 0, 'source' => 'fija', 'text' => 'Copiado por otra visita']);
+
+            return array_map('strval', range(11, 60));
+        });
+
+        $this->actingAs($auditor)->get(route('auditorias.audits.checklist', $audit))->assertOk();
+
+        $this->assertSame(['Copiado por otra visita'], $audit->checklistItems()->pluck('text')->all(), 'No se agregan encima de los que ya copió la otra visita');
     }
 }
