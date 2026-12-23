@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Audit;
 use App\Models\AuditChecklistItem;
 use App\Models\AuditFinding;
+use App\Models\RegulationVersion;
 use App\Models\User;
 use DOMDocument;
 use DOMXPath;
@@ -30,7 +31,11 @@ class AuditChecklistService
         'evidence'    => 'Explicación del auditado y ubicación del procedimiento vigente',
     ];
 
-    public function __construct(private AuditFindingService $findings, private ProcedureDocumentReader $documents) {}
+    public function __construct(
+        private AuditFindingService $findings,
+        private ProcedureDocumentReader $documents,
+        private ChecklistCriteriaSelector $selector,
+    ) {}
 
     /** Crea los criterios de la auditoría si todavía no tiene. */
     public function ensureItems(Audit $audit): void
@@ -64,11 +69,8 @@ class AuditChecklistService
         $items = [self::FIXED_QUESTION + ['position' => $position++, 'source' => AuditChecklistItem::SOURCE_FIXED]];
 
         $version = $audit->regulation?->currentVersion;
-        $steps = self::parseSteps((string) $version?->body_html);
-        // Los procesos subidos en Word o PDF no traen body_html: sus pasos se leen del archivo.
-        if (! $steps && $version) {
-            $steps = $this->documents->steps($version);
-        }
+        // Con más de 50 puntos (REG- largos), la IA elige los más importantes, una vez por versión.
+        $steps = $version ? $this->selector->select($version, $this->stepsOf($version)) : [];
 
         foreach ($steps as $step) {
             $items[] = [
@@ -83,6 +85,13 @@ class AuditChecklistService
         }
 
         return $items;
+    }
+
+    /** Todos los pasos de la versión, sin recortar: de su HTML o, si no trae, de su archivo. */
+    public function stepsOf(RegulationVersion $version): array
+    {
+        // Los procesos subidos en Word o PDF no traen body_html: sus pasos se leen del archivo.
+        return self::parseSteps((string) $version->body_html) ?: $this->documents->steps($version);
     }
 
     /**
