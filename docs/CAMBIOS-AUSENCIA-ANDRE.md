@@ -85,7 +85,7 @@ Cada aviso nuevo se agrega aquí con su fecha. Hay temas de seguridad que no se 
 | 18-dic | #45 → #46 | «Ver procedimientos» de las tarjetas «Liberados» y «Por vencer» del inicio de Gestión abre la lista filtrada (`?estado=liberado` y `?estado=por_vencer`) con los mismos procesos que cuenta la tarjeta (JD-1121, punto 2 de Procedimientos del correo de Regina del 11-dic). Tu filtro Estado tiene una opción nueva, «Liberado (aprobado y vigente)», en `STATUS_FILTERS` y `scopeWithStatus`. Las dos tarjetas cuentan ahora con `withStatus()`: «Por vencer» usa tus 60 días (`DUE_SOON_DAYS`) y, como tu filtro, también cuenta los no aprobados; se quitó la constante de 30 días de `GestionController`. | Procesos (tu filtro de `e31a5bd`) |
 | 18-dic | #49 → #50 | Responsables de activos y tareas cuando la persona trabaja en varias empresas del grupo (JD-1068: Marlene pidió que Carlos Vargas, de MIGAR CAPITAL, sea responsable de los activos de Transporte de TRANSPORTES MIGAR y de SOLUCIONES SOLTRACK / PROPANE LOGISTICA). El detalle está abajo. | `User.php`, Cumplimiento Regulatorio (activos, requerimientos y tareas) |
 | 18-dic | #53 → #54 | Ajuste del anterior: en la lista de responsables ya no salen todos los usuarios de alcance de grupo o global, solo quienes tienen la empresa. El detalle está abajo. | `User.php` |
-| 22-dic | por asignar | En el Tablero de Cumplimiento Regulatorio, tabla «Próximos a vencer», debajo del nombre del activo sale su código (número de permiso, ID CNE…). Lo pidió Leslie Karen: los dos permisos de Comercialización de PROPANE SERVICES (activos 683 y 684) tienen el mismo checklist y sus filas se veían repetidas. `ComplianceLevelService::upcoming()` trae además `assets.code as asset_code`; un activo sin código se ve igual que antes. Prueba nueva en `ComplianceLevelDashboardTest`. | Tablero (`ComplianceLevelService`, `dashboard.blade.php`) |
+| 22-dic | #66 → #67 | En el Tablero de Cumplimiento Regulatorio, tabla «Próximos a vencer», debajo del nombre del activo sale su código (número de permiso, ID CNE…). Lo pidió Leslie Karen: los dos permisos de Comercialización de PROPANE SERVICES (activos 683 y 684) tienen el mismo checklist y sus filas se veían repetidas. `ComplianceLevelService::upcoming()` trae además `assets.code as asset_code`; un activo sin código se ve igual que antes. Prueba nueva en `ComplianceLevelDashboardTest`. | Tablero (`ComplianceLevelService`, `dashboard.blade.php`) |
 
 La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
 
@@ -196,8 +196,11 @@ La flecha (→) separa el PR a `dev` del PR que lo pasó a `main`.
   - Leslie Karen la pidió para dar de alta su permiso de Comercialización H/19135/COM/2016 con el mismo checklist. Confirmó que es otra razón social que VERITAS ENERGÍA (KIWI GAS) (id 14).
   - Se creó con tinker (`firstOrCreate`) en el grupo VIGIA, con `show_in_processes = false` y sin límite de activos, igual que TRANSPORTES MIGAR y SOLUCIONES SOLTRACK / PROPANE LOGISTICA.
   - Responsable: Oscar Eleno Villarreal Cruz (id 82). Desde Usuarios solo se le agregó la empresa; ahora tiene PROPANE SERVICES, TOTAL PROPANE, VIDENCI y CORPORACIÓN ENERGÍA VERITAS.
-  - El activo lo da de alta la cliente.
-  - Para deshacerlo, mientras no tenga activos: quitársela a Oscar en Usuarios y borrar la empresa.
+  - **23-dic, activo de Comercialización.** Por excepción, Alberto lo dio de alta desde «+ Nuevo activo», con los datos que mandó Leslie (en los demás casos lo crea la cliente):
+    - nombre «Corporación Energía Veritas Propano, GLP y Diésel» (mismo patrón que «Propane Services GLP»), código `H/19135/COM/2016`, responsable Oscar;
+    - vigencia del permiso: 30/06/2016 a 30/06/2046 (30 años), usada como fechas de inicio y límite, así que sus 22 requerimientos tienen fecha límite 30/06/2046;
+    - domicilio: el fiscal de su constancia (Monterrey, Nuevo León), porque no tiene instalaciones.
+  - Para deshacerlo: borrar primero el activo; después quitarle la empresa a Oscar en Usuarios y borrar la empresa.
 - **Auditorías #1 (P-ALC-002) y #15 (P-SOL-324).** Se abrieron cuando faltaba pdfparser y se quedaron con solo la pregunta fija. Eran de prueba y se dejaron así.
 - **Los archivos que tienes modificados a mano en el servidor no se tocaron.** Alberto te dice cuáles son.
 - **Despliegues:**
