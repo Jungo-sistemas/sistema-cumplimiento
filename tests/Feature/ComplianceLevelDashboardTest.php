@@ -169,6 +169,20 @@ class ComplianceLevelDashboardTest extends TestCase
         $this->assertCount(2, $paged->items());
     }
 
+    public function test_proximos_a_vencer_muestra_el_codigo_del_activo_debajo_del_nombre(): void
+    {
+        // Dos permisos de una misma empresa tienen el mismo checklist: en la tabla, lo que distingue
+        // sus filas es el código del activo (el número de permiso).
+        DB::table('assets')->where('name', 'T-01')->update(['code' => 'LP/20740/COM/2017']);
+
+        $html = $this->actingAs($this->admin)->get(route('dashboard'))->assertOk()->getContent();
+
+        // T-01 tiene 2 filas próximas a vencer (cumplido y pendiente, ambos a 90 días).
+        $this->assertSame(2, preg_match_all('#T-01\s*<span class="block text-xs text-gray-500">LP/20740/COM/2017</span>#', $html), 'El código debe salir debajo del nombre del activo en sus 2 filas.');
+        // P-01 no tiene código: la celda termina justo después del nombre, sin renglón vacío.
+        $this->assertSame(1, preg_match('#P-01\s*</td>#', $html), 'Un activo sin código no debe mostrar nada debajo del nombre.');
+    }
+
     public function test_exporta_el_excel_con_resumen_y_detalle(): void
     {
         $response = $this->actingAs($this->admin)
