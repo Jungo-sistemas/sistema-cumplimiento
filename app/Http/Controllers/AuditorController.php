@@ -682,13 +682,14 @@ class AuditorController extends Controller
     private function regulationsFor(User $user, bool $forCalendar = false)
     {
         $prefixes = $forCalendar ? self::CALENDAR_CODE_PREFIXES : self::AUDITABLE_CODE_PREFIXES;
+
         return Regulation::query()
             ->with('company')
             ->where('group_id', $user->group_id)
             ->where('is_active', true)
             ->where('is_annex', false)
             ->whereNull('obsoleted_at')
-                        ->where(function ($query) use ($prefixes) {
+            ->where(function ($query) use ($prefixes) {
                 foreach ($prefixes as $prefix) {
                     $query->orWhereRaw('UPPER(TRIM(code)) LIKE ?', [$prefix . '%']);
                 }
