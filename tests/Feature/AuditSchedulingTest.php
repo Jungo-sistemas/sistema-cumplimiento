@@ -68,14 +68,14 @@ class AuditSchedulingTest extends TestCase
             ->assertSee('min="2026-11-25"', false); // hoy en México, no el día UTC
     }
 
-    public function test_solo_se_auditan_los_procesos_con_codigo_p(): void
+    public function test_solo_se_auditan_los_procesos_con_codigo_p_o_reg(): void
     {
-        $viejo = Regulation::create([
+        Regulation::create([
             'group_id' => $this->regulation->group_id, 'company_id' => $this->regulation->company_id,
             'process_type_id' => $this->regulation->process_type_id,
-            'code' => 'REG-ALC-002', 'name' => 'CONTROL VIEJO DESACTUALIZADO', 'is_active' => true, 'approval_status' => 'approved',
+            'code' => 'REG-ALC-002', 'name' => 'CONTROL VIEJO DESACTUALIZADO', 'is_active' => true, 'approval_status' => 'outdated',
         ]);
-        $sinCodigo = Regulation::create([
+        $otroCodigo = Regulation::create([
             'group_id' => $this->regulation->group_id, 'company_id' => $this->regulation->company_id,
             'process_type_id' => $this->regulation->process_type_id,
             'code' => 'CLI-PROCE-01', 'name' => 'OTRO CON P EN MEDIO', 'is_active' => true, 'approval_status' => 'approved',
@@ -84,13 +84,11 @@ class AuditSchedulingTest extends TestCase
         $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))
             ->assertOk()
             ->assertSee('CONTROL Y MANEJO DE CARROTANQUES')
-            ->assertDontSee('CONTROL VIEJO DESACTUALIZADO')
+            ->assertSee('CONTROL VIEJO DESACTUALIZADO') // los REG- también se programan (dic 2026)
             ->assertDontSee('OTRO CON P EN MEDIO');
 
         // Tampoco forzando el id.
-        foreach ([$viejo, $sinCodigo] as $regulation) {
-            $this->create(['regulation_id' => $regulation->id])->assertSessionHasErrors('regulation_id');
-        }
+        $this->create(['regulation_id' => $otroCodigo->id])->assertSessionHasErrors('regulation_id');
         $this->assertSame(0, Audit::count());
     }
 

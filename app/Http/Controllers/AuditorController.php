@@ -116,7 +116,7 @@ class AuditorController extends Controller
         $start = Audit::localNow()->startOfMonth();
         $months = collect(range(0, 11))->map(fn ($i) => $start->copy()->addMonthsNoOverflow($i));
 
-        $all = $calendar->rows($this->regulationsFor($user), $months);
+        $all = $calendar->rows($this->regulationsFor($user, forCalendar: true), $months);
         $companies = $all->pluck('company')->filter()->unique()->sort()->values();
         $byAuditor = $calendar->byAuditor($all, $this->groupAuditors($user));
 
@@ -175,7 +175,7 @@ class AuditorController extends Controller
 
         $regulation = $this->regulationsFor($user)->firstWhere('id', (int) $data['regulation_id']);
         if (! $regulation) {
-            return back()->withErrors(['regulation_id' => 'Solo se pueden auditar los procesos con código P-… (los demás están desactualizados).'])->withInput();
+            return back()->withErrors(['regulation_id' => 'Solo se pueden auditar los procesos vigentes con código P-… o REG-… (sin anexos).'])->withInput();
         }
 
         $auditorId = $user->isAuditor() ? $user->id : (int) ($data['auditor_id'] ?? $user->id);
@@ -669,22 +669,30 @@ class AuditorController extends Controller
         return $audit?->company?->procesos_name ?? $audit?->company?->name;
     }
 
-    /** Código de los procesos que se pueden auditar: los nuevos (P-ALC-002…). Los REG-… están desactualizados (nov 2026). */
-    public const AUDITABLE_CODE_PREFIX = 'P-';
+    /** Códigos que se pueden auditar: los nuevos (P-ALC-002…) y los anteriores (REG-ALC-001…, desde dic 2026). */
+    public const AUDITABLE_CODE_PREFIXES = ['P-', 'REG-'];
+
+    /** El Calendario sigue solo con los P-…: los REG-… se auditan mientras se reemplazan (temporal). */
+    public const CALENDAR_CODE_PREFIXES = ['P-'];
 
     /**
-     * Procesos que se pueden auditar (lista de "Programar auditoría" y validación al crearla): solo
-     * los de código P-…; los demás (REG-…) están desactualizados y no se auditan.
+     * Procesos que se pueden auditar (lista de "Programar auditoría" y validación al crearla): los
+     * vigentes con código P-… o REG-…, sin anexos. Con $forCalendar, solo los que van al Calendario.
      */
-    private function regulationsFor(User $user)
+    private function regulationsFor(User $user, bool $forCalendar = false)
     {
+        $prefixes = $forCalendar ? self::CALENDAR_CODE_PREFIXES : self::AUDITABLE_CODE_PREFIXES;
         return Regulation::query()
             ->with('company')
             ->where('group_id', $user->group_id)
             ->where('is_active', true)
             ->where('is_annex', false)
             ->whereNull('obsoleted_at')
-            ->whereRaw('UPPER(TRIM(code)) LIKE ?', [self::AUDITABLE_CODE_PREFIX . '%'])
+                        ->where(function ($query) use ($prefixes) {
+                foreach ($prefixes as $prefix) {
+                    $query->orWhereRaw('UPPER(TRIM(code)) LIKE ?', [$prefix . '%']);
+                }
+            })
             ->orderBy('code')
             ->get(['id', 'code', 'name', 'company_id', 'group_id', 'evaluation_impact', 'created_at']);
     }
