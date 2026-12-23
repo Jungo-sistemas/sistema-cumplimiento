@@ -269,6 +269,37 @@ class AuditorViewTest extends TestCase
         $this->assertSame($this->auditor->id, Audit::sole()->auditor_id);
     }
 
+    public function test_los_procedimientos_reg_vigentes_se_programan_pero_no_entran_al_calendario(): void
+    {
+        // En producción los REG- llegaron como desactualizados (documentos viejos de referencia).
+        $reg = fn (string $code, array $extra = []) => Regulation::create($extra + [
+            'group_id' => $this->group->id, 'company_id' => $this->company->id, 'process_type_id' => $this->regulation->process_type_id,
+            'code' => $code, 'name' => "Proceso {$code}", 'is_active' => true, 'approval_status' => 'outdated',
+        ]);
+        $vigente = $reg('REG-ALC-301');
+        $obsoleto = $reg('REG-ALC-302', ['obsoleted_at' => now()]);
+        $anexo = $reg('REG-ALC-303', ['is_annex' => true]);
+        $reg('REG-ALC-304', ['is_active' => false]);
+
+        $this->actingAs($this->auditor)->get(route('auditorias.audits.index'))
+            ->assertOk()->assertSee('P-ALC-300')->assertSee('REG-ALC-301')
+            ->assertDontSee('REG-ALC-302')->assertDontSee('REG-ALC-303')->assertDontSee('REG-ALC-304');
+
+        foreach ([$obsoleto, $anexo] as $fuera) {
+            $this->actingAs($this->auditor)->post(route('auditorias.audits.store'), [
+                'regulation_id' => $fuera->id, 'auditees' => [$this->ana->id],
+            ])->assertSessionHasErrors('regulation_id');
+        }
+        $this->actingAs($this->auditor)->post(route('auditorias.audits.store'), [
+            'regulation_id' => $vigente->id, 'auditees' => [$this->ana->id],
+        ])->assertSessionHas('success');
+        $this->assertSame($vigente->id, Audit::sole()->regulation_id);
+
+        // El Calendario (vista del admin) sigue solo con los P-: los REG- son temporales.
+        $this->actingAs($this->user('Alma Admin', 'admin'))->get(route('auditorias.calendar'))
+            ->assertOk()->assertSee('P-ALC-300 ·', false)->assertDontSee('REG-ALC-301');
+    }
+
     public function test_solo_la_auditoria_en_curso_se_puede_llenar(): void
     {
         $programada = $this->audit(['scheduled_at' => '2026-11-25 10:00:00', 'started_at' => null]);
