@@ -59,10 +59,25 @@
         ->filter(fn ($_, $key) => ! $user || \App\Support\PortalModules::canEnter($user, $key, $isInvestmentApprover))
         ->all();
 
+    // Módulos registrados desde su propio provider (App\Support\ModuleRegistry; hoy el Cascadeo,
+    // dentro de Objetivos): el selector lleva a su inicio, y a quien le toca uno exclusivo (rol kpi)
+    // solo se le muestra ese módulo del portal.
+    $moduleRegistry    = app(\App\Support\ModuleRegistry::class);
+    $registeredModules = $moduleRegistry->visibleTo($user);
+    foreach ($registeredModules as $registered) {
+        if (isset($modules[$registered['portal']])) {
+            $modules[$registered['portal']]['url'] = route($registered['route']);
+        }
+    }
+    if ($exclusiveModule = $moduleRegistry->exclusiveFor($user)) {
+        $exclusivePortal = $registeredModules[$exclusiveModule]['portal'];
+        $modules = [$exclusivePortal => ['label' => $allModules[$exclusivePortal]['label'], 'url' => route($registeredModules[$exclusiveModule]['route'])]];
+    }
+
     // Módulo de la página actual. Las páginas que no son de un módulo (Usuarios, Mi perfil…) se
     // muestran con el último módulo en el que anduvo el usuario, y "Volver a…" regresa a ese.
     // Los sub-módulos (Tarjeta Clara) se muestran dentro de su módulo (Flujos).
-    $routeModule = \App\Support\PortalModules::parent(\App\Support\PortalModules::forCurrentRoute());
+    $routeModule = \App\Support\PortalModules::parent(\App\Support\PortalModules::forCurrentRoute()) ?? $moduleRegistry->portalFor(request());
     if ($routeModule && isset($modules[$routeModule])) {
         session(['last_module' => $routeModule]);
     }
@@ -279,6 +294,22 @@
         $cumplimientoItems[] = $comingSoon('terrenos');
 
         $sections[] = ['title' => 'Cumplimiento Regulatorio', 'items' => $cumplimientoItems];
+    }
+
+    // Módulos registrados (Cascadeo): en su módulo del portal, sus secciones reales en lugar de su
+    // "Próximamente" (misma clave en PortalModules::COMING_SOON). El superadmin, que no tiene
+    // selector de módulos, las ve debajo de Sistema.
+    if (!$minimal && ($user?->isSuperAdmin() || $viewMode === 'gestion')) {
+        foreach ($registeredModules as $registeredKey => $registered) {
+            if (! $user->isSuperAdmin() && $registered['portal'] !== $currentModule) {
+                continue;
+            }
+            $soonUrl = route('coming-soon', ['section' => $registeredKey]);
+            foreach ($sections as $i => $section) {
+                $sections[$i]['items'] = array_values(array_filter($section['items'], fn ($link) => $link['url'] !== $soonUrl));
+            }
+            array_push($sections, ...($registered['sections'])($user, $item));
+        }
     }
 
     if (!$minimal && $viewMode === 'gestion' && !$user?->isSuperAdmin() && $user?->isAdmin()) {
