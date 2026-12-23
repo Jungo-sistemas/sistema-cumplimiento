@@ -67,9 +67,11 @@ return [
     |
     |   directores  correos (CASCADEO_DIRECTORES_GRUPO, separados por comas) de
     |               quienes ven la vista de grupo y, debajo, todo el Cascadeo de
-    |               MDI en solo lectura, sin importar su grupo en el sistema (las
-    |               unidades están en VIGIA, DAVAL e INTERA). Necesitan el módulo
-    |               Objetivos (o el rol kpi). El superadmin siempre la ve.
+    |               MDI, sin importar su grupo en el sistema (las unidades están
+    |               en VIGIA, DAVAL e INTERA). Desde el 23 dic también capturan,
+    |               cierran el mes, ven Cargas y validan, como CASCADEO_ADMINS.
+    |               Necesitan el módulo Objetivos (o el rol kpi). El superadmin
+    |               siempre la ve.
     |   unidades    "Unidad de Negocio" del Excel => nombre de su empresa en el
     |               sistema (null = sin empresa). El orden es el de la pantalla.
     |               Las que no estén aquí se cargan igual, sin empresa.

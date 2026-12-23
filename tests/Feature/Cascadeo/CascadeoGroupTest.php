@@ -21,7 +21,8 @@ use Tests\TestCase;
 
 /**
  * Vista de grupo: carga de los objetivos del Excel "Hoshins" (cascadeo:objetivos-grupo) y quién la
- * ve (superadmin y CASCADEO_DIRECTORES_GRUPO, que además ven todo el Cascadeo de MDI sin capturar).
+ * ve (superadmin y CASCADEO_DIRECTORES_GRUPO, que además ven todo el Cascadeo de MDI y, desde el
+ * 23 dic, también capturan, cierran el mes y validan).
  */
 class CascadeoGroupTest extends TestCase
 {
@@ -166,7 +167,7 @@ class CascadeoGroupTest extends TestCase
         $this->assertSame(0, GroupObjective::count());
     }
 
-    public function test_the_group_director_sees_the_group_and_the_whole_cascadeo_read_only(): void
+    public function test_the_group_director_sees_the_group_and_manages_the_whole_cascadeo(): void
     {
         // Director de otro grupo del sistema (INTERA): no alcanza a MDI por su alcance, sí por la lista
         $director = $this->user('admin', $this->outside, 'company', 'director@example.com');
@@ -179,7 +180,9 @@ class CascadeoGroupTest extends TestCase
         $this->artisan('cascadeo:objetivos-grupo', ['archivo' => $this->sample(), '--anio' => 2027])->assertSuccessful();
 
         $this->assertTrue($director->canAccessCascadeo());
-        $this->assertFalse($director->canManageCascadeo());
+        $this->assertTrue($director->canManageCascadeo(), 'desde el 23 dic el director también edita');
+        $this->assertSame([$this->mdi->id], $director->cascadeoCompanies()->pluck('id')->all());
+        $this->assertTrue(app(\App\Cascadeo\Services\CaptureRights::class)->isValidator($director));
         $this->assertTrue($director->cascadeoRootNodes()->contains($this->dir));
 
         $this->actingAs($director)->get(route('cascadeo.index'))->assertRedirect(route('cascadeo.grupo'));
@@ -197,15 +200,28 @@ class CascadeoGroupTest extends TestCase
         $this->actingAs($director)->get(route('cascadeo.show', $this->zone))->assertOk();
         $this->actingAs($director)->get(route('cascadeo.summary'))->assertOk();
 
-        // Solo consulta
-        foreach (['cascadeo.capture.index', 'cascadeo.imports.index'] as $name) {
-            $this->actingAs($director)->get(route($name))->assertForbidden();
+        // Captura, Cargas y Por validar de MDI, aunque en el sistema sea de otra empresa
+        foreach (['cascadeo.capture.index', 'cascadeo.imports.index', 'cascadeo.validations.index'] as $name) {
+            $this->actingAs($director)->get(route($name))->assertOk();
         }
+        $this->actingAs($director)->get(route('cascadeo.grupo'))->assertSee('Captura de KPIs')->assertSee('Cargas');
+
+        // Cierra el mes de MDI
+        $this->actingAs($director)->post(route('cascadeo.capture.close'), ['empresa' => $this->mdi->id, 'periodo' => '2026-10'])
+            ->assertRedirect();
+        $this->assertDatabaseHas('cascadeo_period_closures', ['company_id' => $this->mdi->id, 'year' => 2026, 'month' => 10]);
 
         // También con el rol kpi, sin nodos ligados
         $kpi = $this->user('kpi', $this->outside, 'company', 'Director@Example.com');
         $this->assertTrue($kpi->seesCascadeoGroup());
+        $this->assertTrue($kpi->canManageCascadeo());
         $this->actingAs($kpi)->get(route('cascadeo.show', $this->zone))->assertOk();
+
+        // Un admin de otra empresa que no está en ninguna lista sigue sin entrar
+        $other = $this->user('admin', $this->outside, 'company', 'otro@example.com');
+        $this->assertFalse($other->canAccessCascadeo());
+        $this->assertFalse($other->canManageCascadeo());
+        $this->actingAs($other)->get(route('cascadeo.capture.index'))->assertForbidden();
     }
 
     public function test_mdi_result_feeds_the_group_result(): void
@@ -319,7 +335,7 @@ class CascadeoGroupTest extends TestCase
         $this->artisan('cascadeo:objetivos-grupo', ['archivo' => $this->sample(), '--anio' => 2027])->assertSuccessful();
 
         $this->artisan('cascadeo:acceso', ['correo' => 'director@example.com'])
-            ->expectsOutputToContain('Vista de grupo: sí')
+            ->expectsOutputToContain('Captura, cierra el mes y ve Cargas: sí · Vista de grupo: sí')
             ->expectsOutputToContain('Árbol que ve: Dirección')
             ->assertSuccessful();
     }

@@ -43,7 +43,7 @@ class CascadeoAcceso extends Command
             $rows[] = ['Módulo Objetivos (portal_modules)', $ok($user->canEnterPortalModule('objetivos')) . ' (' . ($user->portal_modules === null ? 'todos' : implode(', ', $user->portal_modules)) . ')', 'En Usuarios: marcar Objetivos'];
         }
 
-        // Director de grupo: entra por su correo, sin importar rol de admin ni alcance
+        // Director de grupo: entra y edita por su correo, sin importar rol de admin ni alcance a la empresa
         $directors = config('cascadeo.grupo.directores', []);
         if (in_array(strtolower(trim((string) $user->email)), $directors, true)) {
             $rows[] = ['Director de grupo (CASCADEO_DIRECTORES_GRUPO)', 'sí', ''];
@@ -59,8 +59,10 @@ class CascadeoAcceso extends Command
             'companies' => 'empresas: ' . $user->companies->pluck('name')->implode(', '),
             default     => 'empresa: ' . ($user->company?->name ?? '—'),
         };
+        $director = $user->isCascadeoGroupDirector();
         foreach ($companies as $company) {
-            $rows[] = ["Alcanza a {$company->name} (grupo {$company->group_id})", $ok($user->canAccessCompany($company)) . " — su alcance: {$scope}",
+            $rows[] = ["Alcanza a {$company->name} (grupo {$company->group_id})", $ok($user->canAccessCompany($company)) . " — su alcance: {$scope}"
+                . ($director ? ' (no hace falta: entra como director de grupo)' : ''),
                 'En Usuarios: alcance de grupo (el de la empresa) o "varias empresas" incluyéndola'];
         }
 

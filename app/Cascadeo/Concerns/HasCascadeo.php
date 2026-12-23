@@ -41,12 +41,15 @@ trait HasCascadeo
     }
 
     /**
-     * Captura de metas y resultados y cierre de mes: solo el admin del Cascadeo (no el superadmin,
-     * que se reserva para lo que afecta a todas las empresas).
+     * Captura de metas y resultados, cierre de mes, Cargas y validación: el admin del Cascadeo y el
+     * director de grupo (decisión del 23 dic 2026: los pocos que ven INTERA y MDI también editan). No
+     * el superadmin, que se reserva para lo que afecta a todas las empresas.
      */
     public function canManageCascadeo(): bool
     {
-        return config('cascadeo.enabled') && $this->isCascadeoAdmin() && $this->cascadeoCompanies()->isNotEmpty();
+        return config('cascadeo.enabled')
+            && ($this->isCascadeoAdmin() || $this->isCascadeoGroupDirector())
+            && $this->cascadeoCompanies()->isNotEmpty();
     }
 
     /**
@@ -68,8 +71,9 @@ trait HasCascadeo
     /**
      * Director de grupo: su correo está en cascadeo.grupo.directores (CASCADEO_DIRECTORES_GRUPO) y
      * tiene el módulo Objetivos (o el rol kpi, que solo ve Objetivos). Ve la vista de grupo y todo
-     * el Cascadeo de MDI en solo lectura, sin importar su grupo o empresa en el sistema: las
-     * unidades de negocio están en varios grupos (VIGIA, DAVAL, INTERA). No captura ni valida.
+     * el Cascadeo de MDI, sin importar su grupo o empresa en el sistema: las unidades de negocio
+     * están en varios grupos (VIGIA, DAVAL, INTERA). Desde el 23 dic también captura, cierra el mes,
+     * ve Cargas y valida, igual que el admin del Cascadeo (canManageCascadeo).
      */
     public function isCascadeoGroupDirector(): bool
     {
@@ -105,7 +109,10 @@ trait HasCascadeo
         return $this->orgNodes()->where('kind', OrgNode::KIND_DIRECCION)->where('is_active', true)->exists();
     }
 
-    /** Empresas con el Cascadeo habilitado (config/cascadeo.php) a las que el usuario tiene acceso. */
+    /**
+     * Empresas con el Cascadeo habilitado (config/cascadeo.php) a las que el usuario tiene acceso. El
+     * director de grupo, todas: entra por su correo, aunque en el sistema sea de otra empresa o grupo.
+     */
     public function cascadeoCompanies(): Collection
     {
         $companyIds = config('cascadeo.company_ids', []);
@@ -114,10 +121,12 @@ trait HasCascadeo
             return collect();
         }
 
+        $director = $this->isCascadeoGroupDirector();
+
         return Company::whereIn('id', $companyIds)
             ->orderBy('name')
             ->get()
-            ->filter(fn (Company $company) => $this->canAccessCompany($company))
+            ->filter(fn (Company $company) => $director || $this->canAccessCompany($company))
             ->values();
     }
 
