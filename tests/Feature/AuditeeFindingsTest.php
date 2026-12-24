@@ -465,4 +465,29 @@ class AuditeeFindingsTest extends TestCase
             ->expectsOutputToContain('Aprobó la causa raíz')
             ->assertSuccessful();
     }
+
+    public function test_mis_hallazgos_muestra_procedimiento_dias_y_lo_que_toca_hacer(): void
+    {
+        $finding = $this->finding(); // emitido el martes 17 nov
+        $this->travelTo(Carbon::create(2026, 11, 20, 12, 0));
+
+        // JD-1119: procedimiento + código arriba, el título debajo, días desde la emisión y el botón de la etapa.
+        $html = $this->actingAs($this->ana)->get(route('mi-espacio.findings'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/ALC-300 — Carga de autotanques<\/h2>\s*<p[^>]*>Paso 4: bitácora de descarga<\/p>/u', $html), 'El procedimiento va arriba y el título del hallazgo debajo.');
+        $this->assertStringContainsString('Días desde la emisión: 3 días', $html);
+        $this->assertStringContainsString('Fecha límite: 20/11/2026', $html); // la fecha límite se queda en la vista del auditado
+        $this->assertSame(1, preg_match('/text-brand">Escribir causa raíz<\/span>/u', $html), 'Botón de la etapa: causa raíz.');
+
+        $this->sendRootCause($finding);
+        $this->actingAs($this->ana)->get(route('mi-espacio.findings'))->assertSee('text-brand">Ver</span>', false);
+
+        $this->service->review($finding->fresh(), false, 'Falta el porqué.');
+        $this->actingAs($this->ana)->get(route('mi-espacio.findings'))->assertSee('text-brand">Corregir causa raíz</span>', false);
+
+        // Cerrado el 24 nov: en Concluidas se queda en 7 días aunque pase el tiempo.
+        $finding->update(['status' => AuditFinding::STATUS_CLOSED, 'closed_at' => Carbon::create(2026, 11, 24, 18, 0)]);
+        $this->travelTo(Carbon::create(2026, 12, 20, 12, 0));
+        $this->actingAs($this->ana)->get(route('mi-espacio.findings', ['tab' => 'concluidas']))
+            ->assertSee('Días desde la emisión: 7 días')->assertSee('text-brand">Ver</span>', false);
+    }
 }

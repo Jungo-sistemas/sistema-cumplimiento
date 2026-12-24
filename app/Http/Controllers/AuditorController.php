@@ -507,7 +507,7 @@ class AuditorController extends Controller
         $rows = $findings
             ->when($filters['empresa'] ?? null, fn ($c, $company) => $c->filter(fn ($f) => $this->companyName($f->audit) === $company))
             ->when($filters['q'] ?? null, fn ($c, $q) => $c->filter(fn ($f) => Str::contains(
-                Str::lower($this->findingCode($f) . ' ' . $f->point . ' ' . ($f->responsible?->name ?? '')), Str::lower($q)
+                Str::lower(implode(' ', [$this->findingCode($f), $f->point, $f->responsible?->name, $f->audit->regulation?->code, $f->audit->regulation?->name])), Str::lower($q)
             )))
             ->values();
 
@@ -583,6 +583,7 @@ class AuditorController extends Controller
             'seguimiento' => self::trackingLabel($finding),
             'plazo'       => $finding->due_at?->locale('es')->isoFormat('DD MMM YYYY'),
             'vencido'     => $finding->isOverdue(),
+            'dias'        => $finding->daysSinceIssued(),
             'revision'    => match ($finding->status) {
                 AuditFinding::STATUS_ROOT_CAUSE_REVIEW => 'causa',
                 AuditFinding::STATUS_EVIDENCE_REVIEW   => 'evidencia',

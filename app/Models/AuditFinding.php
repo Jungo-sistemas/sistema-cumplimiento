@@ -200,4 +200,17 @@ class AuditFinding extends Model
     {
         return $this->due_at !== null && $this->status !== self::STATUS_CLOSED && $this->due_at->lt(today());
     }
+
+    /**
+     * Días naturales desde que se emitió el hallazgo (al finalizar la auditoría) hasta hoy; si ya se
+     * cerró, hasta el día del cierre (JD-1119). Se cuenta con la fecha de México: la app guarda en UTC y
+     * de 18:00 a medianoche UTC ya va en el día siguiente.
+     */
+    public function daysSinceIssued(): int
+    {
+        $from = $this->created_at->copy()->setTimezone('America/Mexico_City')->startOfDay();
+        $to = ($this->closed_at ?? now())->copy()->setTimezone('America/Mexico_City')->startOfDay();
+
+        return (int) $from->diffInDays($to);
+    }
 }

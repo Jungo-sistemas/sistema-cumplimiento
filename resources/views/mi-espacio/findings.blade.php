@@ -38,22 +38,29 @@
                 @php
                     $regulation = $finding->audit->regulation;
                     $returned = in_array($finding->status, [\App\Models\AuditFinding::STATUS_ROOT_CAUSE_REJECTED, \App\Models\AuditFinding::STATUS_EVIDENCE_REJECTED], true);
+                    $dias = $finding->daysSinceIssued();
+                    // Lo que le toca hacer, con los mismos textos que la página del hallazgo.
+                    $accion = match ($finding->status) {
+                        \App\Models\AuditFinding::STATUS_ROOT_CAUSE_PENDING  => 'Escribir causa raíz',
+                        \App\Models\AuditFinding::STATUS_ROOT_CAUSE_REJECTED => 'Corregir causa raíz',
+                        \App\Models\AuditFinding::STATUS_EVIDENCE_PENDING    => 'Subir evidencia',
+                        \App\Models\AuditFinding::STATUS_EVIDENCE_REJECTED   => 'Subir nueva evidencia',
+                        default                                               => 'Ver',
+                    };
                 @endphp
+                {{-- Toda la tarjeta es el enlace; el "botón" es un span con forma de botón (un <button> o un <a> no
+                     pueden ir dentro de otro <a>). Procedimiento + código arriba y el título del hallazgo debajo (JD-1119). --}}
                 <a href="{{ route('mi-espacio.findings.show', $finding) }}"
                    class="block rounded-2xl border bg-white p-6 transition hover:border-brand hover:shadow-sm {{ $finding->needsAuditee() ? 'border-gray-200' : 'border-gray-100' }}">
                     <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
-                                @if($regulation?->code)
-                                    <span class="rounded bg-gray-100 px-2 py-0.5 font-mono text-xs text-gray-600">{{ $regulation->code }}</span>
-                                @endif
                                 @include('mi-espacio.partials.finding-severity', ['finding' => $finding])
                             </div>
-                            <h2 class="mt-2 text-lg font-semibold text-gray-900">{{ $finding->point }}</h2>
+                            <h2 class="mt-2 text-lg font-semibold text-gray-900">{{ trim(($regulation?->code ? $regulation->code . ' — ' : '') . ($regulation?->name ?? '')) ?: '—' }}</h2>
+                            <p class="mt-1 text-[15px] font-medium text-gray-800">{{ $finding->point }}</p>
                             <p class="mt-1 line-clamp-2 text-[15px] text-gray-600">{{ $finding->description }}</p>
-                            <p class="mt-2 text-sm text-gray-500">
-                                {{ $regulation?->name }} · Auditor: {{ $finding->audit->auditor?->name ?? '—' }}
-                            </p>
+                            <p class="mt-2 text-sm text-gray-500">Auditor: {{ $finding->audit->auditor?->name ?? '—' }}</p>
                             @if($returned && $finding->latestSubmission?->review_comment)
                                 <p class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
                                     <span class="font-semibold">Observaciones del auditor:</span> {{ $finding->latestSubmission->review_comment }}
@@ -63,6 +70,7 @@
 
                         <div class="shrink-0 md:text-right">
                             @include('mi-espacio.partials.finding-status', ['finding' => $finding])
+                            <p class="mt-2 text-sm text-gray-600">Días desde la emisión: {{ $dias }} {{ $dias === 1 ? 'día' : 'días' }}</p>
                             @if($tab === 'concluidas')
                                 <p class="mt-2 text-sm text-gray-500">Cerrado el {{ $finding->closed_at?->format('d/m/Y') }}</p>
                             @elseif($finding->due_at)
@@ -71,6 +79,7 @@
                                     @if($finding->isOverdue()) · Vencido @endif
                                 </p>
                             @endif
+                            <span class="mt-3 inline-flex whitespace-nowrap rounded-lg border-2 border-brand px-3 py-1.5 text-sm font-semibold text-brand">{{ $accion }}</span>
                         </div>
                     </div>
                 </a>
