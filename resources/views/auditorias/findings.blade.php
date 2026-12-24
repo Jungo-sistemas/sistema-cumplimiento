@@ -31,10 +31,10 @@
 
     @include('auditorias.partials.filters', [
         'action'      => route('auditorias.findings.index'),
-        'placeholder' => 'Buscar por código, título o responsable...',
-        // En las pestañas de revisión el seguimiento ya está dado.
+        'placeholder' => 'Buscar por procedimiento, código, título o responsable...',
+        // En las pestañas de revisión el estatus ya está dado.
         'selects'     => $tab === 'todos'
-            ? [['name' => 'seguimiento', 'label' => 'Seguimiento', 'all' => 'Todo el seguimiento', 'options' => AuditorController::TRACKING_FILTERS]]
+            ? [['name' => 'seguimiento', 'label' => 'Estatus', 'all' => 'Todos los estatus', 'options' => AuditorController::TRACKING_FILTERS]]
             : [],
     ])
 
@@ -46,11 +46,11 @@
             <table class="block w-full text-left xl:table">
                 <thead class="hidden bg-gray-50 text-xs font-bold uppercase tracking-wider text-gray-500 xl:table-header-group">
                     <tr>
-                        <th class="px-4 py-5">Hallazgo</th>
+                        <th class="px-4 py-5">Procedimiento</th>
                         <th class="px-4 py-5">Responsable</th>
                         <th class="px-4 py-5">Clasificación</th>
-                        <th class="px-4 py-5">Seguimiento</th>
-                        <th class="px-4 py-5">Plazo de la etapa</th>
+                        <th class="px-4 py-5">Estatus</th>
+                        <th class="px-4 py-5">Días</th>
                         <th class="px-4 py-5"></th>
                     </tr>
                 </thead>
@@ -59,29 +59,26 @@
                         @php $h = $payloads[$finding->id]; @endphp
                         <tr class="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 xl:table-row xl:p-0">
                             <td class="w-full xl:w-auto xl:px-4 xl:py-5">
-                                <div class="font-semibold text-gray-900">{{ $h['titulo'] }}</div>
+                                <div class="font-semibold text-gray-900">{{ $h['proceso'] ?: '—' }}</div>
+                                <div class="mt-1 text-sm text-gray-700">{{ $h['titulo'] }}</div>
                                 <div class="mt-1 text-sm text-gray-500">{{ $h['empresa'] }} · {{ $h['codigo'] }}</div>
                             </td>
                             <td class="w-full text-gray-700 xl:w-auto xl:px-4 xl:py-5"><span class="text-gray-500 xl:hidden">Responsable:</span> {{ $h['responsable'] }}</td>
                             <td class="xl:px-4 xl:py-5">
                                 <span class="whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $severidades[$h['severidad']] ?? 'bg-gray-100 text-gray-700' }}">{{ $h['severidad'] }}</span>
                             </td>
+                            {{-- El plazo de la etapa ya no tiene columna (sigue en el detalle); aquí solo queda la etiqueta de Vencido. --}}
                             <td class="xl:px-4 xl:py-5">
-                                <span class="whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $seguimientos[$h['seguimiento']] ?? 'bg-gray-100 text-gray-700' }}">{{ $h['seguimiento'] }}</span>
-                            </td>
-                            {{-- En tarjeta: "Plazo de la etapa: 15 dic 2026 [Vencido]" en una línea, y sin plazo no sale nada. --}}
-                            <td @class(['hidden xl:table-cell' => ! $h['plazo'], 'w-full whitespace-nowrap xl:w-auto xl:px-4 xl:py-5'])>
-                                @if($h['plazo'])
-                                    <div class="inline {{ $h['vencido'] ? 'font-semibold text-red-700' : 'text-gray-700' }} xl:block"><span class="font-normal text-gray-500 xl:hidden">Plazo de la etapa:</span> {{ $h['plazo'] }}</div>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold {{ $seguimientos[$h['seguimiento']] ?? 'bg-gray-100 text-gray-700' }}">{{ $h['seguimiento'] }}</span>
                                     @if($h['vencido'])
-                                        <span class="ml-2 inline-flex rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700 xl:ml-0 xl:mt-1">Vencido</span>
+                                        <span class="whitespace-nowrap rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Vencido</span>
                                     @endif
-                                @else
-                                    <span class="text-gray-500">—</span>
-                                @endif
+                                </div>
                             </td>
+                            <td class="w-full whitespace-nowrap text-gray-700 xl:w-auto xl:px-4 xl:py-5"><span class="text-gray-500 xl:hidden">Días desde la emisión:</span> {{ $h['dias'] }} {{ $h['dias'] === 1 ? 'día' : 'días' }}</td>
                             <td class="w-full xl:w-auto xl:px-4 xl:py-5 xl:text-right">
-                                <button type="button" @click="$dispatch('abrir-hallazgo', @js($h))" class="whitespace-nowrap inline-flex rounded-lg border-2 border-brand px-3 py-1.5 text-sm font-semibold text-brand hover:bg-brand-50">{{ ['causa' => 'Revisar causa raíz', 'evidencia' => 'Revisar evidencia'][$h['revision']] ?? 'Abrir' }}</button>
+                                <button type="button" @click="$dispatch('abrir-hallazgo', @js($h))" class="whitespace-nowrap inline-flex rounded-lg border-2 border-brand px-3 py-1.5 text-sm font-semibold text-brand hover:bg-brand-50">{{ ['causa' => 'Revisar causa raíz', 'evidencia' => 'Revisar evidencia'][$h['revision']] ?? 'Ver' }}</button>
                             </td>
                         </tr>
                     @empty

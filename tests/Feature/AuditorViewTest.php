@@ -721,9 +721,48 @@ class AuditorViewTest extends TestCase
         $this->assertSame(1, preg_match('/<thead class="hidden [^"]*xl:table-header-group">/', $html), 'Los encabezados deben esconderse debajo de xl.');
         $this->assertSame(2, preg_match_all('/<tr class="flex flex-wrap [^"]*xl:table-row /', $html), 'Cada hallazgo debe verse como tarjeta debajo de xl.');
         $this->assertStringContainsString('Responsable:</span> Ana Torres', $html);
-        // El vencido sale junto a su plazo; el que no tiene plazo no muestra "Plazo: —" en la tarjeta (la tabla sí).
-        $this->assertStringContainsString('<span class="font-normal text-gray-500 xl:hidden">Plazo de la etapa:</span>', $html);
-        $this->assertStringContainsString('<span class="ml-2 inline-flex rounded-full bg-red-50', $html);
-        $this->assertSame(1, substr_count($html, '<td class="hidden xl:table-cell w-full whitespace-nowrap'));
+        $this->assertStringContainsString('Días desde la emisión:</span> 13 días</td>', $html);
+        // Vencido va junto al estatus y solo en el que tiene el plazo vencido (el que no tiene plazo no lo lleva).
+        $this->assertSame(1, substr_count($html, '<span class="whitespace-nowrap rounded-full bg-red-50'));
+    }
+
+    public function test_hallazgos_muestra_procedimiento_estatus_y_dias_desde_la_emision(): void
+    {
+        $audit = $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now()]);
+        app(AuditFindingService::class)->register($audit, $this->ana, 'Bitácora sin firma', 'Detalle');
+        $this->travelTo(Carbon::create(2026, 11, 30, 9, 0));
+
+        $html = $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->assertOk()->getContent();
+        $this->assertSame(1, preg_match('/<th[^>]*>Procedimiento<\/th>.*<th[^>]*>Estatus<\/th>\s*<th[^>]*>Días<\/th>/s', $html), 'Encabezados de JD-1119 en orden.');
+        $this->assertStringNotContainsString('>Plazo de la etapa<', $html);
+        $this->assertStringContainsString('P-ALC-300 — Carga de autotanques', $html);
+        $this->assertStringContainsString('13 días</td>', $html);
+        $this->assertSame(1, preg_match('/font-semibold text-brand hover:bg-brand-50">Ver<\/button>/', $html), 'El botón de un hallazgo con el auditado dice Ver.');
+
+        // El buscador también encuentra por el procedimiento.
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['q' => 'p-alc-300']))->assertSee('Bitácora sin firma');
+        $this->actingAs($this->auditor)->get(route('auditorias.findings.index', ['q' => 'autotanques']))->assertSee('Bitácora sin firma');
+    }
+
+    public function test_los_dias_se_cuentan_con_la_fecha_de_mexico_y_paran_al_cerrar(): void
+    {
+        $audit = $this->audit(['status' => Audit::STATUS_COMPLETED, 'completed_at' => now()]);
+        // 1 dic 23:30 UTC = 1 dic 17:30 en México.
+        $this->travelTo(Carbon::create(2026, 12, 1, 23, 30));
+        $finding = app(AuditFindingService::class)->register($audit, $this->ana, 'Bitácora sin firma', 'Detalle');
+
+        // 2 dic 01:00 UTC: en UTC ya es otro día, pero en México sigue siendo 1 dic.
+        $this->travelTo(Carbon::create(2026, 12, 2, 1, 0));
+        $this->assertSame(0, $finding->fresh()->daysSinceIssued());
+
+        // 2 dic 06:30 UTC = 2 dic 00:30 en México.
+        $this->travelTo(Carbon::create(2026, 12, 2, 6, 30));
+        $this->assertStringContainsString('</span> 1 día</td>', $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->getContent());
+
+        // Cerrado el 5 dic (hora de México): se queda en 4 días aunque pase el tiempo.
+        $finding->update(['status' => AuditFinding::STATUS_CLOSED, 'closed_at' => Carbon::create(2026, 12, 5, 15, 0)]);
+        $this->travelTo(Carbon::create(2026, 12, 20, 9, 0));
+        $payload = $this->actingAs($this->auditor)->get(route('auditorias.findings.index'))->viewData('payloads')[$finding->id];
+        $this->assertSame(4, $payload['dias']);
     }
 }
